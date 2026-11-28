@@ -357,6 +357,8 @@ public enum FilterList: Sendable, Hashable {
     case category(String, mailbox: String)
     case vip(mailbox: String)
     case tray(MailTray, mailbox: String)
+    /// ORG02: Screener / Feed / Paper Trail / a search folder (Organise02.swift).
+    case org02(Org02List)
 
     public static let prefix = VirtualFolder.prefix + "list:"
     public var id: String {
@@ -365,6 +367,7 @@ public enum FilterList: Sendable, Hashable {
         case .category(let c, let mb): Self.prefix + "category:\(mb):\(c)"
         case .vip(let mb): Self.prefix + "vip:\(mb):"
         case .tray(let t, let mb): Self.prefix + "tray:\(mb):\(t.rawValue)"
+        case .org02(let l): Self.prefix + l.idSuffix   // ORG02
         }
     }
     public init?(id: String) {
@@ -377,6 +380,7 @@ public enum FilterList: Sendable, Hashable {
         case "category" where !rest.isEmpty: self = .category(rest, mailbox: mb)
         case "vip": self = .vip(mailbox: mb)
         case "tray": guard let t = MailTray(rawValue: rest) else { return nil }; self = .tray(t, mailbox: mb)
+        case "o2": guard let l = Org02List(mailbox: mb, rest: rest) else { return nil }; self = .org02(l)   // ORG02
         default: return nil
         }
     }
@@ -386,6 +390,7 @@ public enum FilterList: Sendable, Hashable {
         case .category(let c, _): c
         case .vip: "VIPs"
         case .tray(let t, _): t.title
+        case .org02(let l): l.title   // ORG02
         }
     }
     public var symbol: String {
@@ -394,10 +399,11 @@ public enum FilterList: Sendable, Hashable {
         case .category: "tag"
         case .vip: "star"
         case .tray(let t, _): t.symbol
+        case .org02(let l): l.symbol   // ORG02
         }
     }
     public var mailbox: String {
-        switch self { case .person(_, let mb), .category(_, let mb), .vip(let mb), .tray(_, let mb): mb }
+        switch self { case .person(_, let mb), .category(_, let mb), .vip(let mb), .tray(_, let mb): mb; case .org02(let l): l.mailbox }   // ORG02
     }
 
     /// Rows of the list (bounded scan of cached headers). `vips` decides VIP membership.
@@ -415,6 +421,8 @@ public enum FilterList: Sendable, Hashable {
         case .tray(let t, let mb):
             return MailFilterQuery.rows(store: store, mailbox: mb, excluded: SmartViewQuery.excluded, perFolder: perFolder,
                                         limit: limit) { t.holds($0) }
+        case .org02(let l):   // ORG02: computed off the main thread by the app (no store work here)
+            return Array(Org02ListCache.shared.rows(l).prefix(limit))
         }
     }
 }

@@ -165,7 +165,7 @@ struct MailShellView: View {
 
     // The inline mail composer lives in ReaderView: it wins over the group reader.
     @ViewBuilder private var reader: some View {
-        if app.mail.groups.isActive && app.mail.composer == nil { GroupReaderView() } else { ReaderView() }
+        if app.mail.groups.isActive && app.mail.composer == nil { GroupReaderView() } else { ReaderView().safeAreaInset(edge: .bottom, spacing: 0) { Org02ReaderNoteBar() } }   // ORG02: private note
     }
 }
 
@@ -279,6 +279,7 @@ struct NiivoSidebar: View {
                     TodaySidebarRow()   // TODAY-HOOK: Today beside the Inbox (TodayViews.swift)
                     FavouritesSidebarBlock()   // ORG2-HOOK: folders, groups, people, categories, smart views, trays (MailOrg2Views.swift)
                     SmartViewsSidebarBlock()   // SMART VIEWS + unified inbox (MailOrganiseViews.swift)
+                    Org02SidebarBlock()   // ORG02: Screener, Feed, Paper Trail, Search Folders (Organise02Views.swift)
                     ForEach(Array(mail.mailboxes.enumerated()), id: \.element) { i, mb in
                         mailboxHeader(mb, index: i + 1).mailboxHeaderMenu(mb)   // MAILBOXES-HOOK
                         MailboxErrorRow(mailbox: mb)

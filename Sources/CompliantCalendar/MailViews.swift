@@ -103,7 +103,7 @@ extension MailRootView {
     }
 
     @ViewBuilder private func classicReader(_ mail: MailModel) -> some View {
-        if mail.groups.isActive && mail.composer == nil { GroupReaderView() } else { ReaderView() }
+        if mail.groups.isActive && mail.composer == nil { GroupReaderView() } else { ReaderView().safeAreaInset(edge: .bottom, spacing: 0) { Org02ReaderNoteBar() } }   // ORG02: private note
     }
 }
 
@@ -241,6 +241,7 @@ struct MailSidebar: View {
             TodaySidebarSection()   // TODAY-HOOK (TodayViews.swift)
             FavouritesSidebarSection()   // ORG2-HOOK (MailOrg2Views.swift)
             SmartViewsSidebarSection()   // SMART VIEWS + unified inbox (MailOrganiseViews.swift)
+            Org02SidebarSection()   // ORG02: Screener, Feed, Paper Trail, Search Folders (Organise02Views.swift)
             ForEach(mail.mailboxes, id: \.self) { mb in
                 Section {
                     MailboxErrorRow(mailbox: mb)   // MAILBOXES-HOOK
@@ -385,6 +386,7 @@ struct MessageListView: View {
         .background(app.theme.brand ? AnyShapeStyle(app.skin.ground)
                     : (app.theme.fill == .glass ? AnyShapeStyle(app.theme.gridBackground) : AnyShapeStyle(.background)))
         .navigationTitle(mail.listTitle)
+        .organise02Sheets()   // ORG02: search folder editor, Run rules now, private note
         .organiseSheets()   // BULK / SWEEP / SEARCH: move picker, sweep sheet, save-search alert (MailOrganiseSheets.swift)
         .navigationSubtitle(MailboxDisplay.title(mail.selectedMailbox))
     }
@@ -658,6 +660,7 @@ struct RowMenu: View {
         OrganiseRowMenu(row: row)   // move to, sweep, categorise (MailOrganiseViews.swift)
         TriageRowMenu(row: row)   // TRIAGE2-HOOK: who acts next (conversation state correction)
         Org2RowMenu(row: row)   // ORG2-HOOK: trays, ignore, VIP, person view, quick steps
+        Org02RowMenu(row: row)   // ORG02: pin, private note, screener
         Divider()
         Button(L("Delete"), role: .destructive) { mail.triage(.delete, id: row.id) }
     }
@@ -668,7 +671,11 @@ struct ListRowContent: View {
     var row: MailRow
     var selected: Bool
     var body: some View {
-        if let t = row.thread { ConversationRow(row: row, thread: t, selected: selected) } else { MessageRowView(row: row, selected: selected) }
+        VStack(spacing: 0) {   // ORG02: bundle header + pin / note marks
+            Org02RowHeader(row: row)
+            Group { if let t = row.thread { ConversationRow(row: row, thread: t, selected: selected) } else { MessageRowView(row: row, selected: selected) } }
+                .overlay(alignment: .topTrailing) { Org02RowMarks(row: row) }
+        }
     }
 }
 
