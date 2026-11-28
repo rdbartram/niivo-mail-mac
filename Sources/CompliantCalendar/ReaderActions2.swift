@@ -64,6 +64,7 @@ final class ReaderTools {
     }
 
     func invite(_ id: String) -> MeetingInvite? { info[id]?.invite }
+    func readReceiptRequested(_ id: String) -> Bool { info[id]?.readReceiptRequested ?? false }   // READER02
     func unsubscribe(_ id: String) -> ListUnsubscribe? { info[id].flatMap { ListUnsubscribe.parse($0.headers) } }
     func setResponse(_ id: String, _ status: String) { info[id]?.invite?.myResponse = status }
     func dropInvite(_ id: String) { info[id]?.invite?.eventId = nil }
@@ -465,6 +466,10 @@ struct ReaderMoreItems: View {
         Button("View Source…") { ReaderSource.open(reader, app: app) }.disabled(sourceWhy != nil)
         Button("Save as .eml…") { ReaderSource.saveEML(reader, app: app) }
             .disabled(ReaderGates.saveEML(p, deviceCopyOut: trust.allowCopyOut) != nil)
+        Button("Export as PDF…") { Reader02Export.exportPDF(reader, app: app) }   // READER02-HOOK
+            .disabled(ReaderGates.exportPDF(p, devicePrint: trust.allowPrint, deviceCopyOut: trust.allowCopyOut) != nil || app.mail.rendered(reader) == nil)
+        Button("Forward as Attachment") { Reader02Forward.start(reader, app: app) }   // READER02-HOOK
+            .disabled(ForwardAsAttachment.refusal(reader.header, policy: p) != nil)
         if let why = printWhy ?? sourceWhy { Text(why) }
         Divider()
         if inJunk {

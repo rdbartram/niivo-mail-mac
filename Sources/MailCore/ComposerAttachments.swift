@@ -11,6 +11,10 @@ public struct OutgoingAttachment: Codable, Sendable, Hashable, Identifiable {
     public var isInline: Bool
     /// Inline images: referenced from the body as `<img src="cid:…">`.
     public var contentId: String?
+    /// READER02: an existing message attached as an Outlook item (`#microsoft.graph.itemAttachment`). `data` then
+    /// holds the JSON of the item (`ForwardAsAttachment.itemJSON`), not file bytes. nil = an ordinary file.
+    public var itemSource: ItemAttachmentSource?
+    public var isItem: Bool { itemSource != nil }
     public var size: Int { data.count }
     public init(id: UUID = UUID(), name: String, contentType: String, data: Data, isInline: Bool = false, contentId: String? = nil) {
         self.id = id; self.name = name; self.contentType = contentType; self.data = data; self.isInline = isInline; self.contentId = contentId
@@ -41,7 +45,8 @@ public enum AttachmentUpload {
     public static func embeddable(_ list: [OutgoingAttachment]) -> [OutgoingAttachment] {
         var used = 0
         return list.filter { a in
-            guard isSmall(a), used + a.size <= embedBudget else { return false }
+            // READER02: items are never embedded in the create POST (the "?name" removal lookup assumes files).
+            guard !a.isItem, isSmall(a), used + a.size <= embedBudget else { return false }
             used += a.size; return true
         }
     }

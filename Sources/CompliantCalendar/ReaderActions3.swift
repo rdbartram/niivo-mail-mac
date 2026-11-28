@@ -268,6 +268,7 @@ struct ReaderExtrasBlock: View {
         VStack(spacing: 0) {
             InviteCard(reader: reader)
             UnsubscribeBar(reader: reader)
+            ReadReceiptBar(reader: reader)   // READER02-HOOK
             ReaderFindBar()
         }
     }

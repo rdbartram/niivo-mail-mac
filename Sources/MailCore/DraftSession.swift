@@ -81,7 +81,19 @@ public final class DraftSession {
     /// Reopened draft whose body hasn't loaded yet: saves are skipped (they would PATCH an empty body over it).
     public private(set) var loading: Bool
 
+    /// READER02: the composer's "Request read receipt" toggle, applied to every save (and so to the send).
+    public var requestReadReceipt = false
+
     public init(draftId: String? = nil, loading: Bool = false) { self.draftId = draftId; self.loading = loading }
+
+    /// The draft as it goes to the server: the read-receipt toggle applied. Off after on sends `false` once (so the
+    /// server drops it), otherwise the field stays out of the request.
+    public func applied(_ d: MailDraft) -> MailDraft {
+        var d = d
+        if requestReadReceipt { d.isReadReceiptRequested = true }
+        else if lastSaved?.isReadReceiptRequested != nil { d.isReadReceiptRequested = false }
+        return d
+    }
 
     /// Reopened draft finished loading: `d` is what the server has, so closing it untouched writes nothing.
     public func markLoaded(_ d: MailDraft) { lastSaved = d; loading = false }
@@ -90,6 +102,7 @@ public final class DraftSession {
     @discardableResult
     public func save(_ d: MailDraft, sync: MailSync) async throws -> Bool {
         if loading { return false }
+        let d = applied(d)
         if draftId != nil, d == lastSaved { return true }
         var upd = d
         upd.existingId = draftId
@@ -103,7 +116,7 @@ public final class DraftSession {
     public func prepareSend(_ d: MailDraft, sync: MailSync) async throws -> (id: String, mailbox: String) {
         try await save(d, sync: sync)
         guard let id = draftId else { throw MailServiceError.notFound }
-        var withId = d; withId.existingId = id
+        var withId = applied(d); withId.existingId = id
         return (id, await sync.draftMailbox(for: withId))
     }
 

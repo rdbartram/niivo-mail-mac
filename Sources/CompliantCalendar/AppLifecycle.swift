@@ -102,6 +102,7 @@ final class AppLifecycle {
 
     private var pendingMailto: MailtoLink?
     private var pendingICS: URL?
+    private var pendingEML: [URL] = []   // READER02: .eml files opened from Finder / dropped on the Dock icon
     private var drainTask: Task<Void, Never>?
     private var lastURL: (String, Date)?
     private var waitingToastShown = false
@@ -133,6 +134,8 @@ final class AppLifecycle {
         if url.isFileURL, url.pathExtension.lowercased() == "ics" {
             pendingICS = url
             model?.section = .calendar
+        } else if url.isFileURL, url.pathExtension.lowercased() == "eml" {   // READER02: read-only viewer window
+            if !pendingEML.contains(url) { pendingEML.append(url) }
         } else {
             return   // msauth.* and anything else: not ours
         }
@@ -146,7 +149,7 @@ final class AppLifecycle {
         waitingToastShown = false
         drainTask = Task { @MainActor [weak self] in
             let deadline = Date().addingTimeInterval(600)
-            while let self, Date() < deadline, self.pendingMailto != nil || self.pendingICS != nil {
+            while let self, Date() < deadline, self.pendingMailto != nil || self.pendingICS != nil || !self.pendingEML.isEmpty {
                 if let model = self.model, !model.trust.hidesContent {
                     if let link = self.pendingMailto, model.mail.started, self.composeFromMailto(link, model: model) { self.pendingMailto = nil }
                     if let url = self.pendingICS, !model.writableCalendars.isEmpty {
@@ -154,10 +157,14 @@ final class AppLifecycle {
                         if model.section != .calendar { model.section = .calendar }
                         CalendarExtras.shared.load(url, model)   // the existing import preview; nothing saved until confirmed
                     }
+                    if !self.pendingEML.isEmpty, model.mail.started {   // READER02: the label engine is loaded
+                        let urls = self.pendingEML; self.pendingEML = []
+                        for u in urls { EMLViewer.open(u, app: model) }
+                    }
                 }
                 try? await Task.sleep(for: .milliseconds(500))
             }
-            self?.pendingMailto = nil; self?.pendingICS = nil
+            self?.pendingMailto = nil; self?.pendingICS = nil; self?.pendingEML = []
             self?.drainTask = nil
         }
     }

@@ -25,6 +25,7 @@ struct BulkBar: View {
             button("Categorise…", "tag") { mail.showCategories = true }
             button("Snooze…", "clock") { mail.snoozeCustom = TimePreset.tomorrowMorning.date(); mail.showSnooze = true }
             button("Delete", "trash") { mail.applyBulk(.delete, ids: ids); chrome.marked = [] }
+            button("Export as .eml…", "square.and.arrow.down") { Reader02Export.exportSelected(app: app) }   // READER02-HOOK
             Button("Clear") { chrome.marked = [] }.buttonStyle(.borderless).help("Clear the selection (esc)")
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
