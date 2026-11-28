@@ -13,6 +13,7 @@ import MailCore
 /// mailto: link opens exactly one composer; files (.ics) through `application(_:open:)`.
 final class LifecycleDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
+        AppDiagnostics.shared.start()   // PLATFORM02-HOOK: content-free diagnostics log (DiagnosticsWiring.swift), off-main
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleGetURL(_:withReply:)),
                                                      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }

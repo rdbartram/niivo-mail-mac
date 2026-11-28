@@ -68,7 +68,8 @@ extension MailStore {
     /// Headers of `mailbox` received at/after `since` whose body text is stored but attachments not yet examined,
     /// newest first, strictly older than `before`. The caller filters on `hasAttachments` (sealed payload) and marks
     /// the rest examined.
-    public func attachmentTextCandidates(mailbox: String, since: Date, before: (received: Int64, rid: Int64)?, limit: Int)
+    public func attachmentTextCandidates(mailbox: String, since: Date, before: (received: Int64, rid: Int64)?, limit: Int,
+                                   capBytes: Int = MailStore.textCacheCapBytes)
         throws -> [(received: Int64, rid: Int64, message: MailMessage)] {
         var sql = """
             SELECT m.received, m.rid, m.payload FROM messages m INDEXED BY messages_by_mailbox
@@ -79,6 +80,8 @@ extension MailStore {
             sql += " AND (m.received < ? OR (m.received = ? AND m.rid < ?))"
             params += [.int(before.received), .int(before.received), .int(before.rid)]
         }
+        // PLATFORM02-HOOK: text cap floor (MailStore+TextCap.swift): evicted mail isn't fetched again.
+        if let floor = textCapFloor(capBytes: capBytes) { sql += " AND m.received > ?"; params.append(.int(floor)) }
         sql += """
              AND EXISTS (SELECT 1 FROM body_text b WHERE b.message_id = m.id)
              AND NOT EXISTS (SELECT 1 FROM attachment_text a WHERE a.message_id = m.id)

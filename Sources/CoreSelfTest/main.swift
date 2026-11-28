@@ -249,6 +249,7 @@ runTodayTests()   // TODAY-HOOK: Today, Flow, calm notifications (docs/RETHINK.m
 await runBodyPrefetchTests()   // PREFETCH-HOOK: background body prefetch
 await runAttachmentTextTests()   // ATTACH-TEXT: attachment text extraction + index
 runDeskTests()   // DESK-HOOK: Desk state (docs/SUITE.md)
+await runPlatform02Tests()   // PLATFORM02-HOOK: text cap, diagnostics, sounds, onboarding, due times, To Do, contrast
 await runStoryBenchmark()   // STORIES (CC_STORY_BENCH=1)
 
 // MARK: Benchmark

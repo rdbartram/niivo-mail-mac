@@ -72,18 +72,22 @@ public final class BodyPrefetcher: @unchecked Sendable {
         public var stored = 0, batches = 0, skipped = 0
         public var waited: [TimeInterval] = []
         public var stoppedEarly = false
+        /// PLATFORM02-HOOK: rows evicted by the store-wide text cap during this pass.
+        public var evicted = 0
     }
 
     let store: MailStore
+    /// PLATFORM02-HOOK: store-wide budget for body + attachment text (MailStore+TextCap.swift).
+    let textCapBytes: Int
     let source: BodyTextSource
     let sleep: @Sendable (TimeInterval) async -> Void
     private let lock = NSLock()
     /// Ids refused after fetch (private / labelled per the response, gone, not text): memory only, per session.
     private var refused: Set<String> = []
 
-    public init(store: MailStore, source: BodyTextSource,
+    public init(store: MailStore, source: BodyTextSource, textCapBytes: Int = MailStore.textCacheCapBytes,
                 sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(for: .milliseconds(Int($0 * 1000))) }) {
-        self.store = store; self.source = source; self.sleep = sleep
+        self.store = store; self.source = source; self.textCapBytes = textCapBytes; self.sleep = sleep
     }
 
     /// One pass over `mailboxes`. Stops on cancellation, a thrown error (offline / throttled / forbidden) or a
@@ -101,7 +105,8 @@ public final class BodyPrefetcher: @unchecked Sendable {
                 if Task.isCancelled || r.batches >= maxBatches { r.stoppedEarly = true; return r }
                 if let t = throttledUntil[mb], t > now { break }
                 while queue.count < Self.batchSize {
-                    guard let page = try? store.bodyTextCandidates(mailbox: mb, since: since, before: cursor, limit: 200),
+                    guard let page = try? store.bodyTextCandidates(mailbox: mb, since: since, before: cursor, limit: 200,
+                                                                   capBytes: textCapBytes),
                           let last = page.last else { break }
                     cursor = (last.received, last.rid)
                     let known = lock.withLock { refused }
@@ -133,6 +138,11 @@ public final class BodyPrefetcher: @unchecked Sendable {
                     } else { lock.withLock { _ = refused.insert(h.id) }; r.skipped += 1 }
                 }
                 if !res.gone.isEmpty { lock.withLock { refused.formUnion(res.gone) } }
+                // PLATFORM02-HOOK: keep under the text cap; queued mail at/below the new floor is dropped (not fetched).
+                if let cap = try? store.enforceTextCap(capBytes: textCapBytes), cap.evicted > 0 {
+                    r.evicted += cap.evicted
+                    if let f = cap.floor { queue.removeAll { Int64($0.received.timeIntervalSince1970) <= f } }
+                }
                 if let w = res.retryAfter, !res.throttled.isEmpty {
                     r.waited.append(w); await sleep(w)   // throttled ids stay queued for the next pass
                 } else { await sleep(Self.pause) }

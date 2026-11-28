@@ -23,11 +23,11 @@ func runOnboardingTests() async {
     // 1. Step state machine.
     var f = OnboardingFlow()
     check(f.step == .welcome && f.isFirst, "flow: a first run starts at Welcome")
-    f.complete(); check(f.step == .ai, "flow: complete moves on")
-    f.skip(); check(f.step == .localModels && f.progress.skipped.contains(.ai), "flow: skip marks the step skipped and moves on")
+    f.complete(); check(f.step == .mailboxes, "flow: complete moves on")
+    f.go(to: .ai); f.skip(); check(f.step == .localModels && f.progress.skipped.contains(.ai), "flow: skip marks the step skipped and moves on")
     f.back(); check(f.step == .ai, "flow: back")
     f.complete(); check(f.progress.completed.contains(.ai) && !f.progress.skipped.contains(.ai), "flow: completing a skipped step un-skips it")
-    f.skip(); f.skip(); f.complete()
+    while f.step != .done { f.skip() }   // PLATFORM02-HOOK: step count grew (mailboxes, offline, notifications)
     check(f.step == .done && !f.progress.isFinished, "flow: reaches Done without finishing")
     f.complete()
     check(f.progress.isFinished && f.progress.completed.contains(.done), "flow: completing Done finishes")
@@ -38,9 +38,9 @@ func runOnboardingTests() async {
     var g = OnboardingFlow()
     g.complete(); g.finish()
     check(g.progress.isFinished && g.progress.completed == [.welcome, .done]
-          && g.progress.skipped == [.ai, .localModels, .voice, .signatures], "flow: Skip setup finishes with the rest skipped")
+          && g.progress.skipped == Set(OnboardingStep.allCases).subtracting([.welcome, .done]), "flow: Skip setup finishes with the rest skipped")
 
-    var partial = OnboardingProgress(); partial.completed = [.welcome, .ai]; partial.skipped = [.localModels]
+    var partial = OnboardingProgress(); partial.completed = [.welcome, .mailboxes, .offline, .notifications, .ai]; partial.skipped = [.localModels]
     check(OnboardingFlow(progress: partial).step == .voice, "flow: resumes at the first step neither done nor skipped")
     check(OnboardingFlow(progress: g.progress, restart: true).step == .welcome, "flow: Run setup again starts at Welcome")
     var again = OnboardingFlow(progress: g.progress, restart: true)

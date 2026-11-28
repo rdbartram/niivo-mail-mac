@@ -21,11 +21,13 @@ public final class PromiseLedger: @unchecked Sendable, PromiseSource {
         public var persistText: @Sendable (MailMessage, String) -> Bool
         public var windowDays: Int
         public var calendar: Calendar
+        /// PLATFORM02-HOOK: holidays for working-day due dates (weekends only by default).
+        public var holidays: PromiseHolidayCalendar
         public init(account: String, owners: Set<String>, exposure: @escaping @Sendable (MailMessage, String) -> AIExposure,
                     persistText: @escaping @Sendable (MailMessage, String) -> Bool = { _, _ in true }, windowDays: Int = 30,
-                    calendar: Calendar = .current) {
+                    calendar: Calendar = .current, holidays: PromiseHolidayCalendar = NoPromiseHolidays()) {
             self.account = account; self.owners = Set(owners.map { $0.lowercased() }); self.exposure = exposure
-            self.persistText = persistText; self.windowDays = windowDays; self.calendar = calendar
+            self.persistText = persistText; self.windowDays = windowDays; self.calendar = calendar; self.holidays = holidays
         }
     }
 
@@ -157,7 +159,8 @@ public final class PromiseLedger: @unchecked Sendable, PromiseSource {
                 counterpart = m.from
             }
             let persist = cfg.persistText(m, box)
-            for c in PromiseExtractor.extract(t, isHTML: html, kind: mine ? .promised : .asked, sentAt: m.received, calendar: cfg.calendar) {
+            for c in PromiseExtractor.extract(t, isHTML: html, kind: mine ? .promised : .asked, sentAt: m.received, calendar: cfg.calendar,
+                                                     holidays: cfg.holidays) {
                 let id = Promise.makeId(conversationId: cid, sentAt: m.received, kind: c.kind, text: c.text)
                 if let (_, old) = existing[id] {
                     if !old.persistText, old.text == nil { lock.withLock { mem[id] = (c.text, counterpart.map { String($0.name.prefix(60)) }, counterpart.map { String($0.address.prefix(254)) }) } }
@@ -165,7 +168,7 @@ public final class PromiseLedger: @unchecked Sendable, PromiseSource {
                 }
                 let p = Promise(id: id, kind: c.kind, conversationId: cid, sourceMessageId: m.id, mailbox: box, text: c.text,
                                 counterpartName: counterpart.map { String($0.name.prefix(60)) }, counterpartAddress: counterpart.map { String($0.address.prefix(254)) },
-                                due: c.due, createdAt: m.received, certain: c.certain, persistText: persist)
+                                due: c.due, createdAt: m.received, certain: c.certain, persistText: persist, dueAt: c.dueAt)
                 put(p); existing[id] = (rowKey(p), p); found += 1
             }
         }

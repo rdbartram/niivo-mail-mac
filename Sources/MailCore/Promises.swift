@@ -39,8 +39,10 @@ public struct PromiseCandidate: Sendable, Hashable {
     public var due: Date?
     /// false = uncertain (no time anchor, present tense, hedge).
     public var certain: Bool
-    public init(kind: PromiseKind, text: String, due: Date?, certain: Bool) {
-        self.kind = kind; self.text = text; self.due = due; self.certain = certain
+    /// PLATFORM02-HOOK: the stated time on the due day ("by 3pm", "bis 15 Uhr"), when one is stated.
+    public var dueAt: Date?
+    public init(kind: PromiseKind, text: String, due: Date?, certain: Bool, dueAt: Date? = nil) {
+        self.kind = kind; self.text = text; self.due = due; self.certain = certain; self.dueAt = dueAt
     }
 }
 
@@ -68,21 +70,25 @@ public struct Promise: Codable, Sendable, Hashable, Identifiable {
     public var remindedOn: Date?
     /// Whether text / counterpart may be written to disk (source allows offline details).
     public var persistText: Bool
+    /// PLATFORM02-HOOK: exact due time when one was stated (`due` stays the start of that day).
+    public var dueAt: Date?
 
     public init(id: String, kind: PromiseKind, conversationId: String, sourceMessageId: String, mailbox: String, text: String?,
                 counterpartName: String? = nil, counterpartAddress: String? = nil, due: Date?, createdAt: Date,
                 state: PromiseState = .open, certain: Bool = true, origin: PromiseOrigin = .rule, completion: PromiseCompletion? = nil,
-                closedAt: Date? = nil, snoozedUntil: Date? = nil, remindedOn: Date? = nil, persistText: Bool = true) {
+                closedAt: Date? = nil, snoozedUntil: Date? = nil, remindedOn: Date? = nil, persistText: Bool = true,
+                dueAt: Date? = nil) {
         self.id = id; self.kind = kind; self.conversationId = conversationId; self.sourceMessageId = sourceMessageId
         self.mailbox = mailbox; self.text = text; self.counterpartName = counterpartName; self.counterpartAddress = counterpartAddress
         self.due = due; self.createdAt = createdAt; self.state = state; self.certain = certain; self.origin = origin
         self.completion = completion; self.closedAt = closedAt; self.snoozedUntil = snoozedUntil; self.remindedOn = remindedOn
-        self.persistText = persistText
+        self.persistText = persistText; self.dueAt = dueAt
     }
 
     public func isSnoozed(now: Date) -> Bool { (snoozedUntil ?? .distantPast) > now }
     /// The due day has passed (due is the start of the due day).
     public func isOverdue(now: Date, calendar: Calendar = .current) -> Bool {
+        if state == .open, let dueAt { return now >= dueAt }   // PLATFORM02-HOOK: a stated time is the deadline
         guard state == .open, let due, let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: due)) else { return false }
         return now >= end
     }
@@ -109,16 +115,24 @@ public enum PromiseDisplay {
     public static func dueShort(_ p: Promise, now: Date, calendar: Calendar = .current) -> String? {
         guard let due = p.due else { return nil }
         if p.isOverdue(now: now, calendar: calendar) {
+            if calendar.isDate(due, inSameDayAs: now) { return "overdue" }   // PLATFORM02-HOOK: a timed deadline passed today
             let days = max(1, calendar.dateComponents([.day], from: calendar.startOfDay(for: due), to: calendar.startOfDay(for: now)).day ?? 1)
             return "\(days) d overdue"
         }
+        // PLATFORM02-HOOK: a stated time ("by 15:00", "by Fri 15:00").
+        let time: String = p.dueAt.map { at in
+            let tf = DateFormatter(); tf.calendar = calendar; tf.timeZone = calendar.timeZone
+            tf.locale = Locale(identifier: "en_GB"); tf.dateFormat = "HH:mm"
+            return tf.string(from: at)
+        } ?? ""
+        if !time.isEmpty, calendar.isDate(due, inSameDayAs: now) { return "by " + time }
         if calendar.isDate(due, inSameDayAs: now) { return "today" }
         if let t = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)), calendar.isDate(due, inSameDayAs: t) { return "by tomorrow" }
         let f = DateFormatter()
         f.calendar = calendar; f.timeZone = calendar.timeZone; f.locale = Locale(identifier: "en_GB")
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: due).day ?? 99
         f.dateFormat = days < 7 ? "EEE" : "d MMM"
-        return "by " + f.string(from: due)
+        return "by " + f.string(from: due) + (time.isEmpty ? "" : " " + time)
     }
 
     /// Reader line: "You promised: Send the offer · by Fri".
@@ -165,13 +179,15 @@ public enum PromiseExtractor {
     static let rx = PromiseRegex.shared
 
     /// `raw` is a body or preview (HTML allowed). At most 5 candidates per message, de-duplicated.
-    public static func extract(_ raw: String, isHTML: Bool, kind: PromiseKind, sentAt: Date, calendar: Calendar = .current) -> [PromiseCandidate] {
+    public static func extract(_ raw: String, isHTML: Bool, kind: PromiseKind, sentAt: Date, calendar: Calendar = .current,
+                               holidays: PromiseHolidayCalendar = NoPromiseHolidays()) -> [PromiseCandidate] {
         var text = AIUntrustedText.body(raw, isHTML: isHTML)
         text = AIUntrustedText.stripQuotedAndSignature(text)
         var out: [PromiseCandidate] = []
         var seen = Set<String>()
         for s in sentences(text) {
-            let c = kind == .promised ? promise(in: s, sentAt: sentAt, calendar: calendar) : request(in: s, sentAt: sentAt, calendar: calendar)
+            let c = kind == .promised ? promise(in: s, sentAt: sentAt, calendar: calendar, holidays: holidays)
+                : request(in: s, sentAt: sentAt, calendar: calendar, holidays: holidays)
             guard let c, seen.insert(c.text.lowercased()).inserted else { continue }
             out.append(c)
             if out.count >= 5 { break }
@@ -241,7 +257,8 @@ public enum PromiseExtractor {
     /// Verbs after a future trigger that make it a state, not an action ("I'll be out", "je serai", "sarò").
     static let stateVerbs: Set<String> = ["be", "need", "not", "never", "have", "être", "serai", "essere", "sarò"]
 
-    static func promise(in sentence: String, sentAt: Date, calendar: Calendar) -> PromiseCandidate? {
+    static func promise(in sentence: String, sentAt: Date, calendar: Calendar,
+                        holidays: PromiseHolidayCalendar = NoPromiseHolidays()) -> PromiseCandidate? {
         var s = sentence
         if s.hasSuffix("?") { return nil }   // "Shall I send it Friday?"
         let low = s.lowercased()
@@ -266,12 +283,13 @@ public enum PromiseExtractor {
         if low.range(of: "\\bsein[.!]?$", options: .regularExpression) != nil, rx.has("\\b(werde|werden)\\b", s) { return nil }
         // A delivery now ("ich schicke dir anbei") isn't a promise.
         if let d = rx.first(deliveredNow, s), !b.t.future || d.range.location < b.range.location { return nil }
-        let due = PromiseDates.resolve(s, sentAt: sentAt, calendar: calendar)
+        let resolved = PromiseDueTimes.resolve(s, sentAt: sentAt, calendar: calendar, holidays: holidays)   // PLATFORM02-HOOK
+        let due = resolved?.day
         let hedged = rx.has(hedges, s)
         let certain = !hedged && (due != nil || b.t.future || rx.has(timeAnchor, s))
         let text = phrase(s, from: b.range)
         guard text.count >= 4 else { return nil }
-        return PromiseCandidate(kind: .promised, text: text, due: due, certain: certain)
+        return PromiseCandidate(kind: .promised, text: text, due: due, certain: certain, dueAt: resolved?.at)
     }
 
     // MARK: Requests (received direct mail)
@@ -284,14 +302,15 @@ public enum PromiseExtractor {
     }()
     static let notARequest = "\\b(please find|please note|please see|bitte beachten|bitte finden|veuillez trouver|veuillez noter|in allegato|si prega di notare)\\b"
 
-    static func request(in sentence: String, sentAt: Date, calendar: Calendar) -> PromiseCandidate? {
+    static func request(in sentence: String, sentAt: Date, calendar: Calendar,
+                        holidays: PromiseHolidayCalendar = NoPromiseHolidays()) -> PromiseCandidate? {
         var s = sentence
         for w in softeners { s = s.replacingOccurrences(of: w, with: " ", options: .caseInsensitive) }
         guard !rx.has(notARequest, s), let cue = rx.first(requestPattern, s),
-              let due = PromiseDates.resolve(s, sentAt: sentAt, calendar: calendar) else { return nil }
+              let resolved = PromiseDueTimes.resolve(s, sentAt: sentAt, calendar: calendar, holidays: holidays) else { return nil }
         let text = phrase(s, from: cue.range)
         guard text.count >= 4 else { return nil }
-        return PromiseCandidate(kind: .asked, text: text, due: due, certain: true)
+        return PromiseCandidate(kind: .asked, text: text, due: resolved.day, certain: true, dueAt: resolved.at)
     }
 
     // MARK: Phrase

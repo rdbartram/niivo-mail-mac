@@ -164,6 +164,11 @@ final class MailNotifier {
         let now = Date()
         recentSingles.removeAll { now.timeIntervalSince($0) >= MailNotificationPlanner.window }
         let title: (String) -> String? = { $0 == "me" ? nil : MailboxDisplay.title($0) }
+        let s = settings(mail)   // PLATFORM02-HOOK: sounds
+        let vip = vipLookup
+        let isVIP: (MailMessage) -> Bool = { m in
+            vip.map { v in [m.from?.address, m.sender?.address].compactMap { $0?.lowercased() }.contains { v.contains($0) } } ?? false
+        }
         switch MailNotificationPlanner.plan(newCount: new.count, recent: recentSingles, now: now) {
         case .none: return
         case .singles:
@@ -172,7 +177,10 @@ final class MailNotifier {
             let sync = mail.sync
             // LIFECYCLE-HOOK: locked -> nothing from the message, no body fetch, no actions.
             if AppLifecycle.shared.model?.trust.hidesContent ?? false {
-                for (m, mb) in items { deliver(MailNotificationText.locked(mailboxTitle: title(mb)), id: "mail:\(m.id)", info: ["mailMessageId": m.id]) }
+                for (m, mb) in items {
+                    deliver(MailNotificationText.locked(mailboxTitle: title(mb)), id: "mail:\(m.id)", info: ["mailMessageId": m.id],
+                            sound: MailNotificationSounds.sound(settings: s, folderId: m.folderId, fromVIP: false, context: .locked))
+                }
                 return
             }
             Task { @MainActor [weak self, weak mail] in
@@ -188,23 +196,32 @@ final class MailNotifier {
                         confirmed = true
                     }
                     let t = MailNotificationText.compose(h, policy: mail.policy(for: h, mailbox: mb), mailboxTitle: title(mb), confirmed: confirmed)
-                    self.deliver(t, id: "mail:\(m.id)", info: ["mailMessageId": m.id], category: Self.messageCategory)
+                    let snd = MailNotificationSounds.sound(settings: s, folderId: m.folderId, fromVIP: !t.restricted && isVIP(h),
+                                                           context: t.restricted ? .restricted : .single)
+                    self.deliver(t, id: "mail:\(m.id)", info: ["mailMessageId": m.id], category: Self.messageCategory, sound: snd)
                 }
             }
         case .summary(let n):
             let t = MailNotificationText.summary(count: n, mailboxTitles: new.compactMap { title($0.mailbox) })
             let folder = new.first.flatMap { try? mail.store?.folder(wellKnown: .inbox, mailbox: $0.mailbox) }??.id
-            deliver(t, id: "mail-summary:\(UUID().uuidString)", info: folder.map { ["mailFolderId": $0] } ?? [:])
+            deliver(t, id: "mail-summary:\(UUID().uuidString)", info: folder.map { ["mailFolderId": $0] } ?? [:],
+                    sound: MailNotificationSounds.summarySound(settings: s, folderIds: new.map(\.message.folderId)))
         }
     }
 
-    private func deliver(_ t: MailNotificationText.Text, id: String, info: [String: String], category: String? = nil) {
+    private func deliver(_ t: MailNotificationText.Text, id: String, info: [String: String], category: String? = nil,
+                         sound: MailNotificationSound = .standard) {
         let c = UNMutableNotificationContent()
         if let category { c.categoryIdentifier = category }   // LIFECYCLE-HOOK: singles only; summaries have no actions
         c.title = t.title
         if !t.subtitle.isEmpty { c.subtitle = t.subtitle }
         c.body = t.body
-        c.sound = .default
+        // PLATFORM02-HOOK: only through the notification itself, so Focus decides (no own playback, no time-sensitive level).
+        switch sound {
+        case .none: c.sound = nil
+        case .standard: c.sound = .default
+        default: c.sound = sound.systemName.map { UNNotificationSound(named: UNNotificationSoundName($0)) } ?? .default
+        }
         c.userInfo = info
         c.threadIdentifier = t.restricted ? "mail-restricted" : "mail"
         posted.append(id)
@@ -306,6 +323,7 @@ struct MailNotificationSettingsSection: View {
                 if s.enabled, s.mailboxes.contains(mb) { MailboxNotificationRulePicker(mailbox: mb) }   // LIFECYCLE-HOOK
             }
             if s.enabled { NotificationFolderPicker() }   // LIFECYCLE-HOOK
+            if s.enabled { NotificationSoundSettings() }   // PLATFORM02-HOOK
             Toggle("Show the unread Inbox count on the Dock icon", isOn: bind(\.dockBadge))
             Toggle("Show the unread Inbox count in the menu bar", isOn: bind(\.menuBarCount))   // LIFECYCLE-HOOK
             Text("Labelled, private and encrypted mail shows only \u{201C}New confidential message\u{201D}, without sender or subject. "
@@ -329,6 +347,56 @@ struct MailNotificationSettingsSection: View {
         Task {
             await mail.update { $0.notifications = n }
             MailNotifier.shared.settingsChanged(n)
+        }
+    }
+}
+
+/// PLATFORM02-HOOK: sound per notifying folder and for VIPs. Played by macOS with the notification (Focus applies).
+struct NotificationSoundSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let mail = app.mail
+        let s = MailNotifier.shared.settings(mail)
+        // In-memory folder lists only (no store reads in the view).
+        let inboxes = s.mailboxes.sorted().compactMap { mb in (mail.folders[mb] ?? []).first { $0.wellKnown == .inbox } }
+        let extra = s.mailboxes.sorted().flatMap { mb in (mail.folders[mb] ?? []).filter { s.folderIds.contains($0.id) } }
+        picker("Sound", get: { s.sound }, set: { v in save { $0.sound = v } })
+        if MailNotifier.shared.vipLookup != nil {
+            optionalPicker("Sound for VIPs", get: { s.vipSound }, set: { v in save { $0.vipSound = v } })
+        }
+        ForEach(inboxes + extra) { f in
+            optionalPicker(f.mailbox == "me" ? "Sound for \(f.displayName)" : "Sound for \(f.displayName) — \(MailboxDisplay.title(f.mailbox))",
+                           get: { s.folderSounds[f.id] }, set: { v in save { $0.folderSounds[f.id] = v } })
+                .padding(.leading, 12)
+        }
+        Text("Sounds play with the notification, so Focus and the macOS notification settings for niivo mail decide whether you hear them. A silenced folder stays silent; the VIP sound is never used for labelled, private or locked notifications.")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
+    private func picker(_ title: String, get: @escaping () -> MailNotificationSound,
+                        set: @escaping (MailNotificationSound) -> Void) -> some View {
+        Picker(title, selection: Binding(get: get, set: set)) {
+            ForEach(MailNotificationSound.allCases) { Text($0.title).tag($0) }
+        }
+    }
+
+    private func optionalPicker(_ title: String, get: @escaping () -> MailNotificationSound?,
+                                set: @escaping (MailNotificationSound?) -> Void) -> some View {
+        Picker(title, selection: Binding(get: get, set: set)) {
+            Text("Same as above").tag(MailNotificationSound?.none)
+            ForEach(MailNotificationSound.allCases) { Text($0.title).tag(Optional($0)) }
+        }
+    }
+
+    private func save(_ change: @escaping (inout MailNotificationSettings) -> Void) {
+        let mail = app.mail
+        var n = MailNotifier.shared.settings(mail)
+        change(&n)
+        let final = n
+        Task {
+            await mail.update { $0.notifications = final }
+            MailNotifier.shared.settingsChanged(final)
         }
     }
 }

@@ -35,7 +35,7 @@ final class PromisesModel {
     }
 
     /// Lock / wipe / settings change: memory goes; the sealed table stays with the store.
-    func reset() { open = []; byConversation = [:]; configKey = ""; lastGen = -1 }
+    func reset() { open = []; byConversation = [:]; configKey = ""; lastGen = -1; PromisesTodoBridge.shared.cancel() }   // PLATFORM02-HOOK
 
     private func configure() -> PromiseLedger? {
         guard let ai, let mail = ai.mail, mail.started, let store = mail.store else { return nil }
@@ -68,6 +68,7 @@ final class PromisesModel {
         publish(ledger)
         remind(ledger)
         refine(ledger)
+        PromisesTodoBridge.shared.maybeSync(ledger, mail: ai.mail)   // PLATFORM02-HOOK: optional To Do push
     }
 
     @ObservationIgnored private var refining: Task<Void, Never>?
