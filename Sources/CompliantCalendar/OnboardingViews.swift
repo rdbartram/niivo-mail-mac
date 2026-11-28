@@ -3,7 +3,7 @@ import AppKit
 import CalendarCore
 import MailCore
 
-// ONBOARDING: the setup sheet (six skippable steps) and the "Learn my voice" controls shared with Settings → AI.
+// ONBOARDING: the setup sheet (nine skippable steps; mailboxes / offline / notifications: OnboardingPlatformViews.swift) and the "Learn my voice" controls shared with Settings → AI.
 // State: OnboardingModel.swift. No `@State` (CLT has no macro plugin): everything lives in the observable models.
 
 struct OnboardingSheet: View {
@@ -18,6 +18,9 @@ struct OnboardingSheet: View {
                 VStack(alignment: .leading, spacing: 18) {
                     switch o.flow.step {
                     case .welcome: OnboardingWelcome()
+                    case .mailboxes: OnboardingMailboxesStep()   // PLATFORM02-HOOK
+                    case .offline: OnboardingOfflineStep()   // PLATFORM02-HOOK
+                    case .notifications: OnboardingNotificationsStep()   // PLATFORM02-HOOK
                     case .ai: OnboardingAIStep()
                     case .localModels: OnboardingLocalModelsStep()
                     case .voice: OnboardingVoiceStep()
@@ -484,7 +487,7 @@ struct VoiceLearnSettingsSections: View {
                 Button("Run setup again") { OnboardingModel.shared.rerun(app) }
                 Spacer()
             }
-            Text("Welcome, AI, local models, voice and signatures. Each step is skippable.").font(.caption).foregroundStyle(.secondary)
+            Text("Welcome, mailboxes, offline history, notifications, AI, local models, voice and signatures. Each step is skippable.").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

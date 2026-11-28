@@ -183,9 +183,11 @@ struct MailCacheSettings: View {
                 LabeledContent("Internal domains") { Text(mail.settings.internalDomains.sorted().joined(separator: ", ")) }
             }
             TodaySettingsSection()   // TODAY-HOOK (TodayViews.swift)
+            PromisesTodoSettingsSection()   // PLATFORM02-HOOK: promises → To Do (PromisesTodoWiring.swift)
             MailNotificationSettingsSection()   // NOTIFY-HOOK (MailNotifier.swift)
             AppLifecycleSettingsSection()   // LIFECYCLE-HOOK: login item, menu bar, default mail app (AppLifecycle.swift)
             UpdateSettingsSection()   // UPDATE-HOOK: automatic checks, Check Now (AppUpdater.swift)
+            DiagnosticsSettingsSection()   // PLATFORM02-HOOK: content-free diagnostics log (DiagnosticsWiring.swift)
             OrganiseSettingsSection()   // CATEGORIES master list + keymap + All Inboxes (MailOrganiseSheets.swift)
             Org2SettingsSections()   // ORG2-HOOK: avatars, VIPs, Quick Steps (MailOrg2Views.swift)
         }

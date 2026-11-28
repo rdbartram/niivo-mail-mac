@@ -55,7 +55,8 @@ extension MailStore {
 
     /// Headers of `mailbox` received at/after `since` with no stored text yet, newest first, strictly older than
     /// `before` (received, rid). Walks `messages_by_mailbox`; eligibility needs the sealed payload, so the caller filters.
-    public func bodyTextCandidates(mailbox: String, since: Date, before: (received: Int64, rid: Int64)?, limit: Int)
+    public func bodyTextCandidates(mailbox: String, since: Date, before: (received: Int64, rid: Int64)?, limit: Int,
+                                   capBytes: Int = MailStore.textCacheCapBytes)
         throws -> [(received: Int64, rid: Int64, message: MailMessage)] {
         var sql = """
             SELECT m.received, m.rid, m.payload FROM messages m INDEXED BY messages_by_mailbox
@@ -66,6 +67,8 @@ extension MailStore {
             sql += " AND (m.received < ? OR (m.received = ? AND m.rid < ?))"
             params += [.int(before.received), .int(before.received), .int(before.rid)]
         }
+        // PLATFORM02-HOOK: text cap floor (MailStore+TextCap.swift): evicted mail isn't fetched again.
+        if let floor = textCapFloor(capBytes: capBytes) { sql += " AND m.received > ?"; params.append(.int(floor)) }
         sql += " AND NOT EXISTS (SELECT 1 FROM body_text b WHERE b.message_id = m.id) ORDER BY m.received DESC, m.rid DESC LIMIT ?"
         params.append(.int(Int64(limit)))
         return try query(sql, params) { s in (sqlite3_column_int64(s, 0), sqlite3_column_int64(s, 1), storeBlob(s, 2)) }

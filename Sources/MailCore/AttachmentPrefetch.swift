@@ -50,13 +50,15 @@ public final class AttachmentTextPrefetcher: @unchecked Sendable {
 
     let store: MailStore
     let source: AttachmentTextSource
+    /// PLATFORM02-HOOK: store-wide budget for body + attachment text (MailStore+TextCap.swift).
+    let textCapBytes: Int
     let sleep: @Sendable (TimeInterval) async -> Void
     private let lock = NSLock()
     private var refused: Set<String> = []
 
-    public init(store: MailStore, source: AttachmentTextSource,
+    public init(store: MailStore, source: AttachmentTextSource, textCapBytes: Int = MailStore.textCacheCapBytes,
                 sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(for: .milliseconds(Int($0 * 1000))) }) {
-        self.store = store; self.source = source; self.sleep = sleep
+        self.store = store; self.source = source; self.textCapBytes = textCapBytes; self.sleep = sleep
     }
 
     @discardableResult
@@ -72,7 +74,8 @@ public final class AttachmentTextPrefetcher: @unchecked Sendable {
                 if let t = throttledUntil[mb], t > now { break }
                 var queue: [MailMessage] = []
                 while queue.count < BodyPrefetcher.batchSize {
-                    guard let page = try? store.attachmentTextCandidates(mailbox: mb, since: since, before: cursor, limit: 200),
+                    guard let page = try? store.attachmentTextCandidates(mailbox: mb, since: since, before: cursor, limit: 200,
+                                                                         capBytes: textCapBytes),
                           let last = page.last else { break }
                     cursor = (last.received, last.rid)
                     let known = lock.withLock { refused }
@@ -94,6 +97,8 @@ public final class AttachmentTextPrefetcher: @unchecked Sendable {
                         queue.append(m)
                     }
                 }
+                // PLATFORM02-HOOK: rows marked examined locally count against the text cap too.
+                _ = try? store.enforceTextCap(capBytes: textCapBytes)
                 if queue.isEmpty { break }
                 let chunk = Array(queue.prefix(BodyPrefetcher.batchSize))
                 await waitForQuiet()
@@ -127,6 +132,7 @@ public final class AttachmentTextPrefetcher: @unchecked Sendable {
                         r.examined += 1; if !joined.isEmpty { r.withText += 1 }
                     }
                 }
+                _ = try? store.enforceTextCap(capBytes: textCapBytes)   // PLATFORM02-HOOK: evicted rows leave the queue via the floor
                 if let w = lists.retryAfter, !lists.throttled.isEmpty { await sleep(w) } else { await sleep(BodyPrefetcher.pause) }
             }
         }

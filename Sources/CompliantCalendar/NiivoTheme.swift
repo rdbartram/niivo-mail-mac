@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import CoreText
+import MailCore
 
 // niivo brand tokens and components. Every value is sourced in docs/NIIVO-THEME.md (file:line per token).
 // Light = the brand's paper surface, dark = its carbon surface.
@@ -8,28 +9,31 @@ import CoreText
 // MARK: - Palette
 
 enum NV {
-    /// A colour that follows the window's appearance (paper ↔ carbon).
-    static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
+    /// A colour that follows the window's appearance (paper ↔ carbon) and, PLATFORM02-HOOK, Increase Contrast: the
+    /// high-contrast variant (MailCore/ContrastPalette.swift) boosts text, separators and accent, not only the glass.
+    static func dyn(_ t: NiivoPalette.Token) -> Color {
         Color(nsColor: NSColor(name: nil) { ap in
-            let isDark = ap.bestMatch(from: [.aqua, .darkAqua, .vibrantLight, .vibrantDark, .accessibilityHighContrastAqua,
-                                              .accessibilityHighContrastDarkAqua]).map { $0.rawValue.lowercased().contains("dark") } ?? false
-            return NSColor(rgb: isDark ? dark : light)
+            let name = ap.bestMatch(from: [.aqua, .darkAqua, .vibrantLight, .vibrantDark, .accessibilityHighContrastAqua,
+                                           .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantLight,
+                                           .accessibilityHighContrastVibrantDark])?.rawValue.lowercased() ?? ""
+            let hc = name.contains("highcontrast") || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            return NSColor(rgb: t.value(dark: name.contains("dark"), highContrast: hc))
         })
     }
 
-    static let ground     = dyn(0xF2F1EF, 0x0C0C0C)   // paper / carbon
-    static let card       = dyn(0xFFFFFF, 0x111111)
-    static let soft       = dyn(0xE9E8E4, 0x161614)
-    static let ink        = dyn(0x111111, 0xF2F1EF)
-    static let muted      = dyn(0x6E6E6A, 0x8A8A86)
-    static let guide      = dyn(0x9D9C9B, 0x6D6C6B)
-    static let hair       = dyn(0xD8D7D3, 0x2A2A28)
-    static let hair2      = dyn(0xC9C8C4, 0x3A3A38)
-    static let accentInk  = dyn(0x006E88, 0x00D0FF)   // accent text + strokes: never raw cyan on paper
-    static let accentFill = dyn(0x00D0FF, 0x00D0FF)   // the one solid per view
-    static let accentSoft = dyn(0xCEECF1, 0x0A272E)
-    static let onAccent   = dyn(0x0C0C0C, 0x0C0C0C)
-    static let danger     = dyn(0xE7000B, 0xFF6467)   // niivo-website globals.css --destructive (the CI has no red)
+    static let ground     = dyn(NiivoPalette.ground)   // paper / carbon
+    static let card       = dyn(NiivoPalette.card)
+    static let soft       = dyn(NiivoPalette.soft)
+    static let ink        = dyn(NiivoPalette.ink)
+    static let muted      = dyn(NiivoPalette.muted)
+    static let guide      = dyn(NiivoPalette.guide)
+    static let hair       = dyn(NiivoPalette.hair)
+    static let hair2      = dyn(NiivoPalette.hair2)
+    static let accentInk  = dyn(NiivoPalette.accentInk)   // accent text + strokes: never raw cyan on paper
+    static let accentFill = dyn(NiivoPalette.accentFill)  // the one solid per view
+    static let accentSoft = dyn(NiivoPalette.accentSoft)
+    static let onAccent   = dyn(NiivoPalette.onAccent)
+    static let danger     = dyn(NiivoPalette.danger)   // niivo-website globals.css --destructive (the CI has no red)
 
     /// UI type scale (family web scale × ~0.8 for macOS points; see docs §1.2).
     enum Size {
