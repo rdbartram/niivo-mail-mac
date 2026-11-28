@@ -37,6 +37,7 @@ struct ComposerEditorBox: View {
                            aiMark: mark.map { NSRange(location: $0.lowerBound, length: $0.count) })
                 .id(c.id)
                 .frame(minHeight: minHeight, maxHeight: .infinity)
+                .overlay(alignment: .topLeading) { MentionPopup(composer: c) }   // COMPOSE02: @mentions (Composer02.swift)
                 .overlay(alignment: .bottom) {
                     // Floating format bar at the bottom: at the top it covered the first lines of the reply.
                     if mode == .floating {
@@ -418,6 +419,7 @@ struct ComposerFooter: View {
                 .help(ui.formatPinned ? L("Hide the formatting bar") : L("Show the formatting bar (it also appears when you select text)"))
                 .accessibilityLabel(L("Formatting bar"))
                 .accessibilityAddTraits(ui.formatPinned ? .isSelected : [])
+                ComposerEmojiButton(editor: c.editor)   // COMPOSE02
                 if primary && (mail.ai.enabled || mail.ai.settings.choice != .off) { AIComposeMenu(composer: c) }   // AI-HOOK: visible (with reasons) when policy blocks
                 if let at = c.savedAt {
                     Text(L("Saved %@", at.formatted(date: .omitted, time: .shortened))).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -434,6 +436,7 @@ struct ComposerFooter: View {
         .background {
             // Esc: discard a pending suggestion → hide the original → close (empty closes silently, else saved).
             Button("") { escape(c) }.keyboardShortcut(.cancelAction).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+            ComposerImageSizeWatcher(composer: c)   // COMPOSE02: image size on send (Composer02.swift)
             // ⌘J from a header field (the editor handles it itself in ComposerTextView). Outlook's ⌘J (Forward) is
             // disabled while a composer is open.
             if primary && (mail.ai.enabled || mail.ai.settings.choice != .off) {
@@ -469,6 +472,7 @@ struct ComposerFooter: View {
 
     private func escape(_ c: ComposerState) {
         let mail = app.mail
+        if MentionHub.shared.dismissIfOpen(c.editor) { return }   // COMPOSE02: Esc closes the @mention list first
         let s = mail.ai.composer
         let marked = mail.composer === c && s.applied?.markRange != nil
         switch ComposeLayout.escape(aiMarked: marked, originalExpanded: ui.strip.expanded) {

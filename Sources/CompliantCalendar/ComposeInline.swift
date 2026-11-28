@@ -261,6 +261,7 @@ struct ComposerMoreMenu: View {
             }
             Toggle(L("Live Markdown"), isOn: $e.liveMarkdown)
             Toggle(L("Formatting Bar"), isOn: Binding(get: { ui.formatPinned }, set: { ui.formatPinned = $0 }))
+            ComposerMoreMenu02(composer: c)   // COMPOSE02: text direction, image size, emoji (Composer02.swift)
             Divider()
             if DriveHub.shared.isConfigured {
                 Button(L("Attach from OneDrive…")) { DriveHub.shared.open(for: c) }.disabled(blocked != nil)

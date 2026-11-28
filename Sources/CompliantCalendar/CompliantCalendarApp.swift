@@ -36,6 +36,7 @@ struct CompliantCalendarApp: App {
         .defaultLaunchBehavior(.presented)
         .commands {
             ReaderCommands(model: model)   // READER2-HOOK: ⌘P print, ⌥⌘F find in message
+            ComposerEditCommands(model: model)   // COMPOSE02: Edit → Emoji & Symbols, Text Direction (Composer02.swift)
             UpdateCommands()   // UPDATE-HOOK: app menu → Check for Updates… (AppUpdater.swift)
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { model.mail.showSettings = true }.keyboardShortcut(",", modifiers: .command)

@@ -59,6 +59,7 @@ struct SignatureSettingsSections: View {
             }
             Button("New Signature") { model.open(nil) }
             SignatureImportRow()   // VOICE2-HOOK: learn from Sent Items
+            ComposerLibraryTransferRow()   // COMPOSE02: export / import signatures + templates (JSON)
             Text("Signatures are stored on this Mac, sealed with the mail cache key (Graph has no API for Outlook's roaming signatures). Images are sent as inline attachments.")
                 .font(.caption).foregroundStyle(.secondary)
         }

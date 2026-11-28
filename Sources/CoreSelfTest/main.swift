@@ -250,6 +250,7 @@ await runBodyPrefetchTests()   // PREFETCH-HOOK: background body prefetch
 await runAttachmentTextTests()   // ATTACH-TEXT: attachment text extraction + index
 runDeskTests()   // DESK-HOOK: Desk state (docs/SUITE.md)
 await runCalendar02Tests()   // CAL02: ICS export, Windows TZIDs, overlays, working hours, print, Brief me, formats
+await runComposer02Tests()   // COMPOSE02: mentions, expand group, image size, RTL, emoji rule, signature / template transfer
 await runStoryBenchmark()   // STORIES (CC_STORY_BENCH=1)
 
 // MARK: Benchmark

@@ -202,6 +202,7 @@ struct RecipientField: View {
             ComposeHub.shared.dragging = (composer.id, a)
             return NSItemProvider(object: (a.name.isEmpty ? a.address : "\"\(a.name)\" <\(a.address)>") as NSString)
         }
+        .contextMenu { RecipientTokenMenu(composer: composer, field: field, address: a, knownGroup: group) }   // COMPOSE02: Expand Group
     }
 
     private func pickHighlighted(_ auto: RecipientAutocomplete) -> Bool {

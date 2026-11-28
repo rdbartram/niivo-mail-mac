@@ -27,6 +27,8 @@ extension NSAttributedString.Key {
 @MainActor
 enum RichTextBridge {
     static var brandFont = false
+    /// COMPOSE02: storages whose base writing direction is forced (absent = natural, i.e. per paragraph from the text).
+    static let forcedDirection = NSMapTable<NSTextStorage, NSNumber>.weakToStrongObjects()
     static var baseSize: CGFloat { brandFont ? 15 : 14 }
 
     /// Simple-grid geometry in the editor (the sent HTML uses a real table).
@@ -123,9 +125,11 @@ enum RichTextBridge {
     static func restyle(_ s: NSTextStorage, _ range: NSRange) {
         guard range.length > 0, NSMaxRange(range) <= s.length else { return }
         s.beginEditing()
+        let forced = forcedDirection.object(forKey: s).flatMap { NSWritingDirection(rawValue: $0.intValue) }   // COMPOSE02: Text Direction ▸ LTR / RTL (Composer02.swift)
         s.enumerateAttributes(in: range) { a, r, _ in
             var d = display(a)
             if a[.attachment] != nil { d.removeValue(forKey: .backgroundColor) }
+            if let forced, let p = (d[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle { p.baseWritingDirection = forced; d[.paragraphStyle] = p }
             for k in [NSAttributedString.Key.font, .foregroundColor, .backgroundColor, .underlineStyle, .strikethroughStyle, .link, .paragraphStyle] {
                 if let v = d[k] { s.addAttribute(k, value: v, range: r) } else { s.removeAttribute(k, range: r) }
             }
