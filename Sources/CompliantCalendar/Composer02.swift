@@ -227,17 +227,16 @@ struct RecipientTokenMenu: View {
 
 // MARK: - Image size on send
 
-/// Per composer: the chosen size and, for every image the composer changed, its original (switching size re-derives
-/// from the original; Actual Size puts it back, minus GPS).
+/// Per editor: the image-size pass. It runs before EVERY job on the editor's save chain (autosave, send's
+/// `waitForSave`), so a draft is never built from images that haven't been sized and stripped of GPS
+/// (MailCore ComposerSaveChain / ImageSendBook, CoreSelfTest "send race").
 @MainActor @Observable
 final class ImageSizeHub {
     static let shared = ImageSizeHub()
-    var choice: [UUID: ImageSendSize] = [:]
     /// Bumped from the editor's `didChangeText` when its inline image set changes (inlineImages isn't observed).
     var inlineRevision: [ObjectIdentifier: Int] = [:]
 
-    /// Per editor, released with it: originals of changed images (by current id) and the size each id was made for.
-    final class Book { var originals: [UUID: OutgoingAttachment] = [:]; var applied: [UUID: ImageSendSize] = [:]; var inlineKey = "" }
+    @MainActor final class Book { let images = ImageSendBook(); var inlineKey = "" }
     @ObservationIgnored private let books = NSMapTable<ComposerEditorState, Book>.weakToStrongObjects()
     private func book(_ e: ComposerEditorState) -> Book {
         if let b = books.object(forKey: e) { return b }
@@ -253,47 +252,36 @@ final class ImageSizeHub {
         inlineRevision[ObjectIdentifier(e), default: 0] += 1
     }
 
-    func size(_ c: ComposerState) -> ImageSendSize { choice[c.id] ?? .actual }
+    func size(_ c: ComposerState) -> ImageSendSize { c.editor.imageSize }
 
-    /// Queued on the editor's save chain: an autosave or send waits for it (MailModel.send awaits `waitForSave`), so
-    /// the original bytes never overtake the resized ones. ImageIO work runs detached.
-    func process(_ c: ComposerState) async {
-        let size = size(c), e = c.editor
-        _ = await e.serialSave { [weak self] in
-            await self?.run(size, e)
-            return true
-        }
+    /// Installs the pass on the editor's save chain (idempotent; called by the chain's own entry points).
+    func wire(_ e: ComposerEditorState) {
+        guard e.saveChain.prepare == nil else { return }
+        e.saveChain.prepare = { [weak e] in if let e { await ImageSizeHub.shared.run(e) } }
     }
 
-    private func convert(_ a: OutgoingAttachment, _ size: ImageSendSize, _ b: Book) async -> OutgoingAttachment? {
-        let orig = b.originals[a.id] ?? a
-        let out = await Task.detached(priority: .userInitiated) { ComposerImageResize.apply(size, to: orig) }.value
-        let next = out ?? orig
-        b.originals.removeValue(forKey: a.id); b.applied.removeValue(forKey: a.id)
-        if next.id != orig.id { b.originals[next.id] = orig }   // only changed images keep their original
-        b.applied[next.id] = size
-        return next.id == a.id ? nil : next
-    }
+    /// Re-runs the pass now (the watcher: an image was added or the size changed). Queued on the save chain.
+    func process(_ c: ComposerState) async { _ = await c.editor.serialSave { true } }
 
-    private func run(_ size: ImageSendSize, _ e: ComposerEditorState) async {
+    func run(_ e: ComposerEditorState) async {
+        let size = e.imageSize
         var changed = false
-        let b = book(e)
+        let b = book(e), book = b.images
         // A OneDrive file attached as a copy keeps its bytes and name (its label warning is keyed by name).
-        for a in e.attachments where ComposerImageResize.handles(a) && b.applied[a.id] != size && e.cloudCopyLabels[a.name] == nil {
-            guard let next = await convert(a, size, b), let i = e.attachments.firstIndex(where: { $0.id == a.id }) else { continue }
+        for a in book.pending(e.attachments, size: size) where e.cloudCopyLabels[a.name] == nil {
+            guard let next = await book.convert(a, size: size), let i = e.attachments.firstIndex(where: { $0.id == a.id }) else { continue }
             e.attachments[i] = next
             AttachmentProgress.shared.stop(a.id)
             let id = next.id
             AttachmentProgress.shared.observe(id) { [weak e] s, t in Task { @MainActor in e?.progress[id] = t > 0 ? Double(s) / Double(t) : 1 } }
             changed = true
         }
-        for (cid, a) in e.inlineImages where ComposerImageResize.handles(a) && b.applied[a.id] != size {
-            guard let next = await convert(a, size, b), e.inlineImages[cid]?.id == a.id else { continue }
+        for a in book.pending(Array(e.inlineImages.values), size: size) {
+            guard let cid = a.contentId, let next = await book.convert(a, size: size), e.inlineImages[cid]?.id == a.id else { continue }
             e.inlineImages[cid] = next
             changed = true
         }
-        let live = Set(e.attachments.map(\.id) + e.inlineImages.values.map(\.id))
-        b.originals = b.originals.filter { live.contains($0.key) }; b.applied = b.applied.filter { live.contains($0.key) }
+        book.prune(keeping: Set(e.attachments.map(\.id) + e.inlineImages.values.map(\.id)))
         b.inlineKey = Self.inlineKey(e)
         if changed { e.onFormat?() }
     }
@@ -372,7 +360,7 @@ struct ComposerMoreMenu02: View {
         Menu(L("Image Size")) {
             ForEach(ImageSendSize.allCases) { s in
                 Toggle(s.maxPixel.map { "\(L(s.title)) (\($0) px)" } ?? L(s.title),
-                       isOn: Binding(get: { hub.size(composer) == s }, set: { if $0 { hub.choice[composer.id] = s } }))
+                       isOn: Binding(get: { hub.size(composer) == s }, set: { if $0 { composer.editor.imageSize = s } }))
             }
             Text(L("Location (GPS) data is removed from photos in every size."))
         }

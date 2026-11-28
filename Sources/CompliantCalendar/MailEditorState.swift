@@ -23,7 +23,7 @@ final class ComposerEditorState {
     /// the bytes that go out are `carried` or the service's own copy). nil = none known (yet).
     var historyHTML: String?
     var historyExpanded = false
-    @ObservationIgnored private var inFlight: Task<Bool, Never>?
+    @ObservationIgnored let saveChain = ComposerSaveChain()
     @ObservationIgnored private var mirror = ""
     @ObservationIgnored var preparedFor: UUID?
 
@@ -61,21 +61,18 @@ final class ComposerEditorState {
     @ObservationIgnored var linkRange = NSRange(location: 0, length: 0)
     /// COMPOSE02: base writing direction (set through `setDirection`, Composer02.swift).
     var direction: ComposeDirection = .auto
+    /// COMPOSE02: ⋯ ▸ Image Size for this draft (default Actual Size: pixels kept, GPS stripped).
+    var imageSize: ImageSendSize = .actual
 
     // MARK: Saves
 
-    /// Runs saves one after another in an unstructured task (not cancelled with the caller).
-    func serialSave(_ work: @escaping @MainActor () async -> Bool) async -> Bool {
-        let prev = inFlight
-        let t = Task { @MainActor in
-            _ = await prev?.value
-            return await work()
-        }
-        inFlight = t
-        return await t.value
-    }
+    /// Runs saves one after another in an unstructured task (not cancelled with the caller). COMPOSE02: the chain
+    /// runs the image-size pass (`saveChain.prepare`, Composer02.swift) before every save.
+    func serialSave(_ work: @escaping @MainActor () async -> Bool) async -> Bool { ImageSizeHub.shared.wire(self); return await saveChain.run(work) }
 
-    func waitForSave() async { _ = await inFlight?.value }
+    /// Send awaits this: every queued save has finished AND the images attached right now have been sized (GPS
+    /// stripped), so a send can never overtake an attach / resize (MailCore ComposerSaveChain.settle).
+    func waitForSave() async { ImageSizeHub.shared.wire(self); await saveChain.settle() }
 
     // MARK: Content
 

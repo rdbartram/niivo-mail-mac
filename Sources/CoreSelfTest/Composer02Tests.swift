@@ -13,6 +13,7 @@ func runComposer02Tests() async {
     composer02Mentions()
     await composer02Groups()
     composer02Images()
+    await composer02SendRace()
     composer02Direction()
     composer02Transfer()
 }
@@ -167,6 +168,65 @@ private func composer02Images() {
     check(ComposerImageResize.apply(.small, to: gif) == nil && ComposerImageResize.apply(.small, to: pdf) == nil, "image: GIF and non-images untouched")
     check(ComposerImageResize.apply(.small, to: OutgoingAttachment(name: "bad.jpg", contentType: "image/jpeg", data: Data([1, 2, 3]))) == nil,
           "image: unreadable data → unchanged, no crash")
+}
+
+// MARK: - Send race: a send never overtakes an attach / resize
+
+@MainActor private final class FakeComposer { var list: [OutgoingAttachment] = []; var sentWith: [OutgoingAttachment]? }
+
+@MainActor
+private func composer02SendRace() async {
+    func hasGPS(_ a: OutgoingAttachment) -> Bool { imageProps(a.data)[kCGImagePropertyGPSDictionary] != nil }
+    func photo() -> OutgoingAttachment {
+        OutgoingAttachment(name: "p.jpg", contentType: "image/jpeg", data: makeJPEG(width: 1800, height: 1200, orientation: 1, gps: true))
+    }
+    func wired(_ size: ImageSendSize) -> (ComposerSaveChain, FakeComposer) {
+        let chain = ComposerSaveChain(), c = FakeComposer(), book = ImageSendBook()
+        chain.prepare = {   // the app's ImageSizeHub.run, on a plain list
+            for a in book.pending(c.list, size: size) {
+                if let n = await book.convert(a, size: size), let i = c.list.firstIndex(where: { $0.id == a.id }) { c.list[i] = n }
+            }
+        }
+        return (chain, c)
+    }
+
+    // 1. Attach still running when Send is pressed: send (settle, then build the draft) waits for it and sizes it.
+    do {
+        let (chain, c) = wired(.small)
+        var queued = false
+        let attach = Task { @MainActor in
+            queued = true
+            await chain.run { try? await Task.sleep(for: .milliseconds(80)); c.list.append(photo()); return true }
+        }
+        while !queued { await Task.yield() }
+        await chain.settle()   // MailModel.send → editor.waitForSave()
+        c.sentWith = c.list    // → c.draft()
+        _ = await attach.value
+        check(c.sentWith?.count == 1 && c.sentWith?.allSatisfy { !hasGPS($0) } == true
+              && c.sentWith.map { imageProps($0[0].data)[kCGImagePropertyPixelWidth] as? Int == 800 } == true,
+              "send race: Send during an attach waits for it; the image goes out resized, without GPS")
+    }
+    // 2. Image attached a moment before Send, its own size pass never scheduled: settle still sizes it.
+    do {
+        let (chain, c) = wired(.actual)
+        c.list = [photo()]
+        await chain.settle()
+        check(c.list.count == 1 && !hasGPS(c.list[0]) && imageProps(c.list[0].data)[kCGImagePropertyPixelWidth] as? Int == 1800,
+              "send race: an image no pass has seen yet is processed before the draft is built (Actual Size: GPS stripped)")
+    }
+    // 3. An autosave queued behind an attach builds its draft only after the pass too (prepare runs before every job).
+    do {
+        let (chain, c) = wired(.medium)
+        var saved: [OutgoingAttachment] = []
+        async let a: Bool = chain.run { try? await Task.sleep(for: .milliseconds(40)); c.list.append(photo()); return true }
+        async let s: Bool = chain.run { saved = c.list; return true }
+        _ = await (a, s)
+        check(saved.count == 1 && !hasGPS(saved[0]), "send race: an autosave never uploads the un-sized image")
+        await chain.settle()
+        let before = c.list.map(\.id)
+        await chain.settle()
+        check(c.list.map(\.id) == before, "send race: an already sized image isn't reprocessed (same id, no re-upload)")
+    }
 }
 
 // MARK: - Writing direction
