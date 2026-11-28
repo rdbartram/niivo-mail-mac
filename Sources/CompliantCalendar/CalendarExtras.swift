@@ -191,6 +191,16 @@ final class CalendarExtras {
         showImport = true
     }
 
+    /// CAL02-HOOK: an .ics from a mail attachment (already fetched and parsed off main) → the same preview / import.
+    func loadParsed(_ events: [ICSEvent], name: String, _ app: AppModel) {
+        importError = nil
+        importFileName = name
+        importEvents = events
+        if importEvents.isEmpty { importError = "No events found in that file." }
+        importCalendarId = app.defaultWriteCalendar?.id ?? app.writableCalendars.first?.id ?? ""
+        showImport = true
+    }
+
     func confirmImport(_ app: AppModel) {
         guard let sync = app.extrasSync, !importCalendarId.isEmpty else { return }
         let drafts = importEvents.prefix(200).map { $0.draft(calendarId: importCalendarId) }
@@ -227,7 +237,10 @@ struct CalendarContent: View {
         }
         .task(id: model.mode == .live || model.mode == .fixtures) {
             CalendarExtras.shared.loadSources(model); CalendarExtras.shared.loadCategories(model)
+            OverlayCalendarsModel.shared.load(model)   // CAL02-HOOK: subscribed feeds
         }
+        // CAL02-HOOK: mailbox regional formats + working hours for the calendar too (MailViews loads them for mail).
+        .task(id: model.mail.started) { if model.mail.started, A11yPrefs.shared.mailboxSettings == nil { await A11yPrefs.shared.loadRegional(model.mail) } }
         // Drop an .ics on the calendar → preview → import.
         .dropDestination(for: URL.self) { urls, _ in
             guard let u = urls.first(where: { $0.pathExtension.lowercased() == "ics" }) else { return false }
@@ -244,6 +257,7 @@ struct CalendarExtrasSheets: ViewModifier {
         content
             .sheet(isPresented: Bindable(x).showAddCalendar) { AddCalendarSheet() }
             .sheet(isPresented: Bindable(x).showImport) { ICSImportSheet() }
+            .sheet(isPresented: Bindable(OverlayCalendarsModel.shared).showSubscribe) { SubscribeCalendarSheet() }   // CAL02-HOOK
     }
 }
 
@@ -256,6 +270,7 @@ struct CalendarExtrasCommands: View {
         Button("Add Calendar…") { model.section = .calendar; x.beginAdd(model) }
         Button("Import Calendar File (.ics)…") { model.section = .calendar; x.openICSPanel(model) }
             .disabled(model.writableCalendars.isEmpty)
+        Calendar02Commands(model: model)   // CAL02-HOOK: holidays, subscribe, print
     }
 }
 

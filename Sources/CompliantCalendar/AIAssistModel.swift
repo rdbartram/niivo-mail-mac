@@ -107,7 +107,7 @@ final class AIAssistModel {
     @ObservationIgnored var relatedCache: (id: String, members: [StoryMember])?
 
     /// Lock, settings change: drop in-memory results (the sealed cache stays in the encrypted store).
-    func reset() { inbox.reset(); promises.reset(); triageTask?.cancel(); triageTask = nil; triage = [:]; summaries = [:]; answer = nil; bulk = nil; VoiceLearnModel.shared.reset() }   // VOICE2-HOOK
+    func reset() { inbox.reset(); promises.reset(); triageTask?.cancel(); triageTask = nil; triage = [:]; summaries = [:]; answer = nil; bulk = nil; VoiceLearnModel.shared.reset(); MeetingBriefModel.shared.close() }   // VOICE2-HOOK, CAL02-HOOK
 
     init() {
         if let d = UserDefaults.standard.data(forKey: "ai.settings"), let s = try? JSONDecoder().decode(AIAssistSettings.self, from: d) {

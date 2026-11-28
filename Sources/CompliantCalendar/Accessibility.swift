@@ -24,6 +24,8 @@ import MailCore
     }
     /// Date / time formats from the signed-in mailbox's `mailboxSettings` (system formats until read).
     var regional = MailRegionalFormat(nil)
+    /// CAL02-HOOK: the whole mailbox settings (working hours shade the calendar grid).
+    var mailboxSettings: MailboxRegionalSettings?
 
     init() {
         prefs = .load()
@@ -36,7 +38,7 @@ import MailCore
     /// Reads the mailbox's regional settings once mail is open. Failure keeps the system formats.
     func loadRegional(_ mail: MailModel) async {
         guard let sync = mail.sync, let r = try? await sync.regionalSettings() else { return }
-        regional = MailRegionalFormat(r)
+        regional = MailRegionalFormat(r); mailboxSettings = r
     }
 }
 
