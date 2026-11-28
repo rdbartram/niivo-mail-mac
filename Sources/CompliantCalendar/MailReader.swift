@@ -126,6 +126,7 @@ struct ReaderHeader: View {
                 Text(p.redactDetails ? L("Private") : fromText(m)).font(app.theme.brand ? app.skin.sans(NV.Size.body, .medium) : .callout.weight(.medium))
                     .accessibilityLabel(p.redactDetails ? L("Private") : L("From %@", fromText(m)))
                     .personCard(p.redactDetails ? nil : m.from)   // PEOPLE-HOOK: click → contact card, presence dot
+                if !p.redactDetails { SMIMEBadge(messageId: m.id) }   // SMIME: signed-mail seal
                 Spacer()
                 LabelPill(policy: p, origin: m.labelOrigin)   // COMPOSE-LAYOUT: always visible (compliance)
                 Text(app.skin.caps(A11yPrefs.shared.regional.dateTime(m.received)))   // A11Y-HOOK: mailbox regional format

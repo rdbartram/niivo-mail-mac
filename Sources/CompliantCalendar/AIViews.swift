@@ -340,6 +340,7 @@ struct AIBulkView: View {
 
 struct AISettingsView: View {
     @Environment(AppModel.self) private var app
+    @AppStorage(AIAssistModel.claudeAgentKey) private var claudeAgent = true
     var body: some View {
         let ai = app.mail.ai
         @Bindable var b = ai
@@ -353,7 +354,11 @@ struct AISettingsView: View {
                 case .claudeCLI:
                     TextField("Model", text: $b.settings.claudeModel)
                     LabeledContent("Binary") { Text(ai.settings.claudePath ?? ClaudeCLIProvider.locate()?.path ?? "not found") }
-                    Text("Runs `claude -p` isolated: no tools, no MCP, no settings, CLAUDE.md or memory, empty working folder.")
+                    Toggle("Let Claude use niivo mail tools (search, threads, people, calendar)", isOn: $claudeAgent)
+                        .disabled(ClaudeMCPServer.locateOfficeMCP() == nil)
+                    Text(claudeAgent && ClaudeMCPServer.locateOfficeMCP() != nil
+                         ? "Runs `claude -p` isolated with only niivo mail's own tools (label rules and AI policy apply to every result): no other MCP servers, plugins, settings, CLAUDE.md or memory, empty working folder."
+                         : "Runs `claude -p` isolated: no tools, no MCP, no settings, CLAUDE.md or memory, empty working folder.")
                         .font(.caption).foregroundStyle(.secondary)
                 case .openAICompatible:
                     Picker("Kind", selection: $b.settings.openAI.flavor) {

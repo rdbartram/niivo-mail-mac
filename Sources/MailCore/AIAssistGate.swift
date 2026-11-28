@@ -98,6 +98,12 @@ public struct AIGatePolicy: Sendable {
         MailContentPolicy.policy(for: m, mailbox: mailbox, engine: engine).aiMayReadContent ? m.subject : AIAccessPolicy.protectedSubject
     }
 
+    /// Label priority (-1 = unlabelled). Related mail above the answered message's label never goes into its draft:
+    /// a reply only inherits the original's label, so higher-labelled content would leak below its floor.
+    public func labelPriority(_ m: MailMessage, mailbox: String) -> Int {
+        MailContentPolicy.policy(for: m, mailbox: mailbox, engine: engine).label?.priority ?? -1
+    }
+
     public func labelName(_ m: MailMessage) -> String? {
         guard let id = m.labelId?.lowercased(), !id.isEmpty else { return nil }
         return engine.availableLabels().first { $0.id.lowercased() == id }?.name ?? "restricted label"

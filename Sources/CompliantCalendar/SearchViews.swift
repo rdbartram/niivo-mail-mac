@@ -38,6 +38,7 @@ final class SearchHub {
     /// Background index status ("Building graph… 40%") for the footer.
     private(set) var status: String?
     var labelNames: [String: String] = [:]
+    @ObservationIgnored private var semanticLoad: Task<Void, Never>?
 
     /// SEARCH-HOOK target (MailModel.afterOpen): attach graph + semantic index to the open store and keep them
     /// current in the background (graph backfill, BM25 reindex of rows from older builds, on-device embedding).
@@ -49,13 +50,25 @@ final class SearchHub {
         labelNames = Dictionary(compliance.availableLabels().map { ($0.id.lowercased(), $0.name) }, uniquingKeysWith: { a, _ in a })
         _ = try? store.enableCommGraph(owners: Set([me] + mailboxes.filter { $0 != "me" }).subtracting([""]), internalDomains: internalDomains)
         let gate = AIGatePolicy(engine: compliance, cloudAccess: .off, onDeviceAccess: onDeviceAccess)
-        store.enableSemanticIndex(embedder: onDeviceAccess == .off ? nil : AppleSentenceEmbedder(), windowDays: 90,
-                                  policy: { m, mb in gate.exposure(m, mailbox: mb, tier: .onDevice) == .content })
+        // E5 (bundled, multilingual, one space for every language); NLEmbedding only when the model isn't in the bundle.
+        let embedPolicy: SemanticIndex.EmbedPolicy = { m, mb in gate.exposure(m, mailbox: mb, tier: .onDevice) == .content }
         StoryHub.shared.attach(store: store, gate: gate, compliance: compliance)   // STORY-HOOK
+        // NO-BEACHBALL: the model loads off the main thread (it took ~20 s on the main thread after an unlock); until
+        // then there is simply no semantic index (keyword search and Related's other signals still work).
+        if onDeviceAccess == .off { store.enableSemanticIndex(embedder: nil, windowDays: 365, policy: embedPolicy) }
+        else {
+            semanticLoad = Task.detached(priority: .utility) {
+                let t0 = Date()
+                let e: (any TextEmbedder)? = E5Embedder.sharedBundled() ?? AppleSentenceEmbedder()
+                PerfLog.log("semantic.modelLoad", since: t0)
+                guard !Task.isCancelled else { return }
+                store.enableSemanticIndex(embedder: e, windowDays: 365, policy: embedPolicy)
+            }
+        }
         maintenance = Task.detached(priority: .background) { [weak self] in
             while !Task.isCancelled {
                 var idle = true
-                if !store.searchIndexCurrent { _ = try? store.reindexStep(maxRows: 2_000); idle = false }
+                if !store.searchIndexCurrent { _ = try? store.reindexStep(maxRows: 200); idle = false }
                 if !store.graphBackfillDone { _ = try? store.graphBackfillStep(maxRows: 2_000); idle = false }
                 if let s = store.semantic, ((try? s.catchUp(maxItems: 64)) ?? 0) > 0 { idle = false }
                 let st: String? = !store.graphBackfillDone ? "Building the people & projects graph…"
@@ -69,7 +82,7 @@ final class SearchHub {
 
     /// SEARCH-HOOK target (MailModel.suspendForLock / sign-out): drop the store and every decrypted result.
     func close() {
-        maintenance?.cancel(); running?.cancel()
+        maintenance?.cancel(); running?.cancel(); semanticLoad?.cancel(); semanticLoad = nil
         store?.semantic?.dropMemory()
         StoryHub.shared.close()   // STORY-HOOK
         store = nil; result = nil; page = .results; back = []; people = []; companies = []; projects = []; status = nil

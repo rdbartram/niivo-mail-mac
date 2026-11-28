@@ -198,9 +198,12 @@ struct ConversationCard: View {
         return HStack(alignment: .top, spacing: 10) {
             SenderAvatar(who: p.redactDetails ? nil : m.from, size: 30)
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.redactDetails ? L("Private") : (m.from?.display ?? L("(no sender)")))
-                    .font(b ? app.skin.sans(NV.Size.body, .medium) : .callout.weight(.semibold))
-                    .personCard(p.redactDetails ? nil : m.from)
+                HStack(spacing: 5) {
+                    Text(p.redactDetails ? L("Private") : (m.from?.display ?? L("(no sender)")))
+                        .font(b ? app.skin.sans(NV.Size.body, .medium) : .callout.weight(.semibold))
+                        .personCard(p.redactDetails ? nil : m.from)
+                    if !p.redactDetails { SMIMEBadge(messageId: m.id) }   // SMIME: signed-mail seal
+                }
                 if !p.redactDetails, !to.isEmpty {
                     Text(L("to %@", to.joined(separator: ", "))).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }

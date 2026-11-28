@@ -25,7 +25,7 @@ public final class GraphMailService: MailService, @unchecked Sendable {
 
     private let token: TokenProvider
     let session: URLSession   // internal: GraphMailService+Attachments.swift (upload-session PUTs)
-    private let throttle: ThrottleMonitor?
+    let throttle: ThrottleMonitor?
     private let limiter = MailboxLimiter(limit: MailSync.perMailboxConcurrency)
     private let base = URL(string: "https://graph.microsoft.com/v1.0")!
     /// UNVERIFIED path, off by default: write msip_labels on outgoing drafts as an extended property.

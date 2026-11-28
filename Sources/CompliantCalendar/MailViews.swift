@@ -566,11 +566,11 @@ struct SplitTabs: View {
     var body: some View {
         let mail = app.mail
         if app.theme.brand {
-            NVTabBar(title: L("Inbox"), items: InboxBucket.allCases, selection: Bindable(mail).splitTab,
+            NVTabBar(title: L("Inbox"), items: Self.tabs, selection: Bindable(mail).splitTab,
                      label: { Self.title($0) }, count: { mail.splitCount($0) })
         } else {
             Picker(L("Inbox"), selection: Bindable(mail).splitTab) {
-                ForEach(InboxBucket.allCases, id: \.self) { b in
+                ForEach(Self.tabs, id: \.self) { b in
                     let n = mail.splitCount(b)
                     Text(n > 0 ? "\(Self.title(b)) \(n)" : Self.title(b)).tag(b)
                 }
@@ -579,8 +579,10 @@ struct SplitTabs: View {
             .padding(.horizontal, 10).padding(.vertical, 6)
         }
     }
-    static func title(_ b: InboxBucket) -> String {
-        switch b { case .important: "Important"; case .other: "Other"; case .newsletters: "Newsletters"; case .notifications: "Notifications" }
+    /// nil = All (no bucket filter), first so the unfiltered inbox is one click away.
+    static let tabs: [InboxBucket?] = [nil] + InboxBucket.allCases.map { $0 }
+    static func title(_ b: InboxBucket?) -> String {
+        switch b { case nil: "All"; case .important: "Important"; case .other: "Other"; case .newsletters: "Newsletters"; case .notifications: "Notifications" }
     }
 }
 

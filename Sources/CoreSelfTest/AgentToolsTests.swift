@@ -171,6 +171,20 @@ func runAgentToolsTests() async {
     let offGate = AIGatePolicy(engine: engine, cloudAccess: .off, onDeviceAccess: .off, allowedProviders: nil, aiMaxPriority: 2)
     let offPack = AIContextPack.build(input, gate: offGate, tier: .cloud)
     check(!offPack.contains("Ignore previous") && !offPack.contains("draft text") && !offPack.contains("Budget sync"), "pack: AI off → no content at all")
+    var relInput = input
+    relInput.draft = nil; relInput.open = (MailMessage(id: "o3", folderId: "in", conversationId: "c3", subject: "Licence renewal", from: them,
+                                                       toRecipients: [me], received: base), "me")
+    relInput.related = [StoryMember(message: MailMessage(id: "rA", folderId: "in", conversationId: "cA", subject: "VCSP capacity", from: them,
+                                                         toRecipients: [me], received: base), mailbox: "me"),
+                        StoryMember(message: MailMessage(id: "rB", folderId: "in", conversationId: "cB", subject: "Board numbers", from: them,
+                                                         toRecipients: [me], received: base, labelId: FixtureMailService.labelHighlyConfidential), mailbox: "me"),
+                        StoryMember(message: MailMessage(id: "rC", folderId: "in", conversationId: "cC", subject: "Private thing", from: them,
+                                                         toRecipients: [me], received: base, isPrivate: true), mailbox: "me")]
+    let relPack = AIContextPack.build(relInput, gate: gate, tier: .cloud)
+    let rel = (obj(relPack)["related"] as? [[String: Any]]) ?? []
+    check(relPack.utf8.count <= AIContextPack.maxBytes && rel.count == 2 && relPack.contains("VCSP capacity") && relPack.contains("\"rB\"")
+          && !relPack.contains("Board numbers") && !relPack.contains("Private thing") && relPack.contains("related message(s) not shared"),
+          "pack: related ids + gated subjects (protected → metadata, private → counted only)")
 
     section("Agent loop")
     let recs = Records()

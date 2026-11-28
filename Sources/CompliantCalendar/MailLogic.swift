@@ -460,7 +460,7 @@ enum MailHTML {
         <style>
         \(brand ? fontFaceCSS : "")
         html,body{margin:0;padding:\(brand ? "16px 24px" : "12px 18px");background:\(bg);color:\(fg);font:\(font);\(brand ? "line-height:1.55;" : "line-height:1.45;")word-wrap:break-word}
-        a{color:\(link)} img{max-width:100%;height:auto} table{max-width:100%} blockquote{\(quote)}
+        a{color:\(link)} \(ReaderCSS.images) table{max-width:100%} blockquote{\(quote)}
         \(brand ? "pre,code{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px}" : "")
         \(sel)
         \(ReaderAppearance.darkCSS(mode, brand: brand, dark: dark))

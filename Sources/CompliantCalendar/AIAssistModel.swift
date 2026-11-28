@@ -103,6 +103,8 @@ final class AIAssistModel {
     @ObservationIgnored private(set) var lastGate: AIGatePolicy?
     @ObservationIgnored private var lastTier: AITier?
     @ObservationIgnored var agentAudit: AuditSink?
+    /// Related mail for the open message (context pack). Filled off-main by `refreshRelatedCache`.
+    @ObservationIgnored var relatedCache: (id: String, members: [StoryMember])?
 
     /// Lock, settings change: drop in-memory results (the sealed cache stays in the encrypted store).
     func reset() { inbox.reset(); promises.reset(); triageTask?.cancel(); triageTask = nil; triage = [:]; summaries = [:]; answer = nil; bulk = nil; VoiceLearnModel.shared.reset() }   // VOICE2-HOOK
@@ -395,8 +397,9 @@ final class AIAssistModel {
             slotText = AISlots.describe(AISlots.propose(events: evs, from: .now))
         }
         let name = mail.me?.name.split(separator: " ").first.map(String.init)
-        // VOICE: every draft goes through the voice path (single shot on AIPromptBuilder: the label gate sees every
-        // message). The tool-loop path (`draftReplyAgent`) is no longer used for drafting; slots come from the local calendar.
+        // VOICE: every draft goes through the voice path (AIPromptBuilder: the label gate sees every message it carries).
+        // RELATED: up to 3 other conversations on the same matter go in as background (gated per own mailbox, never
+        // above the original's label). TOOLS: with Claude + the niivo mail relay the same prompt may look things up.
         let me = ([mail.me?.address] + mail.settings.identities.map(\.address)).compactMap { $0 }
         let all = ((try? mail.store?.conversation(id: o.conversationId, limit: 500)) ?? []).filter { !$0.isDraft }
         let newest = Array(all.filter { $0.id != o.id }.sorted { $0.received > $1.received }.prefix(6))
@@ -419,12 +422,16 @@ final class AIAssistModel {
         let target = AIEditText.target(body: c.body, selection: nil, signaturePlain: sigPlain)
         let placement: AIAppliedEdit.Placement = target.scope == .empty ? .replace : .insertBelow
         if retryPlacement == nil || state.applied == nil { state.anchor = AIEditAnchor(body: c.body, range: target.range) }
+        let store = mail.store
+        let toolbox = a.route(.draftReply).flatMap { agentCapable($0) ? toolbox() : nil }
         run("Drafting…", on: composer) { [weak self] in
             let full = await self?.withBodies([o] + newest, mailbox: mb, feature: .draftReply, limit: 6) ?? [o]
             let examples = await self?.withBodies(sent, mailbox: mb, feature: .draftReply, limit: 3) ?? []
-            let req = AIVoiceRequest(original: full[0], mailbox: mb, thread: Array(full.dropFirst()), styleExamples: examples,
+            var req = AIVoiceRequest(original: full[0], mailbox: mb, thread: Array(full.dropFirst()), styleExamples: examples,
                                      contextLines: contextLines, voice: voice, intent: intent, options: opts, slots: slotText, userName: name)
-            let r = try await a.draftReplyInVoice(req, signaturePlain: sigPlain.isEmpty ? nil : sigPlain)
+            if let store { req.related = await Self.relatedForAI(store: store, messageId: o.id, limit: 3, withBodies: true) }
+            let progress: @Sendable (String) -> Void = { s in Task { @MainActor in if state.busy != nil { state.busy = s } } }
+            let r = try await a.draftReplyInVoice(req, signaturePlain: sigPlain.isEmpty ? nil : sigPlain, toolbox: toolbox, progress: progress)
             guard let self, self.mail?.composer === c, self.composer === state else { return }   // that draft is gone
             let used = voice.formality != .auto ? voice.formality : (r.formalityUsed ?? .auto)
             let facts = VoiceSignatureFacts.from(counterpart: who?.address, thread: all, me: me, formality: used)
@@ -799,12 +806,16 @@ final class AIAssistModel {
 // MARK: - Agent tools + context pack (shared OfficeTools layer over the live store)
 
 extension AIAssistModel {
-    /// A real tool loop exists: OpenAI-style function calling, or Claude with the relay binary AND the opt-in
-    /// `ai.claudeAgent` default (off until the live agent run has verified isolation). Everything else keeps the
-    /// richer single-shot paths (bodies of the original + thread, parsed search query).
+    /// `claude -p` gets the niivo mail tools (our OfficeMCP relay, nothing else). On by default since the live
+    /// isolation run (CC_AI_LIVE=agent: only the office server, no plugins / CLAUDE.md / memory); Settings → AI.
+    static let claudeAgentKey = "ai.claudeAgent"
+    static var claudeAgentEnabled: Bool { UserDefaults.standard.object(forKey: claudeAgentKey) as? Bool ?? true }
+
+    /// A real tool loop exists: OpenAI-style function calling, or Claude with the relay binary and `claudeAgentEnabled`.
+    /// Everything else keeps the richer single-shot paths (bodies of the original + thread, parsed search query).
     func agentCapable(_ p: any AIProvider) -> Bool {
         if p is any AIToolCallingProvider { return true }
-        if p is ClaudeCLIProvider { return UserDefaults.standard.bool(forKey: "ai.claudeAgent") && ClaudeMCPServer.locateOfficeMCP() != nil }
+        if p is ClaudeCLIProvider { return Self.claudeAgentEnabled && ClaudeMCPServer.locateOfficeMCP() != nil }
         return false
     }
 
@@ -847,6 +858,7 @@ extension AIAssistModel {
         }
         if let (m, mb) = openMsg {
             i.open = (m, mb)
+            refreshRelatedCache(for: m.id)   // ready for this request when cached, else for the next one
             if let store = mail.store, let from = m.from?.address, from.lowercased() != i.me.address.lowercased() {
                 let domains: Set<String> = i.me.address.split(separator: "@").last.map { [String($0).lowercased()] } ?? []
                 let vis: (MailMessage) -> Bool = { gate.exposure($0, mailbox: mb, tier: tier) != .excluded }
@@ -859,7 +871,41 @@ extension AIAssistModel {
         }
         i.folderName = mail.selectedFolder?.displayName
         if let c = mail.composer { i.draft = (c.body, c.labelId) }
+        i.related = relatedCache.flatMap { $0.id == i.open?.message.id ? $0.members : nil } ?? []
         return AIContextPack.build(i, gate: gate, tier: tier)
+    }
+
+    /// Related mail for AI use: other conversations, above `StoryEngine.aiRelatedMin`, best first. Off the main
+    /// thread (the semantic neighbour scan covers the whole window). Bodies from the local body-text cache only
+    /// (never a network fetch); gating happens where they are used (prompt builder / context pack).
+    nonisolated static func relatedForAI(store: MailStore, messageId: String, limit: Int, withBodies: Bool) async -> [StoryMember] {
+        await Task.detached(priority: .userInitiated) {
+            let t0 = Date(); defer { PerfLog.log("ai.related", since: t0) }
+            guard let stories = store.stories, let snap = stories.related(messageId: messageId, limit: 8) else { return [] }
+            let seedConv = snap.members.first { $0.message.id == messageId }?.message.conversationId
+            var out = snap.members
+                .filter { $0.message.id != messageId && $0.message.conversationId != seedConv
+                          && (snap.scores[$0.message.id] ?? 0) >= StoryEngine.aiRelatedMin }
+                .sorted { (snap.scores[$0.message.id] ?? 0) > (snap.scores[$1.message.id] ?? 0) }
+            out = Array(out.prefix(limit))
+            if withBodies {
+                for k in out.indices where out[k].message.body == nil {
+                    if let t = try? store.bodyText(messageId: out[k].message.id), !t.isEmpty {
+                        out[k].message.body = t; out[k].message.bodyIsHTML = false
+                    }
+                }
+            }
+            return out
+        }.value
+    }
+
+    /// Refreshes the related cache for the open message (the context pack is built synchronously).
+    func refreshRelatedCache(for messageId: String) {
+        guard let store = mail?.store, relatedCache?.id != messageId else { return }
+        Task { [weak self] in
+            let members = await Self.relatedForAI(store: store, messageId: messageId, limit: 4, withBodies: false)
+            self?.relatedCache = (messageId, members)
+        }
     }
 }
 

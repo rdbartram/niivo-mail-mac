@@ -84,7 +84,9 @@ final class StoryHub {
 
     func loadRelated(_ id: String) async {
         guard let st = store?.stories else { return }
-        let snap = await Task.detached(priority: .userInitiated) { st.story(messageId: id, limit: 9) }.value
+        let t0 = Date()
+        let snap = await Task.detached(priority: .userInitiated) { st.related(messageId: id, limit: 6) }.value
+        PerfLog.log("open.related", since: t0)
         guard let snap, snap.size > 1 else { related.removeValue(forKey: id); return }
         let members = snap.members.filter { $0.id != id }
         let pol = members.reduce(ContentPolicy.open) { $0.merged(with: policy($1.message, $1.mailbox)) }
@@ -159,7 +161,7 @@ struct RelatedStrip: View {
                         .foregroundStyle(.secondary).lineLimit(1)
                     Spacer()
                     if s.size - 1 > s.members.count {
-                        Text("\(s.size - 1) in this story").font(app.theme.brand ? app.skin.mono(NV.Size.labelSm) : .caption2).foregroundStyle(.secondary)
+                        Text("\(s.size - 1) related").font(app.theme.brand ? app.skin.mono(NV.Size.labelSm) : .caption2).foregroundStyle(.secondary)
                     }
                 }
                 .padding(.horizontal, 18).padding(.bottom, 4)

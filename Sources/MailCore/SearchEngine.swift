@@ -482,8 +482,12 @@ struct PostFilter {
         let text = " " + SearchText.phraseForm(m.subject + " " + (contentVisible ? (m.preview ?? "") : "")) + " "
         for p in phrases where !text.contains(" " + p + " ") {
             // Adjacency is checked on the cached body too (it's on disk only where the policy allows offline details).
-            guard contentVisible, let body = store.indexBody(m.id),
-                  (" " + SearchText.phraseForm(SearchText.indexableBody(body, isHTML: m.bodyIsHTML)) + " ").contains(" " + p + " ") else { return false }
+            guard contentVisible else { return false }
+            let inBody = store.indexBody(m.id).map {
+                (" " + SearchText.phraseForm(SearchText.indexableBody($0.text, isHTML: $0.isHTML ?? m.bodyIsHTML)) + " ").contains(" " + p + " ") } ?? false
+            // ATTACH-TEXT: …and on extracted attachment text.
+            let inAtt = !inBody && (store.indexAttachments(m.id).map { (" " + SearchText.phraseForm($0) + " ").contains(" " + p + " ") } ?? false)
+            guard inBody || inAtt else { return false }
         }
         return true
     }

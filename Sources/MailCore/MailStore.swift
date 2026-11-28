@@ -126,6 +126,10 @@ public final class MailStore: @unchecked Sendable {
         CREATE TABLE IF NOT EXISTS bodies(message_id TEXT PRIMARY KEY, size INTEGER NOT NULL,
                                           last_access INTEGER NOT NULL, payload BLOB NOT NULL);
         CREATE INDEX IF NOT EXISTS bodies_lru ON bodies(last_access);
+        -- PREFETCH-HOOK: background-fetched plain-text bodies (MailStore+BodyText.swift); not the reader's HTML LRU
+        CREATE TABLE IF NOT EXISTS body_text(message_id TEXT PRIMARY KEY, payload BLOB NOT NULL);
+        -- ATTACH-TEXT: text extracted from file attachments (MailStore+AttachmentText.swift); an empty row = examined
+        CREATE TABLE IF NOT EXISTS attachment_text(message_id TEXT PRIMARY KEY, payload BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS g_node(k BLOB PRIMARY KEY, kind INTEGER NOT NULL, payload BLOB NOT NULL) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS g_node_by_kind ON g_node(kind);
@@ -163,7 +167,7 @@ public final class MailStore: @unchecked Sendable {
         persistPolicy = p
     }
 
-    private func policy(for m: MailMessage) -> ContentPolicy {
+    func policy(for m: MailMessage) -> ContentPolicy {
         lock.lock(); let p = persistPolicy; let mb = folderMailbox[m.folderId] ?? "me"; lock.unlock()
         return p?(m, mb) ?? MailContentPolicy.failClosed(for: m)
     }
@@ -262,8 +266,11 @@ public final class MailStore: @unchecked Sendable {
                 }
                 // SEARCHQ-HOOK: cached body terms join the index (the incoming body, else the one already cached).
                 let details = pol.allowOfflineDetails && !pol.redactDetails
-                let ix = BlindIndex.weighted(for: m, details: details, key: indexKey,
-                                             body: details ? (raw.body ?? indexBody(m.id)) : nil)
+                if !details { try run("DELETE FROM body_text WHERE message_id=?", [.text(m.id)]) }   // PREFETCH-HOOK: label tightened
+                if !details { try run("DELETE FROM attachment_text WHERE message_id=?", [.text(m.id)]) }   // ATTACH-TEXT: label tightened
+                let ib: (text: String, isHTML: Bool?)? = details ? (raw.body.map { ($0, nil) } ?? indexBody(m.id)) : nil
+                let ix = BlindIndex.weighted(for: m, details: details, key: indexKey, body: ib?.text, bodyIsHTML: ib?.isHTML,
+                                             attachments: details ? indexAttachments(m.id) : nil)
                 sqlite3_reset(stmt); sqlite3_clear_bindings(stmt)
                 bind(stmt, [.text(m.id), .text(m.folderId), .text(mb), .text(m.conversationId),
                             .int(Int64(m.received.timeIntervalSince1970)), .int(m.isRead ? 1 : 0),
@@ -310,6 +317,8 @@ public final class MailStore: @unchecked Sendable {
                 try run("DELETE FROM tokens WHERE rid=?", [.int(rid)])
                 try run("DELETE FROM messages WHERE rid=?", [.int(rid)])
                 try run("DELETE FROM bodies WHERE message_id=?", [.text(id)])
+                try run("DELETE FROM body_text WHERE message_id=?", [.text(id)])   // PREFETCH-HOOK
+                try run("DELETE FROM attachment_text WHERE message_id=?", [.text(id)])   // ATTACH-TEXT
             }
             try graph?.flush()
         }
@@ -404,6 +413,8 @@ public final class MailStore: @unchecked Sendable {
                 try graph?.flush()
             }
             try run("DELETE FROM tokens WHERE rid IN (SELECT rid FROM messages WHERE mailbox=? AND received < ?)", [.text(mailbox), .int(t)])
+            try run("DELETE FROM body_text WHERE message_id IN (SELECT id FROM messages WHERE mailbox=? AND received < ?)", [.text(mailbox), .int(t)])   // PREFETCH-HOOK
+            try run("DELETE FROM attachment_text WHERE message_id IN (SELECT id FROM messages WHERE mailbox=? AND received < ?)", [.text(mailbox), .int(t)])   // ATTACH-TEXT
             try run("DELETE FROM messages WHERE mailbox=? AND received < ?", [.text(mailbox), .int(t)])
             n = Int(sqlite3_changes(db))
         }
@@ -552,7 +563,7 @@ public final class MailStore: @unchecked Sendable {
 
     /// Sign-out / selective wipe.
     public func wipe() throws {
-        try exec("DELETE FROM messages; DELETE FROM tokens; DELETE FROM bodies; DELETE FROM folders; DELETE FROM kv; DELETE FROM outbox; DELETE FROM g_node; DELETE FROM vecs; DELETE FROM vec_pending; DELETE FROM story_feat; DELETE FROM story_pending; DELETE FROM conv_state; DELETE FROM triage_override; DELETE FROM sender_override; DELETE FROM triage_truth; DELETE FROM promise_item; DELETE FROM kn_entity; DELETE FROM kn_fact; DELETE FROM loop_row; DELETE FROM work_item; VACUUM;")   // TRIAGE2-HOOK; PROMISES-HOOK; PEOPLE-HOOK
+        try exec("DELETE FROM messages; DELETE FROM tokens; DELETE FROM bodies; DELETE FROM body_text; DELETE FROM attachment_text; DELETE FROM folders; DELETE FROM kv; DELETE FROM outbox; DELETE FROM g_node; DELETE FROM vecs; DELETE FROM vec_pending; DELETE FROM story_feat; DELETE FROM story_pending; DELETE FROM conv_state; DELETE FROM triage_override; DELETE FROM sender_override; DELETE FROM triage_truth; DELETE FROM promise_item; DELETE FROM kn_entity; DELETE FROM kn_fact; DELETE FROM loop_row; DELETE FROM work_item; VACUUM;")   // TRIAGE2-HOOK; PROMISES-HOOK; PEOPLE-HOOK
         lock.lock(); folderMailbox = [:]; graph?.wipe(); semantic?.wipe(); stories?.wipe(); triage?.wipe(); promises?.wipe(); knowledge?.wipe(); loops?.wipe(); workItems?.wipe(); lock.unlock()   // PROMISES-HOOK; PEOPLE-HOOK; LOOPS-HOOK; WHEN-HOOK
         try? searchAfterWipe()   // SEARCH
     }
@@ -560,7 +571,7 @@ public final class MailStore: @unchecked Sendable {
     /// Drop cached headers/bodies/index and the delta + backfill cursors so the next sync re-reads everything in the
     /// window. Keeps settings, folders and the outbox (used when header parsing changes, e.g. label rules).
     public func resetHeaders() throws {
-        try exec("DELETE FROM messages; DELETE FROM tokens; DELETE FROM bodies; DELETE FROM g_node; DELETE FROM vecs; DELETE FROM vec_pending; DELETE FROM story_feat; DELETE FROM story_pending; DELETE FROM kv WHERE key LIKE 'mdelta:%' OR key LIKE 'backfill:%' OR key LIKE 'opened:%';")
+        try exec("DELETE FROM messages; DELETE FROM tokens; DELETE FROM bodies; DELETE FROM body_text; DELETE FROM attachment_text; DELETE FROM g_node; DELETE FROM vecs; DELETE FROM vec_pending; DELETE FROM story_feat; DELETE FROM story_pending; DELETE FROM kv WHERE key LIKE 'mdelta:%' OR key LIKE 'backfill:%' OR key LIKE 'opened:%';")
         lock.lock(); graph?.wipe(); semantic?.wipe(); stories?.wipe(); triage?.markAllDirty(); promises?.markAllDirty(); knowledge?.markAllDirty(); workItems?.markAllDirty(); lock.unlock()   // TRIAGE2-HOOK; PROMISES-HOOK; PEOPLE-HOOK; WHEN-HOOK: overrides, corrections, work items survive
         try? searchAfterWipe()   // SEARCH
     }
@@ -672,6 +683,8 @@ public enum BlindIndex {
     static let maxPreviewTokens = 64
     /// Cached-body terms indexed per message (SEARCHQ), from the first `SearchText.bodyIndexChars` of stripped text.
     static let maxBodyTokens = 600
+    /// ATTACH-TEXT: terms from extracted attachment text (own budget, so a long body can't crowd them out).
+    static let maxAttachmentTokens = 600
 
     public static func tokenize(_ s: String) -> [String] {
         let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil).lowercased()

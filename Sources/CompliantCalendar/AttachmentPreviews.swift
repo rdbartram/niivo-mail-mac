@@ -86,7 +86,7 @@ final class AttachmentPreviewStore {
     }
 
     func autoLoad(_ r: ReaderState, _ app: AppModel) {
-        let plan = AttachmentPreviewGate.autoPlan(r.header.attachments, policy: r.policy, device: AttachmentController.device(app),
+        let plan = AttachmentPreviewGate.autoPlan(r.fileAttachments, policy: r.policy, device: AttachmentController.device(app),
                                                   settings: settings)
         for a in plan { load(a, r, app) }
     }
@@ -231,7 +231,7 @@ struct AttachmentPreviewStrip: View {
 
     var body: some View {
         let store = AttachmentPreviewStore.shared
-        let files = reader.header.attachments.filter { !$0.isInline }
+        let files = reader.fileAttachments
         let p = reader.policy
         if store.settings.enabled, !files.isEmpty, !p.redactDetails, !p.bodyIsProtected {
             let mid = reader.header.id

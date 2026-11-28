@@ -7,6 +7,7 @@ import NaturalLanguage
 /// before switching the app to it. nil when the model assets aren't on this Mac (no download is triggered here).
 public final class ContextualSentenceEmbedder: TextEmbedder, @unchecked Sendable {
     public static let space: UInt8 = 9
+    public var embedderId: String { "apple-ctx-1" }
     private let model: NLContextualEmbedding
     private let lock = NSLock()
     private var mean: [Double] = []

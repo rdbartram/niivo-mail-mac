@@ -372,7 +372,7 @@ public enum PrintDocument {
         .mk{font-weight:600;text-align:center;font-size:10pt;padding:4px 0}
         .mk-h{border-bottom:1px solid #c00;color:#c00;margin-bottom:8px}
         .mk-f{border-top:1px solid #c00;color:#c00;margin-top:12px}
-        img{max-width:100%;height:auto} table{max-width:100%}
+        \(ReaderCSS.images) table{max-width:100%}
         .wm{position:fixed;inset:0;display:flex;flex-wrap:wrap;align-content:space-around;justify-content:space-around;
             pointer-events:none;opacity:.12;transform:rotate(-30deg);font-size:28pt;font-weight:700;color:#000;z-index:9999}
         .wm span{padding:40px}
@@ -460,4 +460,12 @@ public enum Unsubscriber {
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw Refused.failed(code) }
     }
+}
+
+/// Shared reader / print CSS for mail images.
+public enum ReaderCSS {
+    /// Shrink to fit, keep the aspect ratio, and honour the sender's `height` attribute. A blanket `img{height:auto}`
+    /// overrides the attribute, so a logo written as `<img height="40">` (common in signatures) renders at its full
+    /// natural size. `height:auto` only where there's no height attribute, or a width attribute to scale from.
+    public static let images = "img{max-width:100%} img:not([height]),img[width]{height:auto}"
 }

@@ -111,7 +111,9 @@ public struct TrustPolicy: Codable, Sendable, Equatable {
 
     /// Unmanaged Mac: strict.
     public static let byodDefault = TrustPolicy(
-        profile: .byod, cacheWindowMaxDays: 30, allowOfflineBodies: true, allowOfflineBodiesForLabelled: false,
+        // 365 days (Ryan, 2026-11-27): long-running matters need months of context for Related and search; the store is
+        // sealed, app-locked and wiped after `offlineWipeDays`. A tenant-signed policy can lower it.
+        profile: .byod, cacheWindowMaxDays: 365, allowOfflineBodies: true, allowOfflineBodiesForLabelled: false,
         // Attachments open/save by default (Ryan, 2026-11-19); label EXTRACT/PRINT still gate each item and a
         // tenant-signed policy can switch this off.
         allowAttachmentsDownload: true, approvedOpenInBundleIds: ["com.apple.Preview", "com.microsoft.Word",

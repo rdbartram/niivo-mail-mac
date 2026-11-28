@@ -29,6 +29,8 @@ final class InlineImageStore {
     static let keepMessages = 6
 
     private var parts: [String: [String: InlineImages.Part]] = [:]
+    /// S/MIME verdict per message (badge next to the sender); nil while unchecked or not S/MIME.
+    private var smime: [String: SMIME.Result] = [:]
     @ObservationIgnored private var memo: [String: (key: Int, html: String)] = [:]
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var loading: Set<String> = []
@@ -44,17 +46,40 @@ final class InlineImageStore {
         return out
     }
 
+    func smimeResult(_ messageId: String) -> SMIME.Result? { smime[messageId] }
+
+    /// A verified signature's own body: the reader shows THIS instead of the server's copy, so the seal covers exactly
+    /// what is on screen (Exchange may rewrite HTML or add banners to its copy). Through the same sanitiser.
+    func signedBody(_ messageId: String) -> (text: String, isHTML: Bool)? {
+        guard let r = smime[messageId], r.isVerified else { return nil }
+        if let h = r.htmlBody, !h.isEmpty { return (h, true) }
+        if let t = r.textBody, !t.isEmpty { return (t, false) }
+        return nil
+    }
+
+    /// The p7m chip stays unless it held a signature we checked (encrypted, unreadable or not a signature: keep it).
+    func keepsContainer(_ messageId: String) -> Bool {
+        switch smime[messageId]?.status {
+        case .encrypted?, .unreadable?, .notSigned?: return true
+        default: return false
+        }
+    }
+
     /// Only called where the reader may show the body (ReaderBody's rendered branch): inline parts are part of the
-    /// message, so labelled mail gets them too. Never written to disk.
+    /// message, so labelled mail gets them too. Never written to disk. An S/MIME container is fetched and checked
+    /// off the main thread; its images join the cid map.
     func load(_ r: ReaderState, base: String, mail: MailModel) async {
         let id = r.header.id
-        guard parts[id] == nil, !loading.contains(id), let fetcher = mail.sync?.attachments else { return }
-        let cands = InlineImages.candidates(r.header.attachments, html: base)
-        guard !cands.isEmpty else { return }
+        let container = r.header.attachments.first(where: SMIME.isContainer)
+        let needParts = parts[id] == nil
+        let needSMIME = container != nil && smime[id] == nil
+        guard needParts || needSMIME, !loading.contains(id), let fetcher = mail.sync?.attachments else { return }
+        let cands = needParts ? InlineImages.candidates(r.header.attachments.filter { !SMIME.isContainer($0) }, html: base) : []
+        guard !cands.isEmpty || needSMIME else { return }
         loading.insert(id)
         defer { loading.remove(id) }
         let mb = r.mailbox
-        let got: [AttachmentContent] = await withTaskGroup(of: AttachmentContent?.self) { g in
+        async let fetched: [AttachmentContent] = withTaskGroup(of: AttachmentContent?.self) { g in
             for a in cands {
                 g.addTask { try? await fetcher.inlineAttachment(messageId: id, attachmentId: a.id, mailbox: mb) }
             }
@@ -62,17 +87,85 @@ final class InlineImageStore {
             for await c in g { if let c { out.append(c) } }
             return out
         }
+        async let signed: SMIME.Result? = needSMIME && container != nil
+            ? Self.checkSMIME(container!, messageId: id, mailbox: mb, from: r.header.from?.address,
+                              date: r.header.received, fetcher: fetcher)
+            : nil
+        let (got, res) = await (fetched, signed)
         guard !Task.isCancelled else { return }
-        parts[id] = InlineImages.parts(from: got)
+        // Verified with a signed body → the reader switches to that body (signedBody). Without one, the server's copy
+        // must match the signed content or the seal is withdrawn.
+        if let res { smime[id] = SMIME.hasSignedBody(res) ? res : SMIME.bound(res, displayed: base, displayedIsHTML: r.header.bodyIsHTML) }
+        var merged = needParts ? InlineImages.parts(from: got) : (parts[id] ?? [:])
+        if let res { merged.merge(res.inlineParts) { graph, _ in graph } }
+        if needParts || !(res?.inlineParts.isEmpty ?? true) {
+            parts[id] = merged
+            memo[id] = nil
+        }
         order.removeAll { $0 == id }
         order.append(id)
         while order.count > Self.keepMessages {
             let drop = order.removeFirst()
-            parts[drop] = nil; memo[drop] = nil
+            parts[drop] = nil; memo[drop] = nil; smime[drop] = nil
         }
     }
 
-    func clear() { parts = [:]; memo = [:]; order = []; loading = [] }
+    /// Bytes over the network, parse + CMS verification on a background task. nil when the bytes can't be had
+    /// (offline): checked again next time.
+    nonisolated private static func checkSMIME(_ a: AttachmentInfo, messageId: String, mailbox: String, from: String?, date: Date,
+                                               fetcher: any MailAttachmentFetching) async -> SMIME.Result? {
+        guard a.size <= SMIME.maxBytes else { return SMIME.Result(status: .unreadable("The signed message is too large to check")) }
+        guard let data = try? await fetcher.attachmentBytes(messageId: messageId, attachmentId: a.id, mailbox: mailbox) else { return nil }
+        let ct = a.contentType
+        return await Task.detached(priority: .userInitiated) { SMIME.analyse(data, from: from, contentType: ct, at: date) }.value
+    }
+
+    func clear() { parts = [:]; smime = [:]; memo = [:]; order = []; loading = [] }
+}
+
+extension ReaderState {
+    /// File attachments for chips, previews and Save All: no inline parts, no S/MIME container (unless needed).
+    @MainActor var fileAttachments: [AttachmentInfo] {
+        SMIME.files(header.attachments, keepContainers: InlineImageStore.shared.keepsContainer(header.id))
+    }
+}
+
+/// Next to the sender: blue seal when the S/MIME signature is verified, an orange warning when it isn't, a quiet
+/// signature mark when it couldn't be checked. Nothing while checking or for unsigned mail.
+struct SMIMEBadge: View {
+    @Environment(AppModel.self) private var app
+    var messageId: String
+
+    var body: some View {
+        if let r = InlineImageStore.shared.smimeResult(messageId) {
+            switch r.status {
+            case .verified:
+                Image(systemName: "checkmark.seal.fill").font(.system(size: 13)).foregroundStyle(.blue)
+                    .help(L("Signed by %@ · certificate verified", r.signerEmail ?? ""))
+                    .accessibilityLabel(L("Signed by %@ · certificate verified", r.signerEmail ?? ""))
+            case .invalid(let why), .untrusted(let why):
+                HStack(spacing: 3) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11))
+                    Text(L("Signature not verified"))
+                        .font(app.theme.brand ? app.skin.sans(NV.Size.labelSm) : .caption)
+                }
+                .foregroundStyle(.orange)
+                .help(why)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(why)
+            case .unreadable(let why):
+                Image(systemName: "signature").font(.system(size: 11)).foregroundStyle(.secondary)
+                    .help(L("Signed · the signature couldn't be checked (%@)", why))
+                    .accessibilityLabel(L("Signed · the signature couldn't be checked (%@)", why))
+            case .encrypted:
+                Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(.secondary)
+                    .help(L("Encrypted with S/MIME · this app can't open it"))
+                    .accessibilityLabel(L("Encrypted with S/MIME · this app can't open it"))
+            case .notSigned:
+                EmptyView()
+            }
+        }
+    }
 }
 
 // MARK: - Remote images per sender + reveal
@@ -111,7 +204,7 @@ extension MailModel {
         if !visibleRows.contains(where: { $0.id == id }) {
             if selectedFolderId != h.folderId { selectedFolderId = h.folderId }
             else if searchResults != nil || !searchText.isEmpty { searchText = "" }
-            if showsSplitTabs {
+            if showsSplitTabs, splitTab != nil {   // "All" already shows it
                 let b = SplitInbox.bucket(for: h)
                 if splitTab != b { splitTab = b }
             }
@@ -276,7 +369,7 @@ final class AttachmentController: NSObject, NSWindowDelegate {
     /// COMPOSE2 Save All: one folder, the same `.save` gate as a single Save As, inline images skipped, names made
     /// safe and unique (never overwriting a file already there).
     func saveAll(_ r: ReaderState, _ app: AppModel) {
-        let files = r.header.attachments.filter { !$0.isInline }
+        let files = r.fileAttachments
         guard !files.isEmpty, !denied(.save, r, app) else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
@@ -340,7 +433,7 @@ struct AttachmentChips: View {
     var reader: ReaderState
 
     var body: some View {
-        let visible = reader.header.attachments.filter { !$0.isInline }
+        let visible = reader.fileAttachments
         if !visible.isEmpty {
             let device = AttachmentController.device(app)
             let p = reader.policy
@@ -396,7 +489,7 @@ struct AttachmentChips: View {
         }
         .disabled(apps.isEmpty)
         Button("Save As…") { ctl.save(a, reader, app) }.disabled(saveReason != nil)
-        if reader.header.attachments.filter({ !$0.isInline }).count > 1 {   // COMPOSE2
+        if reader.fileAttachments.count > 1 {   // COMPOSE2
             Button("Save All Attachments…") { ctl.saveAll(reader, app) }.disabled(saveReason != nil)
         }
         if let why = saveReason ?? previewReason {

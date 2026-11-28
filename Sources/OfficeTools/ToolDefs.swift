@@ -118,7 +118,7 @@ public struct ToolDef: Sendable {
                 kind: .read, properties: ["company": s("Domain (contoso.com), an address at it, or the company name."), "mailbox": mailbox],
                 required: ["company"]),
         ToolDef(name: "story_context", title: "Story context (related messages)",
-                description: "The story a message belongs to: messages related to it across conversations, folders and mailboxes (same trip, matter or burst of mail from one person), linked on this Mac by participants, time, shared rare names/places/dates/attachment names and on-device semantic similarity. Returns the related messages newest first, a title, participants and activity span. Give message_id (or a conversation_id to start from its newest message)." + restrictedNote + untrustedNote,
+                description: "Mail on the same topic as one message, from OTHER conversations, folders and mailboxes (same trip, matter or deal): ranked by how closely each matches this message or its thread, one message per conversation, linked on this Mac by shared rare names/places/dates/attachment names and on-device semantic similarity (same sender or same day alone doesn't count). The message's own conversation isn't repeated. Returns the seed (is_seed) and the related messages newest first, a title, participants and activity span. Give message_id (or a conversation_id to start from its newest message)." + restrictedNote + untrustedNote,
                 kind: .read, properties: ["message_id": s("A message id."), "conversation_id": s("A conversation to start from (its newest message)."),
                                           "limit": i("Maximum messages.", min: 1, max: 40, def: 15)],
                 required: []),

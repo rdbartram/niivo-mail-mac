@@ -25,7 +25,7 @@ extension MCPServer {
         // A seed the caller may not see is indistinguishable from an unknown id.
         guard gate.mail(seed, mailbox: store.mailbox(forFolder: seed.folderId)) != nil else { throw unknown }
 
-        let snap = stories.story(messageId: seed.id, limit: 80)
+        let snap = stories.related(messageId: seed.id, limit: 40)
         let members = snap?.members ?? [StoryMember(message: seed, mailbox: store.mailbox(forFolder: seed.folderId))]
         var hidden = 0
         var visible: [(StoryMember, MailMessage, Exposure)] = []
@@ -65,7 +65,7 @@ extension MCPServer {
             "first_activity": .date(visible.last?.0.message.received), "last_activity": .date(visible.first?.0.message.received),
             "indexed": .bool(snap != nil),
             "restricted_not_shown": .int(hidden), "notice": restrictedNotice(hidden),
-            "scope": "Local encrypted cache, all opened mailboxes. Related = linked on this Mac by participants, time, shared rare terms/names/dates/attachment names and on-device semantic similarity; protected/private items link by metadata only.",
+            "scope": "Local encrypted cache, all opened mailboxes. Related = other conversations sharing this message's topic, scored on this Mac by shared rare terms/names/dates/attachment names and on-device semantic similarity; protected/private mail has no content features and is never matched by topic.",
         ]
         return ToolOutput(payload: payload, ids: shown.map(\.0.message.id), shown: shown.count, restricted: hidden,
                           decision: decision(shown: shown.count, meta: meta, hidden: hidden))

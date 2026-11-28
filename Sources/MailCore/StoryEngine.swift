@@ -83,6 +83,9 @@ public struct StorySnapshot: Sendable {
     /// Normalised subjects of returned members whose content the gate allows NOW. Title input; never persisted.
     public var titleSubjects: [String]
     public var fallbackTitle: String
+    /// Message id → link score (0...1) for the non-seed members. Callers that feed related mail into AI (drafts,
+    /// the context pack) apply a stricter bar than the Related strip.
+    public var scores: [String: Double] = [:]
 }
 
 // MARK: - Engine
@@ -329,7 +332,7 @@ public final class StoryEngine: @unchecked Sendable {
     // MARK: Linking
 
     /// Score one candidate. nil → no link.
-    func score(_ a: Feat, _ ra: Int64, _ b: Feat, _ rb: Int64, mem: Memory, semantic: SemanticIndex?) -> (Double, EdgeKind)? {
+    func score(_ a: Feat, _ ra: Int64, _ b: Feat, _ rb: Int64, mem: Memory, semantic: SemanticIndex?, decayDays: Double = 14) -> (Double, EdgeKind)? {
         if a.conv == b.conv { return (1, .conv) }
         if a.bulk || b.bulk { return nil }
         let n = Double(max(1, mem.feats.count + 1))
@@ -393,29 +396,21 @@ public final class StoryEngine: @unchecked Sendable {
         if matched == 1 && !strong { w = 0 }
         let lex = 1 - exp(-w / 2.5)
         var sem = 0.0
-        if let semantic, let c = semantic.storyCosine(ra, rb) { sem = min(1, max(0, (Double(c) - 0.45) / 0.4)) }
+        if let semantic, let c = semantic.storySimilarity(ra, rb) { sem = c }
         // Semantic similarity boosts shared-term evidence; on its own (same genre of mail) it needs people too.
         // Same counterpart and no shared topic term: similarity is their writing style / signature, not a topic, so it
         // doesn't count as content (the time-bounded burst edge still links a same-day exchange).
         let content = lex > 0 ? 1 - (1 - lex) * (1 - 0.7 * sem) : (sameCounterpart ? 0 : 0.45 * sem)
-        let cs = content >= 0.2 ? sqrt(exp(-dt / 14)) * (0.7 * content + 0.3 * meta) : 0
+        let cs = content >= 0.2 ? sqrt(exp(-dt / decayDays)) * (0.7 * content + 0.3 * meta) : 0
         if cs >= Self.linkThreshold && cs >= burst { return (cs, .content) }
         if burst >= Self.linkThreshold { return (burst, .meta) }
         return nil
     }
 
-    static func mergeWalk(_ a: [UInt64], _ b: [UInt64], _ body: (UInt64, Bool) -> Void) {
-        var i = 0, j = 0
-        while i < a.count || j < b.count {
-            if j >= b.count || (i < a.count && a[i] < b[j]) { body(a[i], false); i += 1 }
-            else if i >= a.count || b[j] < a[i] { body(b[j], false); j += 1 }
-            else { body(a[i], true); i += 1; j += 1 }
-        }
-    }
-
-    /// Candidates (bounded) → best edges for a new row.
-    func link(_ f: Feat, rid: Int64, mem: Memory) -> [Edge] {
-        let window: Int64 = 60 * 86_400
+    /// Bounded candidate set for `f`: same conversation, counterpart, people, company, shared terms, and the
+    /// on-device semantic neighbours inside ±14 days.
+    func candidates(_ f: Feat, rid: Int64, mem: Memory, horizonDays: Int64 = 60) -> Set<Int64> {
+        let window: Int64 = horizonDays * 86_400
         var cand = Set<Int64>()
         func scan(_ k: UInt64, _ ns: UInt8, maxDf: Int) {
             guard cand.count < 800, let list = mem.postings[ns]?[k], list.count <= maxDf else { return }
@@ -432,11 +427,26 @@ public final class StoryEngine: @unchecked Sendable {
         for p in f.people { scan(p, Memory.nsPeople, maxDf: 5_000) }
         for o in f.orgs { scan(o, Memory.nsOrg, maxDf: 2_000) }
         if f.content { for t in f.tokens { scan(t, Memory.nsToken, maxDf: 2_000) } }
-        let sem = store.semantic
-        if f.content, let sem, sem.storyHasVector(rid) {
+        if f.content, let sem = store.semantic, sem.storyHasVector(rid) {
             let near = mem.timelineWindow(around: f.ts, radius: 14 * 86_400, cap: 3_000).filter { $0 != rid && mem.feats[$0]?.content == true }
-            for (r, _) in sem.storyNearest(to: rid, among: near, k: 10, minScore: 0.6) { cand.insert(r) }
+            for (r, _) in sem.storyNearest(to: rid, among: near, k: 10, minSimilarity: 0.375) { cand.insert(r) }
         }
+        return cand
+    }
+
+    static func mergeWalk(_ a: [UInt64], _ b: [UInt64], _ body: (UInt64, Bool) -> Void) {
+        var i = 0, j = 0
+        while i < a.count || j < b.count {
+            if j >= b.count || (i < a.count && a[i] < b[j]) { body(a[i], false); i += 1 }
+            else if i >= a.count || b[j] < a[i] { body(b[j], false); j += 1 }
+            else { body(a[i], true); i += 1; j += 1 }
+        }
+    }
+
+    /// Candidates (bounded) → best edges for a new row.
+    func link(_ f: Feat, rid: Int64, mem: Memory) -> [Edge] {
+        let cand = candidates(f, rid: rid, mem: mem)
+        let sem = store.semantic
         var scored: [(Int64, Double, EdgeKind)] = []
         for r in cand {
             guard let g = mem.feats[r], let (s, k) = score(f, rid, g, r, mem: mem, semantic: sem) else { continue }
@@ -599,6 +609,83 @@ public final class StoryEngine: @unchecked Sendable {
             let subjects = members.filter { gate?($0.message, $0.mailbox) ?? false }.map { SubjectTerms.normalisedSubject($0.message.subject) }
             return StorySnapshot(id: storyId(mem, rid), size: all.count, members: members,
                                  titleSubjects: subjects, fallbackTitle: StoryTitles.fallback(subjects: subjects) ?? "Related messages")
+        }
+    }
+
+    /// Minimum topic score against the open mail for the Related strip (the union-find link threshold is 0.38).
+    static let relatedThreshold = 0.42
+    /// Related looks at the whole window with a slow fade: a project or an ongoing problem runs for months (stories
+    /// use 14 days, so a weeks-old mail on the same matter scored ~0).
+    static let relatedDecayDays = 120.0
+    /// Minimum topic similarity (0...1, `SemanticIndex.similarity`) for a meaning-only Related hit (e5: cosine ≥ 0.90,
+    /// above 99 % of random mail pairs).
+    static let relatedSemanticMin = 0.6
+    /// Related mail fed into AI prompts (drafts, context pack): stricter than the strip's `relatedThreshold`.
+    public static let aiRelatedMin = 0.55
+
+    /// Related mail for ONE message ("conversation view 2.0"): other conversations that share its topic, ranked by
+    /// how closely they match this message (or its own conversation), not by membership of the wider story. Only
+    /// content (topic) evidence counts: same sender / same day / same company alone isn't shown. One row per
+    /// conversation (its best-matching message). `members[0]` is the seed; `size` = 1 + related conversations found
+    /// (before `limit`). nil when the message isn't featured yet; only the seed when it has no content features.
+    public func related(messageId: String, limit: Int = 8) -> StorySnapshot? {
+        store.locked {
+            guard let rid = store.rid(forMessageId: messageId), let mem = try? memory(), let f = mem.feats[rid] else { return nil }
+            var best: [UInt64: (rid: Int64, score: Double)] = [:]
+            if f.content {
+                // The seed plus up to 5 other messages of its own conversation with content: the thread's topic.
+                let convRids = Set((mem.postings[Memory.nsConv]?[f.conv] ?? []).filter { $0 != rid && mem.feats[$0]?.content == true && mem.feats[$0]?.conv == f.conv })
+                let seeds = [rid] + convRids.sorted { (mem.feats[$0]?.ts ?? 0, $0) > (mem.feats[$1]?.ts ?? 0, $1) }.prefix(5)
+                let sem = store.semantic
+                let horizon = Int64(windowDays) * 86_400
+                for s in seeds {
+                    guard let sf = mem.feats[s] else { continue }
+                    var cand = candidates(sf, rid: s, mem: mem, horizonDays: Int64(windowDays))
+                    // Semantic neighbours across the whole window (an ongoing matter shares meaning, not always terms).
+                    var semHits: [Int64: Double] = [:]
+                    if let sem {
+                        for (r, sim) in sem.storyNearestAll(to: s, k: 40, minSimilarity: Self.relatedSemanticMin) {
+                            guard let g = mem.feats[r], g.content, abs(g.ts - sf.ts) <= horizon else { continue }
+                            cand.insert(r); semHits[r] = sim
+                        }
+                    }
+                    for r in cand {
+                        guard let g = mem.feats[r], g.conv != f.conv else { continue }
+                        var sc = 0.0
+                        if let (s1, kind) = score(sf, s, g, r, mem: mem, semantic: sem, decayDays: Self.relatedDecayDays), kind == .content { sc = s1 }
+                        // Strong meaning match on its own: the same matter in other words or another language.
+                        if let sim = semHits[r] {
+                            let dt = Double(abs(g.ts - sf.ts)) / 86_400
+                            sc = max(sc, 0.75 * sim * sqrt(exp(-dt / Self.relatedDecayDays)))
+                        }
+                        guard sc >= Self.relatedThreshold else { continue }
+                        // A hit through a sibling (not the open message) counts a little less.
+                        let w = s == rid ? sc : sc * 0.9
+                        if (best[g.conv]?.score ?? 0) < w { best[g.conv] = (r, w) }
+                    }
+                }
+            }
+            let ranked = best.values.sorted { ($0.score, $0.rid) > ($1.score, $1.rid) }
+            // FW:/RE:/AW: copies of one subject in separate conversations show once (the best-scoring one).
+            let pool = [rid] + ranked.prefix(max(0, limit) * 3).map(\.rid)
+            let rows = (try? store.rows(rids: pool)) ?? [:]
+            var seenSubjects = Set<String>(), pick: [Int64] = []
+            for r in pool {
+                guard let m = rows[r]?.0 else { continue }
+                let key = SubjectTerms.normalisedSubject(m.subject).lowercased()
+                if r != rid, !key.isEmpty, seenSubjects.contains(key) { continue }
+                if !key.isEmpty { seenSubjects.insert(key) }
+                pick.append(r)
+                if pick.count > max(0, limit) { break }
+            }
+            let members = pick.compactMap { r in rows[r].map { StoryMember(message: $0.0, mailbox: $0.1) } }
+            let subjects = members.filter { gate?($0.message, $0.mailbox) ?? false }.map { SubjectTerms.normalisedSubject($0.message.subject) }
+            var scores: [String: Double] = [:]
+            let byRid = Dictionary(ranked.map { ($0.rid, $0.score) }, uniquingKeysWith: max)
+            for r in pick where r != rid { if let m = rows[r]?.0, let s = byRid[r] { scores[m.id] = s } }
+            return StorySnapshot(id: storyId(mem, rid), size: 1 + ranked.count, members: members,
+                                 titleSubjects: subjects, fallbackTitle: StoryTitles.fallback(subjects: subjects) ?? "Related messages",
+                                 scores: scores)
         }
     }
 

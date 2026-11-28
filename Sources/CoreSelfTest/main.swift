@@ -219,12 +219,15 @@ await runSearchTests()   // SEARCH
 await runSearchQualityTests()   // SEARCHQ-HOOK: natural-mode search logic + privacy
 await runSearchBoxTests()   // SEARCHBOX-HOOK: main search box (operators, scope, sort, suggestions, privacy)
 await runReaderExtrasTests()   // READER: cid images, attachment rights, notifications
+runSMIMETests()   // SMIME: signed mail (p7m parse, inline images, CMS verification)
+runSMIMEBindingTests()   // SMIME: the seal only covers the body actually shown
 await runReaderGraphTests()   // READER2: invites, junk, source, print gates, unsubscribe
 runAttachmentPreviewTests()   // PREVIEW-HOOK: inline attachment previews (gate, renderer mapping, scratch cleanup)
 await runMailboxGroupsTests()   // MAILBOXES + GROUPS
 await runDriveTests()   // ONEDRIVE cloud attachments
 await runPeopleTodoPresenceTests()   // PEOPLE + TO DO + PRESENCE
 await runSearchBenchmark()   // SEARCH (CC_BENCH=1)
+runE5Tests()
 await runStoryTests()   // STORIES
 runLifecycleTests()   // LIFECYCLE: mailto, CAE claims, Retry-After, sync health, notification filters, cadence
 await runOrganiseTests()   // ORGANISE: bulk, undo remap, sweep, categories, smart views, scope, unified inbox
@@ -243,6 +246,8 @@ await runLoopsTests()   // LOOPS-HOOK: loops (docs/SUITE.md step 1)
 await runWorkItemsTests()   // WHEN-HOOK / DEEP-HOOK: work items, slot finder, focus blocks (docs/SUITE.md)
 await runPeopleSurfaceTests()   // PEOPLE2-HOOK: People surface (directory, owes, history, notes)
 runTodayTests()   // TODAY-HOOK: Today, Flow, calm notifications (docs/RETHINK.md §4)
+await runBodyPrefetchTests()   // PREFETCH-HOOK: background body prefetch
+await runAttachmentTextTests()   // ATTACH-TEXT: attachment text extraction + index
 runDeskTests()   // DESK-HOOK: Desk state (docs/SUITE.md)
 await runStoryBenchmark()   // STORIES (CC_STORY_BENCH=1)
 

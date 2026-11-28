@@ -160,6 +160,9 @@ final class MailModel {
     private(set) var settings = MailSettings()
     private(set) var status = MailSyncStatus()
     private(set) var maxWindowDays = 3650
+    /// PREFETCH-HOOK (BodyPrefetchWiring.swift): set on the live path only, so fixtures can never reach Graph.
+    @ObservationIgnored var bodyPrefetchSource: BodyTextSource?
+    @ObservationIgnored var bodyPrefetchTask: Task<Void, Never>?
 
     // MARK: Selection + list
 
@@ -207,8 +210,16 @@ final class MailModel {
     private(set) var rows: [MailMessage] = []
     private(set) var reachedEnd = false
     private(set) var isLoadingMore = false
-    var splitTab: InboxBucket = .important {
-        didSet { if oldValue != splitTab { selectedMessageId = nil; Task { await fillIfShort() } } }
+    /// Split-inbox tab; nil = "All" (no bucket filter). Remembered across launches.
+    var splitTab: InboxBucket? = MailModel.savedSplitTab {
+        didSet {
+            UserDefaults.standard.set(splitTab?.rawValue ?? "all", forKey: "mail.splitTab")
+            if oldValue != splitTab { selectedMessageId = nil; Task { await fillIfShort() } }
+        }
+    }
+    static var savedSplitTab: InboxBucket? {
+        guard let raw = UserDefaults.standard.string(forKey: "mail.splitTab") else { return .important }
+        return InboxBucket(rawValue: raw)   // "all" → nil
     }
     var splitInboxEnabled: Bool = UserDefaults.standard.object(forKey: "mail.splitInbox") as? Bool ?? true {
         didSet { UserDefaults.standard.set(splitInboxEnabled, forKey: "mail.splitInbox") }
@@ -351,7 +362,9 @@ final class MailModel {
             let k = try keys()
             let url = AppConfig.supportDir.appending(path: "\(CacheKeyring.safeName(account))-mail.sqlite")
             if k.fresh { CacheKeyring.discardStaleCache(at: url) }  // sealed with a lost key: unreadable, resync
+            let t0 = Date()
             let store = try MailStore(url: url, cipher: AESGCMCipher(key: k.cache), indexKey: k.index)
+            PerfLog.log("unlock.mailStore", since: t0)
             var s = (try? store.settings()) ?? MailSettings()
             if s.identities.isEmpty {
                 s.identities = [SendIdentity(address: meAddr.address, name: meAddr.name)]
@@ -361,9 +374,12 @@ final class MailModel {
             if s.internalDomains.isEmpty { s.internalDomains = [RecipientCheck.domain(of: meAddr.address)] }
             capWindows(&s, maxDays: maxWindowDays)
             await open(service: svc, store: store, mailboxes: ["me"] + shared + delegated, settings: s, throttle: throttle)
+            bodyPrefetchSource = svc   // PREFETCH-HOOK
             me = meAddr
             phase = .live
+            let t1 = Date()
             await afterOpen()
+            PerfLog.log("unlock.mailAfterOpen", since: t1)
         } catch CacheKeyring.KeyringError.locked {
             phase = .notStarted   // locked while Graph answered: reopen after unlock
         } catch { phase = .unavailable("Mail cache unavailable") }
@@ -417,15 +433,21 @@ final class MailModel {
             FileHandle.standardError.write(Data("[Mail] label parsing v2: header cache refreshed\n".utf8))
         }
         MailOrg2.shared.attach(self, store: store)   // ORG2-HOOK: favourites, VIPs, ignored, quick steps
+        let ta = Date()
         search.attach(store: store, me: me?.address ?? "", mailboxes: mailboxes, internalDomains: settings.internalDomains, compliance: compliance, onDeviceAccess: AIOrgAccess(trustRawValue: ai.trustPolicy.effectiveOnDeviceAIAccess.rawValue))   // SEARCH-HOOK
+        PerfLog.log("unlock.searchAttach", since: ta)
+        let tf = Date()
         // Show what the cache already has before the first sync pass: a full pass on a large mailbox can take
         // minutes, and until the inbox is selected the list stays empty while the folder counts already show.
         refreshFolders()
         TodayModel.shared.launch(self)   // TODAY-HOOK: "Open Today at launch" (first folder selection)
         if selectedFolderId == nil { selectedFolderId = (try? store.folder(wellKnown: .inbox, mailbox: "me"))?.id }
         else { resetList() }
+        PerfLog.log("unlock.listPaint", since: tf)
         focusListToken += 1
+        let ts = Date()
         await sync.syncNow()
+        PerfLog.log("unlock.firstSync", since: ts)
         for mb in settings.pinnedMailboxes { openedMailboxes.insert(mb); await sync.openMailbox(mb) }
         refreshFolders()
         if selectedFolderId == nil { selectedFolderId = (try? store.folder(wellKnown: .inbox, mailbox: "me"))?.id }
@@ -438,6 +460,7 @@ final class MailModel {
         focusListToken += 1
         MailNotifier.shared.arm(self)   // NOTIFY-HOOK: from here on, new Inbox mail may notify
         startTimers()
+        startBodyPrefetch()   // PREFETCH-HOOK: after the first sync pass
     }
 
     private var timerTask: Task<Void, Never>?
@@ -526,6 +549,7 @@ final class MailModel {
         ReaderExtras.dropAll()   // READER-HOOK: inline images, attachment temp files, notifications, badge
         for c in openComposers { c.autosaveTask?.cancel() }   // COMPOSE2
         timerTask?.cancel()
+        bodyPrefetchTask?.cancel(); bodyPrefetchTask = nil; bodyPrefetchSource = nil   // PREFETCH-HOOK: lock / sign-out / wipe
         MailOrg2.shared.detach()   // ORG2-HOOK
         sync = nil; store = nil; fixtures = nil
         rows = []; folders = [:]; reader = nil; composer = nil; windowComposers = []; windowRequests = []; searchResults = nil; toasts = []
@@ -557,6 +581,8 @@ final class MailModel {
     private var reloadPending = false
 
     private func handle(_ change: MailChange) {
+        let t0 = Date()
+        defer { if Date().timeIntervalSince(t0) > 0.05 { PerfLog.log("mail.handleChange slow", since: t0) } }
         MailNotifier.shared.handle(MailOrg2.shared.sweepIgnored(change, mail: self), mail: self)   // NOTIFY-HOOK (ORG2-HOOK: ignored conversations swept first)
         switch change {
         case .status(let s):
@@ -715,7 +741,7 @@ final class MailModel {
     /// What the list shows: search results, or the folder (split-inbox tab + optional conversation grouping).
     var visibleRows: [MailRow] {
         var msgs = searchResults ?? rows
-        if searchResults == nil, showsSplitTabs { msgs = msgs.filter { SplitInbox.bucket(for: $0) == splitTab } }
+        if searchResults == nil, showsSplitTabs, let tab = splitTab { msgs = msgs.filter { SplitInbox.bucket(for: $0) == tab } }
         msgs = MailListUI.shared.filtered(msgs, mail: self)   // SMART VIEWS: list filter bar (MailBulk.swift)
         if searchResults == nil, usesThreadPage { return threadRows(msgs) }   // THREAD-HOOK: store-grouped rows
         var mapped: [(MailMessage, Int)] = []
@@ -731,7 +757,8 @@ final class MailModel {
         }
     }
 
-    func splitCount(_ b: InboxBucket) -> Int { rows.filter { SplitInbox.bucket(for: $0) == b && !$0.isRead }.count }
+    /// Unread in a split tab (nil = All).
+    func splitCount(_ b: InboxBucket?) -> Int { rows.filter { !$0.isRead && (b == nil || SplitInbox.bucket(for: $0) == b) }.count }
 
     // MARK: Policy (every decision goes through ContentPolicy)
 
@@ -879,8 +906,10 @@ final class MailModel {
 
     /// Sanitised HTML + blocked remote-image count for the reader.
     func rendered(_ r: ReaderState) -> (html: String, blocked: Int)? {
-        guard let body = r.body else { return nil }
-        if !r.bodyIsHTML { return (MailHTML.fromPlainText(body), 0) }
+        // S/MIME: a verified signature shows its own signed body (MailReaderExtras.swift), else the server's copy.
+        let signed = InlineImageStore.shared.signedBody(r.header.id)
+        guard let body = signed?.text ?? r.body else { return nil }
+        if !(signed?.isHTML ?? r.bodyIsHTML) { return (MailHTML.fromPlainText(body), 0) }
         let s = HTMLSanitizer.sanitize(body, allowRemote: remoteAllowed(for: r))
         return (s.html, s.blockedRemoteCount)
     }

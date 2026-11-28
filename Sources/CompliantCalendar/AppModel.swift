@@ -2,6 +2,7 @@ import SwiftUI
 import CryptoKit
 import CalendarCore
 import ProtectedContent
+import MailCore
 
 @MainActor @Observable
 final class AppModel {
@@ -253,7 +254,9 @@ final class AppModel {
             let account = auth.accountKey
             guard !trust.wipeLayout.isTombstoned(account: account) else { return }   // TRUST-WIRING
             // Before startLive: it awaits the first full sync pass, and the sidebar needs these meanwhile.
+            let t0 = Date()
             await mail.configureLiveExtras(auth: auth)   // MAILBOXES-HOOK / GROUPS-HOOK (MailboxManager.swift)
+            PerfLog.log("unlock.mailExtras", since: t0)
             await mail.startLive(compliance: compliance, token: { try await auth.mailToken() }, account: account,
                                  keys: { try keyring.mailKeys(account: account) },
                                  shared: auth.ownsConfiguredMailboxes ? config.sharedMailboxes ?? [] : [],   // ACCOUNTS-HOOK
@@ -346,6 +349,7 @@ final class AppModel {
         trust.onLocked = { [weak self] in self?.suspendForLock() }
         mail.ai.app = self   // AI-HOOK
         trust.onUnlocked = { [weak self] in await self?.resumeAfterUnlock() }
+        PerfLog.startStallWatch()   // NO-BEACHBALL: main.stall lines in the perf log
         trust.onEnforcementTick = { [weak self] in await self?.enforcementTick() }   // TRUST-WIRING
         // Unconfigured (release, no client ID): nothing to protect yet, so no vault and no Keychain either.
         trust.start(fixtures: useFixtures || !config.isConfigured)
@@ -495,9 +499,13 @@ final class AppModel {
         // TRUST-WIRING: grace may have run out while locked; a lock / wipe decided here keeps the stores closed.
         // A bounded refresh first (as at launch), so an absence longer than the grace period doesn't lock a user who is
         // online and simply was away.
+        let t0 = Date()
         if mode == .live, let auth, let a = auth.account?.homeAccountId?.identifier { await probe(auth); enforce(account: a) }
+        PerfLog.log("unlock.probe", since: t0)
         guard mode == .live, store == nil, !trust.hidesContent else { return }
+        let t1 = Date()
         await openLiveStore()
+        PerfLog.log("unlock.calendarStore", since: t1)
         guard store != nil else { return }
         // Usable straight away from the encrypted cache: `open` already painted it. Sync and mail start in the
         // background instead of gating the UI on a full network round-trip of every calendar.

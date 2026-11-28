@@ -449,9 +449,12 @@ public actor MailSync {
     /// Header + body. Cached body if present; else fetched and put in the LRU (unless the policy forbids caching —
     /// then it is returned for display only).
     public func fetchBody(id: String) async throws -> MailMessage {
-        if let m = try store.message(id: id), m.body != nil { return m }
+        let t0 = Date()
+        if let m = try store.message(id: id), m.body != nil { PerfLog.log("open.body cached", since: t0); return m }
+        defer { PerfLog.log("open.body network", since: t0) }
         let local = try store.message(id: id, includeBody: false)
         let mailbox = local.map { store.mailbox(forFolder: $0.folderId) } ?? "me"
+        ForegroundMailActivity.touch(); defer { ForegroundMailActivity.touch() }   // background prefetch yields
         var full = try await service.message(id: id, mailbox: mailbox)
         if let local { full.snoozedUntil = local.snoozedUntil; full.pendingSync = local.pendingSync }
         if local?.pendingSync != true { try store.upsert(message: full) }

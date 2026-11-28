@@ -42,7 +42,7 @@ func runTrustTests() async {
     do {
         let b = TrustPolicy.byodDefault, m = TrustPolicy.managedDefault
         check(b.allowAttachmentsDownload && b.allowPrint && b.allowCopyOut && b.allowScreenCapture && b.appLock.requireBiometric && b.offlineGraceDays < m.offlineGraceDays
-              && b.cacheWindowMaxDays < m.cacheWindowMaxDays && b.aiAccess <= m.aiAccess, "byodDefault is stricter than managedDefault")
+              && b.cacheWindowMaxDays <= m.cacheWindowMaxDays && b.aiAccess <= m.aiAccess, "byodDefault is stricter than managedDefault")
         var m16 = m; m16.minimumOSVersion = OSVersion("16.1")!
         m16.allowAttachmentsDownload = false; m16.approvedOpenInBundleIds = ["com.apple.Preview", "com.example.Other"]
         let s = b.stricter(m16)
@@ -145,8 +145,9 @@ func runTrustTests() async {
         let long = doc { $0.cacheWindowMaxDays = 120; $0.offlineGraceDays = 30; $0.allowPrint = false }
         let longSig = try! signer.signature(for: long)
         let l = PolicyLoader(prefs: StaticManagedPreferences(), pinnedKeys: pinned, now: clock).load(tenantJSON: long, tenantSignature: longSig)
-        check(l.policy.profile == .byod && l.policy.cacheWindowMaxDays == 120, "signed tenant file lengthens the BYOD window")
-        check(l.sources.first { $0.source == .tenantSigned }?.notes.contains("relaxed:cacheWindowMaxDays") == true, "window relax reported")
+        // BYOD default = managed default = 365 (2026-11-27), so a 120-day tenant window now tightens.
+        check(l.policy.profile == .byod && l.policy.cacheWindowMaxDays == 120, "signed tenant file sets the BYOD window")
+        check(l.sources.first { $0.source == .tenantSigned }?.notes.contains("relaxed:cacheWindowMaxDays") == false, "shorter tenant window isn't a relax")
         check(l.policy.offlineGraceDays == TrustPolicy.byodDefault.offlineGraceDays && !l.policy.allowPrint,
               "other keys in the same file still only tighten")
         let huge = doc { $0.cacheWindowMaxDays = 5000 }
@@ -158,7 +159,7 @@ func runTrustTests() async {
         let lu = PolicyLoader(prefs: StaticManagedPreferences(values: ["cacheWindowMaxDays": 10]), pinnedKeys: pinned, now: clock)
             .load(tenantJSON: long, tenantSignature: longSig)
         check(lu.policy.cacheWindowMaxDays == 10, "user `defaults write` still tightens a tenant-lengthened window")
-        check(PolicyLoader(prefs: StaticManagedPreferences(values: ["cacheWindowMaxDays": 200]), pinnedKeys: pinned, now: clock)
+        check(PolicyLoader(prefs: StaticManagedPreferences(values: ["cacheWindowMaxDays": 900]), pinnedKeys: pinned, now: clock)
               .load(tenantJSON: nil, tenantSignature: nil).policy.cacheWindowMaxDays == TrustPolicy.byodDefault.cacheWindowMaxDays,
               "unsigned user pref cannot lengthen the window")
         let mdmShort = StaticManagedPreferences(values: ["cacheWindowMaxDays": 14], forced: ["cacheWindowMaxDays"])
