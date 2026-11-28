@@ -256,8 +256,10 @@ public final class InboxTriageEngine: @unchecked Sendable {
     /// Settings → AI → Reset learning: overrides and sender priors go; ground truth stays.
     public func resetLearning() {
         let tag = TriageKeys.accountTag(account, key: key)
+        let screened = all("sender_override", SenderPrior.self).filter { $0.1.screener != nil }   // ORG02: Screener decisions aren't learning
         try? store.run("DELETE FROM triage_override WHERE substr(key,1,4)=?", [.blob(tag)])
         try? store.run("DELETE FROM sender_override WHERE substr(key,1,4)=?", [.blob(tag)])
+        for (k, p) in screened { put("sender_override", k, SenderPrior(screener: p.screener)) }   // ORG02
         lock.withLock { full = true; gen += 1 }
     }
 
@@ -457,6 +459,27 @@ extension MailStore {
         ["conv_state", "triage_override", "sender_override", "triage_truth"].flatMap { t in
             (try? query("SELECT length(payload) FROM \(t)") { Int(sqlite3_column_int64($0, 0)) }) ?? []
         }
+    }
+
+    // ORG02: Screener Allow / Block in `sender_override` (same HMAC key, padding and account namespace as the
+    // engine), usable before / without the triage engine. `account` = the engine's (`accountKey ?? "default"`).
+    public func screenerDecision(_ address: String, account: String) -> ScreenerDecision? {
+        let k = TriageKeys.sender(address.lowercased(), account: account, key: TriageKeys.derive(fromIndexKey: indexKey))
+        guard let d = (try? query("SELECT payload FROM sender_override WHERE key=?", [.blob(k)], { s in InboxTriageEngine.blob(s, 0) }))?.first,
+              let plain = try? openData(d) else { return nil }
+        return (try? JSONDecoder().decode(SenderPrior.self, from: plain))?.screener
+    }
+
+    public func setScreenerDecision(_ address: String, _ decision: ScreenerDecision?, account: String) {
+        let k = TriageKeys.sender(address.lowercased(), account: account, key: TriageKeys.derive(fromIndexKey: indexKey))
+        var p = ((try? query("SELECT payload FROM sender_override WHERE key=?", [.blob(k)], { s in InboxTriageEngine.blob(s, 0) }))?.first)
+            .flatMap { try? openData($0) }.flatMap { try? JSONDecoder().decode(SenderPrior.self, from: $0) } ?? SenderPrior()
+        p.screener = decision
+        guard var d = try? JSONEncoder().encode(p) else { return }
+        let target = ((d.count / InboxTriageEngine.bucket) + 1) * InboxTriageEngine.bucket
+        d.append(Data(repeating: 0x20, count: target - d.count))
+        guard let sealed = try? sealData(d) else { return }
+        try? run("INSERT OR REPLACE INTO sender_override(key,payload) VALUES(?,?)", [.blob(k), .blob(sealed)])
     }
 
     /// TRIAGE2-HOOK: attach (or reconfigure) the conversation triage engine for this store's account.

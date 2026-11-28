@@ -416,7 +416,11 @@ public struct ConversationOverride: Codable, Sendable, Hashable {
 public struct SenderPrior: Codable, Sendable, Hashable {
     public var explicit: SenderOverrideKind?
     public var counts: [String: Int]
-    public init(explicit: SenderOverrideKind? = nil, counts: [String: Int] = [:]) { self.explicit = explicit; self.counts = counts }
+    /// ORG02: Screener Allow / Block (optional: rows written before it decode as nil).
+    public var screener: ScreenerDecision?
+    public init(explicit: SenderOverrideKind? = nil, counts: [String: Int] = [:], screener: ScreenerDecision? = nil) {
+        self.explicit = explicit; self.counts = counts; self.screener = screener
+    }
     public var total: Int { counts.values.reduce(0, +) }
     /// A clear majority of ≥ 2 corrections, else nil.
     public var majority: ConversationState? {

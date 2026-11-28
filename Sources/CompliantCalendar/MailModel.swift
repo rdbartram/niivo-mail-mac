@@ -12,6 +12,7 @@ struct MailRow: Identifiable, Equatable {
     var policy: ContentPolicy
     /// THREAD-HOOK: the store-grouped conversation this row stands for (nil = a single message / client grouping).
     var thread: MailThreadSummary? = nil
+    var org02: MailRowOrg02? = nil   // ORG02: pin / bundle decoration (Organise02.swift)
     var id: String { message.id }
 }
 
@@ -325,6 +326,7 @@ final class MailModel {
         self.maxWindowDays = maxWindowDays
         let svc = FixtureMailService()
         fixtures = svc
+        Organise02.shared.searchService = FixtureSearchFolders(base: svc)   // ORG02: search folders (fixtures)
         var s = MailSettings(pinnedMailboxes: [FixtureMailService.sharedMailbox], identities: [
             SendIdentity(address: FixtureMailService.me.address, name: FixtureMailService.me.name),
             SendIdentity(address: FixtureMailService.sharedMailbox, name: "Contoso Support",
@@ -351,6 +353,7 @@ final class MailModel {
         self.maxWindowDays = maxWindowDays
         let throttle = ThrottleMonitor()
         let svc = GraphMailService(token: token, throttle: throttle, accountTenant: tenant)   // ACCOUNTS-HOOK
+        Organise02.shared.searchService = svc   // ORG02: search folders
         let meAddr: EmailAddress
         do { meAddr = try await svc.me() } catch {
             phase = .needsConsent("Mail couldn't get access to your mailbox. The app registration needs the Mail permissions "
@@ -433,6 +436,7 @@ final class MailModel {
             FileHandle.standardError.write(Data("[Mail] label parsing v2: header cache refreshed\n".utf8))
         }
         MailOrg2.shared.attach(self, store: store)   // ORG2-HOOK: favourites, VIPs, ignored, quick steps
+        Organise02.shared.attach(self, store: store)   // ORG02: pins, notes, screener, feed / paper trail, search folders
         let ta = Date()
         search.attach(store: store, me: me?.address ?? "", mailboxes: mailboxes, internalDomains: settings.internalDomains, compliance: compliance, onDeviceAccess: AIOrgAccess(trustRawValue: ai.trustPolicy.effectiveOnDeviceAIAccess.rawValue))   // SEARCH-HOOK
         PerfLog.log("unlock.searchAttach", since: ta)
@@ -551,6 +555,7 @@ final class MailModel {
         timerTask?.cancel()
         bodyPrefetchTask?.cancel(); bodyPrefetchTask = nil; bodyPrefetchSource = nil   // PREFETCH-HOOK: lock / sign-out / wipe
         MailOrg2.shared.detach()   // ORG2-HOOK
+        Organise02.shared.detach()   // ORG02
         sync = nil; store = nil; fixtures = nil
         rows = []; folders = [:]; reader = nil; composer = nil; windowComposers = []; windowRequests = []; searchResults = nil; toasts = []
         undoStack = []; pendingSendComposers = [:]; rules = []; recentAddresses = [:]; imagesAllowed = []
@@ -685,6 +690,7 @@ final class MailModel {
         FileHandle.standardError.write(Data("[Mail] list rows=\(r.count)\n".utf8))
         rows = r
         collectAddresses(r)
+        Organise02.shared.scheduleRefresh()   // ORG02: screener / feed / pins, off-main, debounced
         // A thread message from another folder (e.g. your reply in Sent) stays selected while it exists.
         if let id = selectedMessageId, !r.contains(where: { $0.id == id }), searchResults == nil,
            (try? store.message(id: id, includeBody: false)) == nil { selectedMessageId = nil }
@@ -743,7 +749,8 @@ final class MailModel {
         var msgs = searchResults ?? rows
         if searchResults == nil, showsSplitTabs, let tab = splitTab { msgs = msgs.filter { SplitInbox.bucket(for: $0) == tab } }
         msgs = MailListUI.shared.filtered(msgs, mail: self)   // SMART VIEWS: list filter bar (MailBulk.swift)
-        if searchResults == nil, usesThreadPage { return threadRows(msgs) }   // THREAD-HOOK: store-grouped rows
+        msgs = Organise02.shared.filterInbox(msgs, mail: self)   // ORG02: Screener / Feed / Paper Trail opt-outs
+        if searchResults == nil, usesThreadPage { return Organise02.shared.arrange(threadRows(msgs), mail: self) }   // THREAD-HOOK; ORG02: pins + bundles
         var mapped: [(MailMessage, Int)] = []
         if groupConversations && searchResults == nil {
             var seen: [String: Int] = [:]
@@ -751,10 +758,10 @@ final class MailModel {
                 if let i = seen[m.conversationId] { mapped[i].1 += 1 } else { seen[m.conversationId] = mapped.count; mapped.append((m, 1)) }
             }
         } else { mapped = msgs.map { ($0, 1) } }
-        return mapped.map { pair in
+        return Organise02.shared.arrange(mapped.map { pair in   // ORG02: pins + bundles
             let mb = store?.mailbox(forFolder: pair.0.folderId) ?? "me"
             return MailRow(message: pair.0, mailbox: mb, count: pair.1, policy: policy(for: pair.0, mailbox: mb))
-        }
+        }, mail: self)
     }
 
     /// Unread in a split tab (nil = All).
@@ -1135,6 +1142,7 @@ final class MailModel {
             if !submitted { KnowledgeHub.shared.answer = nil }
             var r = await Task.detached(priority: .userInitiated) { MailSearchBox.local(req, store: store) }.value
             guard !Task.isCancelled else { return }
+            r = await Organise02.shared.mergeNoteHits(r, query: q, store: store)   // ORG02: private notes, only when switched on
             showBoxResult(r, select: true)
             if MailSearchBox.shouldAskServer(typing: !submitted, localCount: r.ranked.count), MailSearchBox.serverText(req.query) != nil {
                 if !submitted { try? await Task.sleep(for: .milliseconds(600)) }

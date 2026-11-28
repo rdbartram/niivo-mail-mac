@@ -62,6 +62,7 @@ struct CompliantCalendarApp: App {
             }
             CommandGroup(after: .toolbar) { MailListViewMenu(model: model) }   // LIST-HOOK: density + clean list (MailListLayout.swift)
             CommandGroup(after: .toolbar) { ConversationViewCommands(model: model) }   // THREAD-HOOK: View → Group by Conversation
+            CommandGroup(after: .toolbar) { Organise02ViewCommands(model: model) }   // ORG02: bundles, screener, feed / paper trail, run rules
             CommandMenu("Go") {
                 Button("Mail") { DeskModel.shared.go(.mail, model) }.keyboardShortcut("1", modifiers: [.command, .control])   // DESK-HOOK: in the Desk, brings the tile forward
                 Button("Calendar") { DeskModel.shared.go(.calendar, model) }.keyboardShortcut("2", modifiers: [.command, .control])
