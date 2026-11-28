@@ -15,8 +15,10 @@ public struct ICSEvent: Sendable, Equatable, Identifiable {
     public var recurrenceDropped: Bool
     /// ATTENDEE lines seen. Never imported: creating an event with attendees sends them invitations.
     public var attendeeCount: Int
-    /// TZID that isn't an IANA zone (e.g. a Windows name): times were read in the Mac's zone.
+    /// TZID that is neither an IANA zone nor a mapped Windows name: times were read in the Mac's zone.
     public var unknownZone: String?
+    /// The raw RRULE value (overlay calendars expand yearly rules themselves; the import path uses `repeats`).
+    public var rrule: String? = nil
 
     /// Draft for the write path (outbox). No attendees, by design.
     public func draft(calendarId: String) -> EventDraft {
@@ -95,7 +97,8 @@ public enum ICSParser {
         if v.hasSuffix("Z") {
             f.timeZone = TimeZone(identifier: "UTC")
         } else if let tzid = params["TZID"] {
-            if let z = TimeZone(identifier: tzid) { f.timeZone = z } else { f.timeZone = .current; unknown = tzid }
+            // IANA id, else a Windows name ("W. Europe Standard Time") through `WindowsTimeZones`.
+            if let z = WindowsTimeZones.resolve(tzid) { f.timeZone = z } else { f.timeZone = .current; unknown = tzid }
         } else {
             f.timeZone = .current   // floating time: the reader's wall clock
         }
@@ -155,6 +158,7 @@ public enum ICSParser {
                         isAllDay: allDay, location: first("LOCATION").map { unescape($0.value) }.flatMap { $0.isEmpty ? nil : $0 },
                         notes: first("DESCRIPTION").map { unescape($0.value) }.flatMap { $0.isEmpty ? nil : $0 },
                         repeats: repeats, recurrenceDropped: dropped,
-                        attendeeCount: props.filter { $0.name == "ATTENDEE" }.count, unknownZone: z1 ?? z2)
+                        attendeeCount: props.filter { $0.name == "ATTENDEE" }.count, unknownZone: z1 ?? z2,
+                        rrule: first("RRULE")?.value)
     }
 }

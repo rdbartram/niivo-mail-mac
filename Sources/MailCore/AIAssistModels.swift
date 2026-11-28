@@ -36,6 +36,8 @@ public struct AIAssistSettings: Codable, Sendable, Hashable {
 
 public enum AIFeature: String, Sendable, CaseIterable {
     case triage, summarise, draftReply, rewrite, preSend, nlSearch, ask, bulkPlan, testConnection
+    /// CAL02: "Brief me" in the event inspector.
+    case meetingBrief
     /// Light work goes on-device first.
     public var prefersOnDevice: Bool {
         switch self { case .triage, .summarise, .nlSearch, .bulkPlan, .preSend: true; default: false }

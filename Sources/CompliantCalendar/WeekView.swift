@@ -51,7 +51,8 @@ struct WeekView: View {
                     ScrollView(.vertical) {
                         ZStack(alignment: .topLeading) {
                             GridCanvas(hourHeight: hourHeight, gutter: gutter, colW: colW, columns: cols, tints: model.tints, theme: model.theme,
-                                       secondZone: CalendarExtras.shared.secondZone)
+                                       secondZone: CalendarExtras.shared.secondZone,
+                                       offHours: CalendarGridExtras.offHours(cols), hourLabels: CalendarGridExtras.hourLabels())   // CAL02-HOOK
                                 .frame(height: hourHeight * 24)
                             VStack(spacing: 0) {
                                 ForEach(0..<24, id: \.self) { h in Color.clear.frame(height: hourHeight).id(h) }
@@ -278,6 +279,10 @@ struct GridCanvas: View {
     var theme: Theme = .classic
     /// Secondary time zone: its hour labels in a column left of the primary ones (zone names at the top).
     var secondZone: TimeZone? = nil
+    /// CAL02: non-working minute ranges per column (nil = no working hours known → no shading).
+    var offHours: [[Range<Int>]?] = []
+    /// CAL02: 24 hour labels in the mailbox's regional format (precomputed; nil → "HH:00").
+    var hourLabels: [String]? = nil
 
     var body: some View {
         let multiDay = Set(columns.map { Calendar.current.startOfDay(for: $0.day) }).count > 1
@@ -287,6 +292,13 @@ struct GridCanvas: View {
                 if Calendar.current.isDateInWeekend(c.day) { ctx.fill(Path(rect), with: .color(theme.brand ? NV.ink.opacity(0.03) : .primary.opacity(0.025))) }
                 if multiDay, Calendar.current.isDateInToday(c.day) { ctx.fill(Path(rect), with: .color(theme.todayColumn)) }
                 if let cal = c.calendar { ctx.fill(Path(rect), with: .color((tints[cal.id] ?? .gray).opacity(0.035))) }
+                if i < offHours.count, let off = offHours[i] {   // CAL02: outside working hours
+                    for r in off {
+                        let band = CGRect(x: rect.minX, y: CGFloat(r.lowerBound) / 60 * hourHeight, width: colW,
+                                          height: CGFloat(r.count) / 60 * hourHeight)
+                        ctx.fill(Path(band), with: .color(theme.brand ? NV.ink.opacity(0.045) : .primary.opacity(0.04)))
+                    }
+                }
             }
             for h in 0..<24 {
                 let y = CGFloat(h) * hourHeight
@@ -296,8 +308,9 @@ struct GridCanvas: View {
                 var half = Path(); half.move(to: .init(x: gutter, y: y + hourHeight / 2)); half.addLine(to: .init(x: size.width, y: y + hourHeight / 2))
                 ctx.stroke(half, with: .color(theme.brand ? NV.hair.opacity(0.5) : .primary.opacity(0.04)), style: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
                 if h > 0 {
-                    let label = theme.brand ? Text(String(format: "%02d:00", h)).font(NiivoFonts.mono(9.5)).foregroundStyle(NV.muted)
-                                            : Text(String(format: "%02d:00", h)).font(.caption2).foregroundStyle(.secondary)
+                    let hl = hourLabels.map { $0.indices.contains(h) ? $0[h] : String(format: "%02d:00", h) } ?? String(format: "%02d:00", h)
+                    let label = theme.brand ? Text(hl).font(NiivoFonts.mono(9.5)).foregroundStyle(NV.muted)
+                                            : Text(hl).font(.caption2).foregroundStyle(.secondary)
                     ctx.draw(label, at: .init(x: gutter - 8, y: y), anchor: .trailing)
                     if let z = secondZone {
                         let s = SecondaryZone.label(hour: h, day: columns.first?.day ?? .now, zone: z)
@@ -399,7 +412,7 @@ struct EventBlock: View {
                     if !policy.redactDetails, width > 70 { EventCategoryDots(names: e.categories ?? []) }   // CALENDAR-HOOK
                 }
                 if placed.endMinute - placed.startMinute >= 45 && width > 60 {
-                    Text(e.start, format: .dateTime.hour().minute()).font(t.brand ? NiivoFonts.mono(9.5) : .system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(A11yPrefs.shared.regional.shortTime(e.start)).font(t.brand ? NiivoFonts.mono(9.5) : .system(size: 10.5))   // CAL02-HOOK.foregroundStyle(.secondary).lineLimit(1)
                     if !policy.redactDetails, let loc = e.location {
                         Text(loc).font(t.brand ? NiivoFonts.sans(10.5) : .system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
                     }

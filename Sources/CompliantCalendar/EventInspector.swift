@@ -48,6 +48,7 @@ struct EventInspector: View {
               .controlSize(.small)
               .padding(.horizontal, 18).padding(.top, 10)
           }
+          EventInspectorExtras(event: event, policy: p)   // CAL02-HOOK: Export .ics, Brief me, overlay tag
           if model.theme.brand, InlineEventEdit.shared.eventId == event.id, model.canEdit(event) {
               InlineEventEditor(event: event).padding(.horizontal, 18).padding(.top, 10)
           }
@@ -127,16 +128,15 @@ struct EventInspector: View {
             }
         } else if let b = event.bodyPreview, !b.isEmpty {
             Text(b).font(.callout)
-                .task(id: event.id) { await PurviewEventPolicy.probe(event, model: model) }   // PURVIEW-HOOK
+                .task(id: event.id) { if !OverlayCalendar.isOverlay(event) { await PurviewEventPolicy.probe(event, model: model) } }   // PURVIEW-HOOK (CAL02: never for overlay ids)
         } else if case .unknown = p.labelState {
             Notice(icon: "questionmark.diamond", text: "This item's label isn't in your synced policy. Content is restricted until policy syncs.")
         }
     }
 
+    /// CAL02-HOOK: mailbox regional formats (system formats until they're read).
     private var timeRange: String {
-        if event.isAllDay { return event.start.formatted(.dateTime.weekday(.wide).day().month()) + " · all day" }
-        return event.start.formatted(.dateTime.weekday(.wide).day().month().hour().minute())
-            + " – " + event.end.formatted(.dateTime.hour().minute())
+        A11yPrefs.shared.regional.eventRange(start: event.start, end: event.end, allDay: event.isAllDay)
     }
 
     private func row(_ icon: String, _ text: String) -> some View {

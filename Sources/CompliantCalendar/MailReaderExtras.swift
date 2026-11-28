@@ -389,6 +389,22 @@ final class AttachmentController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// CAL02-HOOK: an .ics attachment → the calendar's import preview (nothing is created until the user confirms).
+    /// Gate: `ICSAttachment.refusal` (MailCore). Fetch and parse off the main thread.
+    func addToCalendar(_ a: AttachmentInfo, _ r: ReaderState, _ app: AppModel) {
+        if let why = ICSAttachment.refusal(r.policy, device: Self.device(app)) { fail(app, why); return }
+        Task {
+            guard let data = await fetch(a, r, app) else { return }
+            let parsed = await Task.detached(priority: .userInitiated) { () -> [ICSEvent]? in
+                guard data.count < 5_000_000, let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return nil }
+                return ICSParser.parse(text)
+            }.value
+            guard let parsed else { fail(app, "That calendar file couldn't be read"); return }
+            app.section = .calendar
+            CalendarExtras.shared.loadParsed(parsed, name: AttachmentFiles.safeName(a.name), app)
+        }
+    }
+
     /// Only an explicitly approved app, never the default handler. The temp copy stays until lock / quit (the app may
     /// still be reading it).
     func open(_ a: AttachmentInfo, _ r: ReaderState, with bundleId: String, _ app: AppModel) {
@@ -488,6 +504,10 @@ struct AttachmentChips: View {
             }
         }
         .disabled(apps.isEmpty)
+        if ICSAttachment.isICS(name: a.name, contentType: a.contentType) {   // CAL02-HOOK
+            Button("Add to Calendar…") { ctl.addToCalendar(a, reader, app) }
+                .disabled(ICSAttachment.refusal(p, device: device) != nil || app.writableCalendars.isEmpty)
+        }
         Button("Save As…") { ctl.save(a, reader, app) }.disabled(saveReason != nil)
         if reader.fileAttachments.count > 1 {   // COMPOSE2
             Button("Save All Attachments…") { ctl.saveAll(reader, app) }.disabled(saveReason != nil)

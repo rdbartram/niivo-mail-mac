@@ -145,7 +145,7 @@ struct AgendaView: View {
                 }
                 ForEach(Array(sections.enumerated()), id: \.offset) { _, s in
                     HStack(spacing: 8) {
-                        MonoLabel(s.day.formatted(.dateTime.weekday(.wide).day().month(.wide)), color: Calendar.current.isDateInToday(s.day) ? skin.accentInk : skin.ink,
+                        MonoLabel(A11yPrefs.shared.regional.dayTitle(s.day), color: Calendar.current.isDateInToday(s.day) ? skin.accentInk : skin.ink,
                                   wide: true, weight: .medium)
                         if Calendar.current.isDateInToday(s.day) { NChip("Today") }
                         Spacer()
@@ -183,11 +183,11 @@ struct AgendaRow: View {
             VStack(alignment: .trailing, spacing: 1) {
                 if event.isAllDay { MonoLabel("All day", size: NV.Size.labelSm) }
                 else {
-                    Text(event.start, format: .dateTime.hour().minute()).font(skin.mono(11, .medium)).foregroundStyle(skin.ink)
-                    Text(event.end, format: .dateTime.hour().minute()).font(skin.mono(10)).foregroundStyle(skin.muted)
+                    Text(A11yPrefs.shared.regional.shortTime(event.start)).font(skin.mono(11, .medium)).foregroundStyle(skin.ink)   // CAL02-HOOK
+                    Text(A11yPrefs.shared.regional.shortTime(event.end)).font(skin.mono(10)).foregroundStyle(skin.muted)
                 }
             }
-            .frame(width: 52, alignment: .trailing)
+            .frame(width: A11yPrefs.shared.regional.uses24Hour ? 52 : 66, alignment: .trailing)   // CAL02: 12 h labels are wider
             Rectangle().fill(tint).frame(width: 3)
             if let cal { OwnerBadge(calendar: cal, tint: tint, size: 22) }
             VStack(alignment: .leading, spacing: 2) {

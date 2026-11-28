@@ -604,6 +604,7 @@ final class AppModel {
         let t = Date()
         let range = visibleRange
         weekEvents = (try? store.events(from: range.start, to: range.end, calendarIds: enabledCalendars)) ?? []
+        weekEvents += OverlayCalendarsModel.shared.events(in: range)   // CAL02-HOOK: holiday / subscribed overlays (in memory)
         queryMillis = Date().timeIntervalSince(t) * 1000
         refreshFreeBusy()
     }
