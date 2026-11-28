@@ -100,6 +100,7 @@ struct MailRichEditor: NSViewRepresentable {
         func textViewDidChangeSelection(_ n: Notification) {
             guard let p = parent, let tv = n.object as? NSTextView else { return }
             p.state.refreshActive()
+            if let ctv = tv as? ComposerTextView { MentionHub.shared.textChanged(ctv) }   // COMPOSE02: caret left the @mention → close
             // AI-HOOK: map the selection onto ComposerState.body (the same string as the storage).
             let body = p.state.storage.string
             if let sel = p.selection, let r = Range(tv.selectedRange(), in: body) {
@@ -135,6 +136,13 @@ final class ComposerTextView: NSTextView {
             if mods == [.command, .shift], e.keyCode == 28 { s.setBlock(.bullet); return true }
             return super.performKeyEquivalent(with: e)
         }
+    }
+
+    // COMPOSE02: @mention popup (Composer02.swift): ↑ ↓ ↩ Tab Esc while it's open; the trigger is re-read after edits.
+    override func doCommand(by s: Selector) { if MentionHub.shared.handle(s, in: self) { return }; super.doCommand(by: s) }
+    override func didChangeText() {
+        super.didChangeText(); MentionHub.shared.textChanged(self)
+        if let s = editorState { ImageSizeHub.shared.noteEdit(s) }   // COMPOSE02: pasted / replaced inline images get sized too
     }
 
     // MARK: Lists, quotes, headings

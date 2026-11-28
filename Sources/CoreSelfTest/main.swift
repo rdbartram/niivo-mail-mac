@@ -249,6 +249,7 @@ runTodayTests()   // TODAY-HOOK: Today, Flow, calm notifications (docs/RETHINK.m
 await runBodyPrefetchTests()   // PREFETCH-HOOK: background body prefetch
 await runAttachmentTextTests()   // ATTACH-TEXT: attachment text extraction + index
 runDeskTests()   // DESK-HOOK: Desk state (docs/SUITE.md)
+await runComposer02Tests()   // COMPOSE02: mentions, expand group, image size, RTL, emoji rule, signature / template transfer
 await runStoryBenchmark()   // STORIES (CC_STORY_BENCH=1)
 
 // MARK: Benchmark

@@ -59,6 +59,8 @@ final class ComposerEditorState {
     var linkText = ""
     var linkURL = ""
     @ObservationIgnored var linkRange = NSRange(location: 0, length: 0)
+    /// COMPOSE02: base writing direction (set through `setDirection`, Composer02.swift).
+    var direction: ComposeDirection = .auto
 
     // MARK: Saves
 
@@ -82,7 +84,7 @@ final class ComposerEditorState {
     /// Outgoing HTML. `plain` = ComposerState.body: an external write (AI) is applied first.
     func html(reconciling plain: String) -> String {
         reconcile(plain)
-        let h = RichHTML.html(doc)
+        let h = ComposeDirection.apply(direction.htmlDir(for: storage.string), toComposeHTML: RichHTML.html(doc))   // COMPOSE02: RTL
         if let c = carried { return c.prefix + h + c.suffix }
         return h
     }
@@ -101,6 +103,7 @@ final class ComposerEditorState {
 
     func load(_ d: RichDoc) {
         storage.setAttributedString(RichTextBridge.attributed(d, images: inlineImages))
+        if direction != .auto { RichTextBridge.restyle(storage, NSRange(location: 0, length: storage.length)) }   // COMPOSE02
         if let tv = textView {   // the old undo steps refer to text that is gone
             tv.undoManager?.removeAllActions(withTarget: tv)
             tv.undoManager?.removeAllActions(withTarget: storage)
@@ -157,6 +160,7 @@ final class ComposerEditorState {
         }
         if !parts.prefix.isEmpty || !parts.suffix.isEmpty { carried = (parts.prefix, parts.suffix) }
         restoredLinks = CloudChipScan.links(in: parsed.doc)
+        setDirection(ComposeDirection.reopened(stated: ComposeDirection.stated(in: html), text: parsed.doc.plainText), restyle: false)   // COMPOSE02: forced direction survives reopening
         load(parsed.doc)
     }
 
