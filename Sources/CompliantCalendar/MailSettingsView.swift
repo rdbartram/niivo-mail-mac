@@ -180,6 +180,7 @@ struct MailCacheSettings: View {
             Section("Inbox") {
                 Toggle("Split inbox (Important · Other · Newsletters · Notifications)", isOn: Bindable(mail).splitInboxEnabled)
                 MarkReadSettingRow()   // READER2-HOOK
+                ReadReceiptSettingRow()   // READER02-HOOK
                 LabeledContent("Internal domains") { Text(mail.settings.internalDomains.sorted().joined(separator: ", ")) }
             }
             TodaySettingsSection()   // TODAY-HOOK (TodayViews.swift)

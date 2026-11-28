@@ -225,6 +225,8 @@ struct ComposerMoreMenu: View {
                            isOn: Binding(get: { c.importance == i }, set: { if $0 { c.importance = i } }))
                 }
             }
+            Toggle(L("Request Read Receipt"), isOn: Binding(get: { ReadReceiptModel.shared.isOn(c) },   // READER02-HOOK
+                                                           set: { ReadReceiptModel.shared.toggle(c, $0) }))
             Menu(L("Send Later")) {
                 ForEach(TimePreset.sendLater, id: \.title) { p in
                     Button("\(p.title) — \(p.date().formatted(date: .abbreviated, time: .shortened))") { mail.send(c, at: p.date()) }

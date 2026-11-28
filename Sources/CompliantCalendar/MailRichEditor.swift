@@ -334,6 +334,8 @@ final class ComposerTextView: NSTextView {
         let pb = sender.draggingPasteboard
         let point = convert(sender.draggingLocation, from: nil)
         let idx = characterIndexForInsertion(at: point)
+        // READER02-HOOK: a message row dragged in → attached as an item (gated per message).
+        if let s = pb.string(forType: .string), let st = editorState, Reader02Forward.handleDrop(s, editor: st) { return true }
         if pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
             || pb.data(forType: .niivoDoc) != nil || pb.data(forType: .png) != nil || pb.data(forType: .tiff) != nil || pb.string(forType: .html) != nil {
             window?.makeFirstResponder(self)

@@ -151,6 +151,7 @@ struct MailShellView: View {
         .toolbar(.hidden, for: .windowToolbar)
         .background { OpenMessageKey() }
         .background { QuickStepKeys() }   // ORG2-HOOK: ^⇧1–9
+        .dropDestination(for: URL.self) { urls, _ in EMLViewer.drop(urls, app: app) }   // READER02-HOOK: .eml dropped on Mail
     }
 
     // GROUPS-HOOK: a selected M365 group replaces the message list + reader.

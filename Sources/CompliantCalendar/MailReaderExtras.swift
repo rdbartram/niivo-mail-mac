@@ -16,6 +16,7 @@ import MailCore
         AttachmentPreviewStore.shared.clear()   // PREVIEW-HOOK
         MailNotifier.shared.reset()
         ReaderTools.shared.clear()   // READER2-HOOK: invites, headers, source text (ReaderActions2.swift)
+        EMLViewer.closeAll(); ReadReceiptModel.shared.clear()   // READER02-HOOK
     }
 }
 

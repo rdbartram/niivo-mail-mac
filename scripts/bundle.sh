@@ -107,6 +107,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleTypeRole</key><string>Viewer</string>
     <key>LSHandlerRank</key><string>Alternate</string>
     <key>LSItemContentTypes</key><array><string>com.apple.ical.ics</string></array>
+  </dict><dict>
+    <key>CFBundleTypeName</key><string>Email Message</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>LSHandlerRank</key><string>Alternate</string>
+    <key>LSItemContentTypes</key><array><string>com.apple.mail.email</string><string>public.email-message</string></array>
   </dict></array>
 </dict></plist>
 PLIST

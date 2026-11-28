@@ -261,6 +261,7 @@ public final class GraphMailService: MailService, @unchecked Sendable {
         if !draft.bcc.isEmpty { fields["bccRecipients"] = draft.bcc.map(Self.recipient) }
         if !draft.subject.isEmpty || draft.kind == .new { fields["subject"] = draft.subject }
         if let f = draft.from, f.mode != .selfSend { fields["from"] = Self.recipient(f.emailAddress) }
+        if let rr = draft.isReadReceiptRequested { fields["isReadReceiptRequested"] = rr }   // READER02
         if let h = draft.labelHeader, let l = draft.labelId,   // PURVIEW-HOOK: full MIP metadata (LabelMetadata)
            h.lowercased().contains("msip_label_\(l.lowercased())_") {   // stale after a floor bump → legacy path
             fields["singleValueExtendedProperties"] = [["id": Self.labelProp, "value": h]]
