@@ -104,7 +104,7 @@ struct PromisesTodoSettingsSection: View {
         Section("Promises in Microsoft To Do") {
             Toggle("Add open promises to my To Do Tasks list", isOn: Binding(get: { b.enabled }, set: { b.setEnabled($0, mail: app.mail) }))
             if let s = b.status { Text(s).font(.caption).foregroundStyle(.secondary) }
-            Text("Off by default. Tasks get the promise only for unlabelled mail whose details may leave the message; otherwise the subject as your labels allow, or \u{201C}Task from confidential message\u{201D}. Done promises complete their task; dismissed ones remove it.")
+            Text("Off by default. Only confirmed promises are added. A task shows the message's subject where your labels allow it, otherwise \u{201C}Task from confidential message\u{201D}; the promise text from the mail is never copied. Done promises complete their task; dismissed ones remove it.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

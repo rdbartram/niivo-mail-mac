@@ -348,9 +348,11 @@ func runPromiseTodoSyncTests() async {
     try? store.upsert(messages: [mine("t1", 0, "I'll send you the revised offer by Friday."),
                                  mine("t2", 0, "Ich schicke dir bis Freitag die Unterlagen."),
                                  mine("t3", 0, "Je vous enverrai le devis vendredi."),
-                                 mine("t4", 0, "Ti mando entro lunedì il contratto.")])
+                                 mine("t4", 0, "Ti mando entro lunedì il contratto."),
+                                 mine("t5", 0, "Let me check the figures.")])
     ledger.refresh(now: sent.addingTimeInterval(3_600))
-    check(ledger.open(now: sent).count == 4, "four open promises to push (\(ledger.open(now: sent).count))")
+    check(ledger.open(now: sent).count == 5 && ledger.promises(conversationId: "t5").first?.certain == false,
+          "five open promises, one uncertain (\(ledger.open(now: sent).count))")
     let todo = StubTodo()
     let sync = PromiseTodoSync(store: store, service: todo, source: { p in
         guard let m = (try? store.message(id: p.sourceMessageId, includeBody: false)) ?? nil else { return nil }
@@ -361,9 +363,13 @@ func runPromiseTodoSyncTests() async {
     let (ra, rb) = await (a, b)
     check(todo.created.count == 4 && (ra.busy != rb.busy), "two overlapping syncs → one runs, four tasks created once (\(todo.created.count))")
     check(sync.mapping().listId == "l-tasks" && sync.mapping().entries.count == 4, "default Tasks list; task ids stored per promise")
+    check(ledger.promises(conversationId: "t5").first.map { sync.mapping().entries[$0.id] == nil } == true,
+          "an uncertain promise isn't pushed to To Do")
     _ = await sync.sync(ledger)
     check(todo.created.count == 4, "second pass creates nothing (idempotent)")
     let titles = todo.created.map(\.title).joined(separator: "|")
+    check(Set(todo.created.map(\.title)) == ["Projekt t1", "Projekt t2", "Projekt t3", "Projekt t4"],
+          "task titles are the subjects (subject rule), never the promise phrase")
     check(!titles.contains("kunde") && !titles.contains("Peer") && todo.created.allSatisfy { $0.linked.first?.externalId?.hasPrefix("t") == true },
           "no counterpart in a task; the link carries the message id")
 
@@ -405,11 +411,11 @@ func runPromiseTodoSyncTests() async {
     var labelled = plain; labelled.labelId = L[1].id
     var priv = plain; priv.isPrivate = true
     func pol(_ m: MailMessage) -> ContentPolicy { MailContentPolicy.policy(for: m, mailbox: "me", engine: eng) }
-    check(PromiseTodoSync.title(for: p, message: plain, policy: pol(plain)) == "Send the offer", "unlabelled: the promise phrase")
-    check(PromiseTodoSync.title(for: p, message: labelled, policy: pol(labelled)) != "Send the offer", "labelled: never the phrase")
-    check(PromiseTodoSync.title(for: p, message: priv, policy: pol(priv)) != "Send the offer", "private: never the phrase")
-    var noDisk = p; noDisk.persistText = false
-    check(PromiseTodoSync.title(for: noDisk, message: plain, policy: pol(plain)) != "Send the offer", "phrase not allowed on disk → not in To Do either")
+    for m in [plain, labelled, priv] {
+        check(PromiseTodoSync.title(for: p, message: m, policy: pol(m)) == TodoFromMail.title(subject: m.subject, policy: pol(m))
+              && PromiseTodoSync.title(for: p, message: m, policy: pol(m)) != "Send the offer",
+              "title = TodoFromMail subject rule, never the phrase (\(m.labelId == nil ? (m.isPrivate ? "private" : "unlabelled") : "labelled"))")
+    }
     check(PromiseTodoSync.title(for: p, message: nil, policy: nil) == PromiseTodoSync.genericTitle, "source gone → generic")
     // Off → on (a new syncer on the same store, as the app does): nothing is duplicated.
     let createdBefore = todo.created.count

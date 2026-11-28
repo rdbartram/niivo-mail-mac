@@ -6,10 +6,11 @@ import CalendarCore
 //   wipe / sign-out; kept when the feature is turned off so turning it on again doesn't duplicate), written straight
 //   after every create. Cancellation (lock / wipe / off) stops before the next request and never writes after it. One sync in flight per instance; an overlapping call is
 //   refused, so the non-idempotent POST can't run twice for one promise.
-// * Title: the promise phrase only where the source message's CURRENT policy lets details leave the message
-//   (offline details, not redacted, not protected, no label) and the phrase was allowed on disk; otherwise the
-//   subject under `TodoFromMail.title` rules (or "Task from confidential message"). Never a body, preview, sender or
-//   counterpart. The link carries the Outlook web link and the message id (as TodoFromMail.draft).
+// * Title: fail closed, never the promise phrase (it comes from the mail body). Always the existing rule of
+//   `TodoFromMail.title`: the subject only where the source's CURRENT policy allows offline details and doesn't redact,
+//   else "Task from confidential message"; source gone → generic. Never a body, preview, sender or counterpart. The link
+//   carries the Outlook web link and the message id (as TodoFromMail.draft).
+// * Only confirmed (certain) open promises are pushed; uncertain rule candidates stay local.
 // * done → task completed; reopened → not started; dismissed → task deleted (niivo created it). A promise that left
 //   the ledger (gate tightened, out of the window) keeps its task, but its title is replaced with the generic one
 //   once (fail closed). 404 (deleted in To Do) → never touched or re-created again.
@@ -55,14 +56,9 @@ public final class PromiseTodoSync: @unchecked Sendable {
     public func mapping() -> PromiseTodoMapping { store.sealed(PromiseTodoMapping.self, for: Self.kvKey) ?? PromiseTodoMapping() }
     func save(_ m: PromiseTodoMapping) { try? store.setSealed(m, for: Self.kvKey) }
 
-    /// Label-aware title (see header).
+    /// Label-aware title (see header): the subject rule only, never the promise phrase.
     public static func title(for p: Promise, message: MailMessage?, policy: ContentPolicy?) -> String {
         guard let m = message, let pol = policy else { return genericTitle }
-        let labelled = !(m.labelId ?? "").isEmpty
-        if p.persistText, let t = p.text, !t.isEmpty, pol.allowOfflineDetails, !pol.redactDetails, !pol.bodyIsProtected,
-           !labelled, !m.isPrivate {
-            return String(t.prefix(120))
-        }
         return TodoFromMail.title(subject: m.subject, policy: pol)
     }
 
@@ -91,7 +87,7 @@ public final class PromiseTodoSync: @unchecked Sendable {
         }
 
         // 1. New open promises → tasks (mapping saved after each create).
-        for p in all where p.state == .open && map.entries[p.id] == nil {
+        for p in all where p.state == .open && p.certain && map.entries[p.id] == nil {   // confirmed only
             if Task.isCancelled { return r }
             let src = source(p)
             let t = Self.title(for: p, message: src?.message, policy: src?.policy)
