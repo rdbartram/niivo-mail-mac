@@ -473,6 +473,7 @@ struct ComposerFooter: View {
     private func escape(_ c: ComposerState) {
         let mail = app.mail
         if MentionHub.shared.dismissIfOpen(c.editor) { return }   // COMPOSE02: Esc closes the @mention list first
+        if GhostTextHub.shared.dismissIfVisible(c.editor) { return }   // EXTRAS02: Esc drops the ghost-text suggestion first
         let s = mail.ai.composer
         let marked = mail.composer === c && s.applied?.markRange != nil
         switch ComposeLayout.escape(aiMarked: marked, originalExpanded: ui.strip.expanded) {

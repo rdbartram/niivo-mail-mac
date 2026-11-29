@@ -31,6 +31,7 @@ struct MailRootChrome: ViewModifier {
             .sheet(isPresented: $m.showCheatSheet) { CheatSheetView() }
             .sheet(isPresented: $m.showSnooze) { SnoozePickerView() }
             .sheet(isPresented: $m.showCategories) { CategoryPickerView() }
+            .modifier(UI02Sheets())   // UI02: Customise Toolbar… sheet (UI02Toolbar.swift)
             .overlay(alignment: .bottom) { ToastStack() }
             .background { MainMailWindowCapture(mail: mail); A11yHiddenKeys() }   // A11Y-HOOK
             .task { await app.startMailIfNeeded() }
@@ -176,7 +177,6 @@ struct MailToolbar: ToolbarContent {
     @Environment(AppModel.self) private var app
     var body: some ToolbarContent {
         let mail = app.mail
-        let hasSel = mail.selectedRow != nil
         ToolbarItemGroup(placement: .primaryAction) {
             MailSyncBadge()
             if mail.ai.enabled {   // AI-HOOK: Ask toggle (classic themes; niivo has it in MailHeaderBar)
@@ -184,11 +184,7 @@ struct MailToolbar: ToolbarContent {
                     .help(L("Natural-language search: type, then ↩ (or ⌥↩ any time)"))
             }
             Button { mail.run(.compose) } label: { Label(L("New Message"), systemImage: "square.and.pencil") }.help(L("New message (C or ⌘N)"))
-            Button { mail.run(.reply) } label: { Label(L("Reply"), systemImage: "arrowshape.turn.up.left") }.help(L("Reply (R)")).disabled(!hasSel)
-            Button { mail.run(.archive) } label: { Label(L("Archive"), systemImage: "archivebox") }.help(L("Archive (E)")).disabled(!hasSel)
-            Button { mail.run(.delete) } label: { Label(L("Delete"), systemImage: "trash") }.help(L("Delete (#)")).disabled(!hasSel)
-            Button { mail.run(.flag) } label: { Label(L("Flag"), systemImage: "flag") }.help(L("Flag (S)")).disabled(!hasSel)
-            Button { mail.run(.snooze) } label: { Label(L("Snooze"), systemImage: "clock") }.help(L("Snooze (H)")).disabled(!hasSel)
+            UI02ToolbarActions(brand: false)   // UI02: customisable actions (UI02Toolbar.swift)
             Toggle(isOn: Bindable(mail).groupConversations) { Label(L("Conversations"), systemImage: "bubble.left.and.bubble.right") }
                 .toggleStyle(.button).help(L("Group by conversation (⇧T)"))
             Button { mail.run(.palette) } label: { Label(L("Commands"), systemImage: "command") }.help(L("Command palette (⌘K)"))
@@ -675,6 +671,7 @@ struct ListRowContent: View {
             Org02RowHeader(row: row)
             Group { if let t = row.thread { ConversationRow(row: row, thread: t, selected: selected) } else { MessageRowView(row: row, selected: selected) } }
                 .overlay(alignment: .topTrailing) { Org02RowMarks(row: row) }
+            UI02ListRowThumbs(row: row)   // UI02: attachment thumbnails (View ▸ Attachment Previews in List; UI02ListThumbnails.swift)
         }
     }
 }
