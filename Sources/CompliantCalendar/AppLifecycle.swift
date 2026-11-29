@@ -14,6 +14,7 @@ import MailCore
 final class LifecycleDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         AppDiagnostics.shared.start()   // PLATFORM02-HOOK: content-free diagnostics log (DiagnosticsWiring.swift), off-main
+        MainActor.assumeIsolated { NSApp.servicesProvider = NiivoServices.shared }   // EXTRAS02: Services menu (Extras02App.swift)
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleGetURL(_:withReply:)),
                                                      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }

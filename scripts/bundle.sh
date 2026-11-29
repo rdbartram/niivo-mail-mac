@@ -113,6 +113,23 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSHandlerRank</key><string>Alternate</string>
     <key>LSItemContentTypes</key><array><string>com.apple.mail.email</string><string>public.email-message</string></array>
   </dict></array>
+  <key>NSServices</key><array>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Mail Selection with niivo</string></dict>
+      <key>NSMessage</key><string>mailSelection</string>
+      <key>NSPortName</key><string>niivo mail</string>
+      <key>NSRequiredContext</key><dict/>
+      <key>NSSendTypes</key><array><string>public.utf8-plain-text</string><string>NSStringPboardType</string><string>public.file-url</string><string>NSFilenamesPboardType</string></array>
+      <key>NSSendFileTypes</key><array><string>public.item</string></array>
+    </dict>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Add to niivo Calendar</string></dict>
+      <key>NSMessage</key><string>addToCalendar</string>
+      <key>NSPortName</key><string>niivo mail</string>
+      <key>NSRequiredContext</key><dict/>
+      <key>NSSendTypes</key><array><string>public.utf8-plain-text</string><string>NSStringPboardType</string></array>
+    </dict>
+  </array>
 </dict></plist>
 PLIST
 

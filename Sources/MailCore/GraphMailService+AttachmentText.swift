@@ -34,6 +34,7 @@ extension GraphMailService: AttachmentTextSource {
             switch r.status {
             case 200:
                 // File attachments only (item / reference attachments carry no bytes to extract).
+                if (r.body?.value ?? []).contains(where: { $0.model.kind != .file }) { out.partial.insert(id) }   // EXTRAS02
                 out.lists[id] = (r.body?.value ?? []).filter { $0.model.kind == .file }.map {
                     AttachmentInfo(id: $0.id, name: $0.name ?? "attachment", contentType: $0.contentType ?? "application/octet-stream",
                                    size: $0.size ?? 0, isInline: $0.isInline ?? false)
