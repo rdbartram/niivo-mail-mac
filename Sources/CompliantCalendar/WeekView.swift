@@ -32,7 +32,9 @@ struct WeekView: View {
 
     private func events(in c: GridColumn) -> [CalendarEvent] {
         guard let cal = c.calendar else { return model.weekEvents }
-        return model.weekEvents.filter { $0.calendarId == cal.id }
+        // CAL02: overlay calendars (holidays, feeds, birthdays) show once per day, in the first visible calendar's lane.
+        let first = model.visibleCalendars.first?.id
+        return model.weekEvents.filter { $0.calendarId == cal.id || (cal.id == first && OverlayCalendar.isOverlay($0)) }
     }
 
     var body: some View {
@@ -171,9 +173,9 @@ struct WeekView: View {
     private func dayLabel(_ d: Date) -> some View {
         let today = Calendar.current.isDateInToday(d)
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(d, format: .dateTime.weekday(model.dayCount == 1 ? .wide : .abbreviated))
+            Text(A11yPrefs.shared.regional.template(d, model.dayCount == 1 ? "EEEE" : "EEE"))   // CAL02: regional
                 .font(model.theme.brand ? NiivoFonts.mono(NV.Size.label) : .callout).textCase(model.theme.brand ? .uppercase : nil).foregroundStyle(.secondary)
-            Text(d, format: .dateTime.day())
+            Text(A11yPrefs.shared.regional.template(d, "d"))
                 .font(model.theme.brand ? model.theme.font(17, today ? .medium : .regular) : .title3.weight(today ? .bold : .regular))
                 .fixedSize()
                 .foregroundStyle(today ? model.theme.todayText : .primary)
@@ -237,8 +239,8 @@ struct CompactDayLabel: View {
     var body: some View {
         let today = Calendar.current.isDateInToday(day)
         HStack(spacing: 3) {
-            if width > 44 { Text(day, format: .dateTime.weekday(.abbreviated)).foregroundStyle(.secondary) }
-            Text(day, format: .dateTime.day())
+            if width > 44 { Text(A11yPrefs.shared.regional.template(day, "EEE")).foregroundStyle(.secondary) }   // CAL02: regional
+            Text(A11yPrefs.shared.regional.template(day, "d"))
                 .fontWeight(today ? (model.theme.brand ? .medium : .bold) : .regular)
                 .foregroundStyle(today ? model.theme.todayText : .primary)
                 .padding(.horizontal, today ? 4 : 0)
@@ -246,7 +248,7 @@ struct CompactDayLabel: View {
         }
         .font(.caption2)
         .frame(maxWidth: .infinity)
-        .help(day.formatted(date: .complete, time: .omitted))
+        .help(A11yPrefs.shared.regional.dayTitle(day))
     }
 }
 
@@ -455,7 +457,7 @@ struct EventBlock: View {
         .overlay(alignment: .topLeading) {
             if drag != .zero {
                 let st = Calendar.current.date(byAdding: .minute, value: Int(snapped), to: e.start)!
-                Text(st, format: .dateTime.hour().minute())
+                Text(A11yPrefs.shared.regional.shortTime(st))   // CAL02: regional
                     .font(.caption2.weight(.semibold).monospacedDigit())
                     .padding(.horizontal, 5).padding(.vertical, 2)
                     .background(.regularMaterial, in: Capsule())

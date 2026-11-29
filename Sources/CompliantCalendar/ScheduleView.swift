@@ -66,13 +66,13 @@ struct ScheduleView: View {
     private func axis(_ w: (start: Int, end: Int), _ ppm: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             HStack(spacing: 6) {
-                Text(day, format: .dateTime.weekday(.wide)).foregroundStyle(.secondary)
-                Text(day, format: .dateTime.day().month(.wide)).font(.title3.weight(.semibold))
+                Text(A11yPrefs.shared.regional.template(day, "EEEE")).foregroundStyle(.secondary)   // CAL02: regional
+                Text(A11yPrefs.shared.regional.template(day, "dMMMM")).font(.title3.weight(.semibold))
             }
             .frame(width: nameW, height: 40)
             // First tick sits under the date label — start labels one hour in.
             ForEach(Array(stride(from: w.start + 60, through: w.end, by: 60)), id: \.self) { m in
-                Text(String(format: "%02d:00", m / 60)).font(.caption2).foregroundStyle(.secondary)
+                Text(A11yPrefs.shared.regional.clock(m)).font(.caption2).foregroundStyle(.secondary)
                     .fixedSize()
                     .offset(x: x(m, w, ppm) - 14, y: 14)
             }
@@ -201,7 +201,8 @@ struct ScheduleView: View {
         }
     }
 
-    static func clock(_ m: Int) -> String { String(format: "%02d:%02d", m / 60, m % 60) }
+    /// CAL02: mailbox regional clock (12 / 24 h).
+    @MainActor static func clock(_ m: Int) -> String { A11yPrefs.shared.regional.clock(m) }
     static func duration(_ m: Int) -> String { m >= 60 ? (m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60)") : "\(m) min" }
 }
 
@@ -235,7 +236,7 @@ struct ScheduleChip: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: t.corner, style: .continuous))
         .help((p.redactDetails ? "Private appointment" : event.subject) + " · " +
-              event.start.formatted(date: .omitted, time: .shortened) + "–" + event.end.formatted(date: .omitted, time: .shortened))
+              A11yPrefs.shared.regional.shortTime(event.start) + "–" + A11yPrefs.shared.regional.shortTime(event.end))
         .meetingActions(event, p)
         .onTapGesture { model.selectedEventId = event.id }
     }

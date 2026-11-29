@@ -45,7 +45,7 @@ import MailCore
 @MainActor @Observable final class OverlayCalendarsModel {
     static let shared = OverlayCalendarsModel()
     static let regionsKey = "calendar.holidayRegions"
-    static let subscriptionsKey = "overlaySubscriptions"
+    nonisolated static let subscriptionsKey = "overlaySubscriptions"
 
     var regions: [HolidayRegion] = (UserDefaults.standard.stringArray(forKey: OverlayCalendarsModel.regionsKey) ?? [])
         .compactMap(HolidayRegion.init(rawValue:)) {
@@ -59,6 +59,18 @@ import MailCore
     var subscribeError: String?
     var subscribing = false
     @ObservationIgnored private var loaded = false
+    /// Bumped by `clear()`: results of work started before a lock / sign-out / wipe are dropped.
+    @ObservationIgnored private var gen = 0
+    /// Sealed writes run off main, one after another (a later list never lands before an earlier one).
+    @ObservationIgnored private var writeChain: Task<Void, Never>?
+
+    // Birthdays (Outlook contacts' `birthday`, memory only).
+    static let birthdaysKey = "calendar.birthdays"
+    var birthdaysOn: Bool = UserDefaults.standard.bool(forKey: OverlayCalendarsModel.birthdaysKey) {
+        didSet { UserDefaults.standard.set(birthdaysOn, forKey: Self.birthdaysKey) }
+    }
+    private(set) var birthdayContacts: [Contact] = []
+    @ObservationIgnored private var birthdaysLoading = false
 
     func isOn(_ r: HolidayRegion) -> Bool { regions.contains(r) }
     func toggle(_ r: HolidayRegion, _ app: AppModel) {
@@ -66,21 +78,45 @@ import MailCore
         app.reload()
     }
 
-    /// CAL02-HOOK (AppModel.reload): overlay events for what's on screen.
+    /// CAL02-HOOK (AppModel.reload): overlay events for what's on screen. In memory, cheap (no store, no network).
     func events(in interval: DateInterval) -> [CalendarEvent] {
         var out = HolidayCalendars.events(regions: regions, in: interval)
         for (u, parsed) in feeds {
             guard let url = URL(string: u) else { continue }
             out += ICSSubscription.events(parsed, calendarId: ICSSubscription.calendarId(for: url), in: interval)
         }
+        if birthdaysOn { out += BirthdayCalendar.events(birthdayContacts.isEmpty ? PeopleHub.shared.contacts : birthdayContacts, in: interval) }
         return out
     }
 
+    /// CAL02-HOOK (AppModel lock / sign-out / wipe): subscriptions, feeds and birthdays leave memory with the session.
+    /// Region / birthday toggles are view preferences (UserDefaults) and stay.
+    func clear() {
+        gen += 1
+        loaded = false; subscriptions = []; feeds = [:]; feedErrors = [:]; birthdayContacts = []; birthdaysLoading = false
+        showSubscribe = false; subscribeDraft = ""; subscribeError = nil; subscribing = false
+    }
+
+    /// Sealed read off main; results published on main.
     func load(_ app: AppModel) {
+        if birthdaysOn { loadBirthdays(app) }
         guard !loaded, let store = app.extrasStore else { return }
         loaded = true
-        subscriptions = store.sealed([String].self, for: Self.subscriptionsKey) ?? []
-        for s in subscriptions { fetch(s, app) }
+        let g = gen
+        Task {
+            let subs = await Task.detached(priority: .utility) { store.sealed([String].self, for: OverlayCalendarsModel.subscriptionsKey) ?? [] }.value
+            guard g == gen else { return }
+            subscriptions = subs
+            for s in subs { fetch(s, app) }
+        }
+    }
+
+    private func persist(_ store: LocalStore) {
+        let list = subscriptions, prev = writeChain
+        writeChain = Task.detached(priority: .utility) {
+            await prev?.value
+            try? store.setSealed(list, for: OverlayCalendarsModel.subscriptionsKey)
+        }
     }
 
     func subscribe(_ app: AppModel) {
@@ -91,11 +127,14 @@ import MailCore
         let key = url.absoluteString
         if subscriptions.contains(key) { subscribeError = "That calendar is already subscribed."; return }
         subscribing = true; subscribeError = nil
+        let g = gen
         Task {
-            defer { subscribing = false }
-            guard let parsed = await Self.download(url) else { subscribeError = "That address didn't return a calendar file."; return }
+            let parsed = await Self.download(url)
+            guard g == gen else { return }
+            subscribing = false
+            guard let parsed else { subscribeError = "That address didn't return a calendar file."; return }
             subscriptions.append(key)
-            try? store.setSealed(subscriptions, for: Self.subscriptionsKey)
+            persist(store)
             feeds[key] = parsed
             showSubscribe = false; subscribeDraft = ""
             app.reload()
@@ -104,15 +143,41 @@ import MailCore
 
     func unsubscribe(_ key: String, _ app: AppModel) {
         subscriptions.removeAll { $0 == key }; feeds[key] = nil; feedErrors[key] = nil
-        try? app.extrasStore?.setSealed(subscriptions, for: Self.subscriptionsKey)
+        if let store = app.extrasStore { persist(store) }
         app.reload()
     }
 
     private func fetch(_ key: String, _ app: AppModel) {
         guard let url = ICSSubscription.normalisedURL(key) else { return }
+        let g = gen
         Task {
-            if let parsed = await Self.download(url) { feeds[key] = parsed; feedErrors[key] = nil; app.reload() }
+            let parsed = await Self.download(url)
+            guard g == gen, subscriptions.contains(key) else { return }
+            if let parsed { feeds[key] = parsed; feedErrors[key] = nil; app.reload() }
             else { feedErrors[key] = "Couldn't refresh" }
+        }
+    }
+
+    func setBirthdays(_ on: Bool, _ app: AppModel) {
+        birthdaysOn = on
+        if on { loadBirthdays(app) }
+        app.reload()
+    }
+
+    /// The contacts People already fetched (they carry `birthday`), else one silent fetch of the default folder.
+    /// No Contacts consent → no contacts → the overlay stays empty.
+    private func loadBirthdays(_ app: AppModel) {
+        let hub = PeopleHub.shared
+        if !hub.contacts.isEmpty { birthdayContacts = hub.contacts.filter { $0.birthday != nil }; app.reload(); return }
+        guard !birthdaysLoading, birthdayContacts.isEmpty, let svc = hub.service else { return }
+        birthdaysLoading = true
+        let g = gen
+        Task {
+            let cs = (try? await svc.contacts(folderId: nil, owner: nil)) ?? []
+            guard g == gen else { return }
+            birthdaysLoading = false
+            birthdayContacts = cs.filter { $0.birthday != nil }
+            app.reload()
         }
     }
 
@@ -178,6 +243,7 @@ struct Calendar02Commands: View {
                 Toggle(r.title, isOn: Binding(get: { o.isOn(r) }, set: { _ in o.toggle(r, model) }))
             }
         }
+        Toggle("Birthdays (Contacts)", isOn: Binding(get: { o.birthdaysOn }, set: { o.setBirthdays($0, model) }))
         Button("Subscribe to Calendar…") { model.section = .calendar; o.load(model); o.subscribeError = nil; o.showSubscribe = true }
         Button("Print Calendar…") { model.section = .calendar; CalendarPrinter.print(model) }
     }
