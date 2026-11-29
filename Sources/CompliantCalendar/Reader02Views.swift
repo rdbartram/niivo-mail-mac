@@ -225,6 +225,15 @@ final class ReadReceiptModel {
     @ObservationIgnored private var loading = false
     @ObservationIgnored private weak var loadedStore: MailStore?
     var sending: Set<String> = []
+    /// Messages whose receipt was refused by label policy this session (toast once, stay unhandled).
+    @ObservationIgnored private var blockedShown: Set<String> = []
+
+    /// Reopened draft: restore the toggle from the server, unless the user already changed it.
+    func adoptServer(_ c: ComposerState, on: Bool) {
+        guard requested[c.id] == nil else { return }
+        c.session.adoptServerReadReceipt(on)
+        requested[c.id] = on
+    }
 
     func toggle(_ c: ComposerState, _ on: Bool) {
         requested[c.id] = on
@@ -263,9 +272,24 @@ final class ReadReceiptModel {
 
     func send(_ r: ReaderState, app: AppModel) {
         let mail = app.mail
-        guard let store = mail.store, let sync = mail.sync, !sending.contains(r.header.id),
-              let d = ReadReceipts.draft(for: r.header, policy: r.policy, readAt: Date(), me: mail.me?.address) else { return }
+        guard let store = mail.store, let sync = mail.sync, !sending.contains(r.header.id) else { return }
         let id = r.header.id
+        // Mandatory labelling: the policy default goes on the receipt through the normal label stamp (MailDraft
+        // labelId + msip_labels header, as on any send); no appliable default → not sent, the message stays unhandled.
+        let purview = PurviewPolicy.shared
+        let decision = ReadReceipts.label(settings: purview.settings, tree: mail.compliance.labelTree())
+        if case .blocked(let why) = decision {
+            if !blockedShown.contains(id) {
+                blockedShown.insert(id)
+                mail.toast(MailToast(text: why, symbol: "tag", isError: true))
+            }
+            return
+        }
+        let settings = purview.settings
+        guard let d = ReadReceipts.labelled(ReadReceipts.draft(for: r.header, policy: r.policy, readAt: Date(), me: mail.me?.address),
+                                            decision: decision,
+                                            header: { PurviewPolicy.stampDisabled ? nil : PurviewPolicy.header(labelId: $0, privileged: false, setAt: Date(), settings: settings) })
+        else { return }
         sending.insert(id)
         markHandled(id, store: store)   // once per message, even if sending fails (no retry loop on every open)
         Task { @MainActor in
@@ -284,7 +308,7 @@ final class ReadReceiptModel {
         markHandled(r.header.id, store: store)
     }
 
-    func clear() { requested = [:]; ledger = ReadReceiptLedger(); ledgerLoaded = false; loadedStore = nil; sending = [] }
+    func clear() { blockedShown = []; requested = [:]; ledger = ReadReceiptLedger(); ledgerLoaded = false; loadedStore = nil; sending = [] }
 }
 
 /// Reader bar: "<sender> asked for a read receipt  [Send Receipt] [Ignore]". "Always send" sends without the bar

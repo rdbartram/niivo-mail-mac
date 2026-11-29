@@ -83,6 +83,15 @@ public final class DraftSession {
 
     /// READER02: the composer's "Request read receipt" toggle, applied to every save (and so to the send).
     public var requestReadReceipt = false
+    /// The server's `isReadReceiptRequested` on a reopened draft (nil = not known / new draft).
+    public private(set) var serverReadReceipt: Bool?
+
+    /// Reopened draft: the server's flag becomes the toggle and part of what the server has (no write on open).
+    public func adoptServerReadReceipt(_ on: Bool) {
+        serverReadReceipt = on
+        requestReadReceipt = on
+        if lastSaved != nil { lastSaved?.isReadReceiptRequested = on ? true : nil }
+    }
 
     public init(draftId: String? = nil, loading: Bool = false) { self.draftId = draftId; self.loading = loading }
 
@@ -96,7 +105,10 @@ public final class DraftSession {
     }
 
     /// Reopened draft finished loading: `d` is what the server has, so closing it untouched writes nothing.
-    public func markLoaded(_ d: MailDraft) { lastSaved = d; loading = false }
+    public func markLoaded(_ d: MailDraft) {
+        lastSaved = d; loading = false
+        if serverReadReceipt == true { lastSaved?.isReadReceiptRequested = true }   // READER02: adopted before the body loaded
+    }
 
     /// Saves `d` (no request when unchanged). false = skipped (still loading).
     @discardableResult

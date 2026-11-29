@@ -232,6 +232,12 @@ extension MailModel {
             guard let list = try? await svc.attachments(messageId: id, mailbox: mailbox), let c else { return }
             c.editor.serverAttachments = list.filter { !$0.isInline }
         }
+        if let flags = sync?.readReceiptFlags {   // READER02-HOOK: restore "Request Read Receipt" from the server
+            Task { @MainActor [weak c] in
+                guard let on = try? await flags.readReceiptRequested(messageId: id, mailbox: mailbox), let c else { return }
+                ReadReceiptModel.shared.adoptServer(c, on: on)
+            }
+        }
     }
 
     func removeServerAttachment(_ a: DraftServerAttachment, from c: ComposerState) {

@@ -14,7 +14,9 @@ import CalendarCore
 //    IsReadReceiptRequested sends a receipt (unless SuppressReadReceipt is used first, which Graph doesn't have).
 // UNVERIFIED:
 //  * Which message properties Exchange accepts inside the posted item (subject, body, from, to, cc, importance are
-//    sent; dates are left out). A 400 falls back to attaching the original's MIME as `<subject>.eml`.
+//    sent). receivedDateTime / sentDateTime are left out: Learn's itemAttachment examples carry only `@odata.type`,
+//    the message "Update" page doesn't list either date as writable, and only the generic "create message" sample
+//    shows them — not enough to rely on (a refused property would turn every item into the .eml fallback). A 400 falls back to attaching the original's MIME as `<subject>.eml`.
 //  * Whether Graph's PATCH `isRead = true` makes Exchange send the receipt itself (as EWS does). If it does, the
 //    "Never send" setting and the labelled/private rule can't be enforced from the client.
 //  * The receipt niivo sends is an ordinary mail ("Read: <subject>"), not an RFC 8098 MDN.
@@ -406,6 +408,61 @@ public enum ReadReceipts {
         body += ", sent \(esc(sent)), was read on \(esc(read)).</p>"
         return MailDraft(kind: .new, to: [EmailAddress(name: to.name, address: to.address)], subject: subject, bodyHTML: body)
     }
+}
+
+/// The label a read receipt goes out with, from the tenant's label policy (same rules as a new message: the policy
+/// default when the user can apply it; mandatory labelling with no default, or a default that encrypts → not sent).
+public enum ReceiptLabelDecision: Sendable, Equatable {
+    case none
+    case apply(labelId: String)
+    case blocked(String)
+}
+
+public extension ReadReceipts {
+    static let labelRequiredMessage = "Can't send a read receipt: your organisation requires a label"
+    static let labelEncryptsMessage = "Can't send a read receipt: your organisation's default label encrypts, which niivo can't do yet"
+
+    static func label(settings: LabelPolicySettings, tree: LabelTree) -> ReceiptLabelDecision {
+        let pick = LabelGate.initialLabel(floorLabelId: nil, settings: settings, tree: tree)
+        switch LabelGate.sendBlock(labelId: pick.id, baseline: pick.id, justification: nil, settings: settings, tree: tree) {
+        case .labelRequired?: return .blocked(labelRequiredMessage)
+        case .encrypts?: return .blocked(labelEncryptsMessage)
+        case .justificationNeeded?: return .blocked(labelRequiredMessage)   // can't happen (baseline = pick); fail closed
+        case nil: return pick.id.map { .apply(labelId: $0) } ?? .none
+        }
+    }
+
+    /// `draft(…)` with the label decision applied (`header` = the msip_labels stamp, nil when stamping is off).
+    /// nil = don't send (blocked, or no sender).
+    static func labelled(_ d: MailDraft?, decision: ReceiptLabelDecision, header: (String) -> String?) -> MailDraft? {
+        guard var d else { return nil }
+        switch decision {
+        case .blocked: return nil
+        case .none: return d
+        case .apply(let id): d.labelId = id; d.labelHeader = header(id); return d
+        }
+    }
+}
+
+/// Reads a draft's `isReadReceiptRequested` (reopened drafts restore the composer toggle).
+public protocol ReadReceiptFlagReading: Sendable {
+    func readReceiptRequested(messageId: String, mailbox: String) async throws -> Bool
+}
+
+public extension MailSync {
+    nonisolated var readReceiptFlags: ReadReceiptFlagReading? { service as? ReadReceiptFlagReading }
+}
+
+extension GraphMailService: ReadReceiptFlagReading {
+    public func readReceiptRequested(messageId: String, mailbox: String) async throws -> Bool {
+        struct R: Decodable { var isReadReceiptRequested: Bool? }
+        let r: R = try await get(url("\(p(mailbox))/messages/\(messageId)", ["$select": "isReadReceiptRequested"]), mailbox: mailbox)
+        return r.isReadReceiptRequested ?? false
+    }
+}
+
+extension FixtureMailService: ReadReceiptFlagReading {
+    public func readReceiptRequested(messageId: String, mailbox: String) async throws -> Bool { false }
 }
 
 /// Message ids already answered or ignored (sealed in the mail store kv, last 2,000 kept).

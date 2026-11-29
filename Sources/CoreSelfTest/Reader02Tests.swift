@@ -227,6 +227,47 @@ func runReader02Tests() async {
           && !ReadReceipts.requestedByHeaders([MessageHeader(name: "Subject", value: "x")]), "receipt: Disposition-Notification-To header")
     check(ReaderInfo(invite: nil, headers: [MessageHeader(name: "Disposition-Notification-To", value: "a@x.example")]).readReceiptRequested,
           "receipt: ReaderInfo picks the header up")
+    // Mandatory labelling on the receipt.
+    let gen = SensitivityLabel(id: "11111111-1111-1111-1111-111111111111", name: "General", priority: 1)
+    let encL = SensitivityLabel(id: "33333333-3333-3333-3333-333333333333", name: "Secret", priority: 5, hasProtection: true)
+    let lt = LabelTree([gen, encL])
+    let withDefault = LabelPolicySettings(defaultLabelId: gen.id, mandatory: true, tenantId: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", source: .mipPolicy)
+    let noDefault = LabelPolicySettings(mandatory: true, source: .mipPolicy)
+    let encDefault = LabelPolicySettings(defaultLabelId: encL.id, mandatory: true, source: .mipPolicy)
+    let dWith = ReadReceipts.label(settings: withDefault, tree: lt)
+    check(dWith == .apply(labelId: gen.id), "receipt label: mandatory + default → the default is applied (\(dWith))")
+    let stamped = ReadReceipts.labelled(ReadReceipts.draft(for: src, policy: open, readAt: Date(), me: nil), decision: dWith,
+                                        header: { "MSIP_Label_\($0)_Enabled=true" })
+    check(stamped?.labelId == gen.id && stamped?.labelHeader == "MSIP_Label_\(gen.id)_Enabled=true", "receipt label: labelId + msip_labels stamp on the receipt draft")
+    let dNone = ReadReceipts.label(settings: noDefault, tree: lt)
+    check(dNone == .blocked(ReadReceipts.labelRequiredMessage)
+          && ReadReceipts.labelRequiredMessage == "Can't send a read receipt: your organisation requires a label",
+          "receipt label: mandatory without a default → not sent, with the message")
+    check(ReadReceipts.labelled(ReadReceipts.draft(for: src, policy: open, readAt: Date(), me: nil), decision: dNone, header: { _ in nil }) == nil,
+          "receipt label: blocked → no draft")
+    if case .blocked = ReadReceipts.label(settings: encDefault, tree: lt) {} else { check(false, "receipt label: an encrypting default blocks") }
+    check(ReadReceipts.label(settings: .graphFallback, tree: lt) == .none
+          && ReadReceipts.labelled(MailDraft(subject: "x"), decision: .none, header: { _ in "h" })?.labelId == nil,
+          "receipt label: no policy → unlabelled, nothing stamped")
+
+    // Reopened draft restores the toggle without writing on open.
+    let reopened = DraftSession(draftId: "d-existing", loading: true)
+    reopened.adoptServerReadReceipt(true)
+    reopened.markLoaded(MailDraft(subject: "s"))
+    check(reopened.requestReadReceipt && reopened.applied(MailDraft(subject: "s")) == reopened.lastSaved,
+          "reopened draft: server flag restores the toggle, unchanged draft = no save")
+    reopened.requestReadReceipt = false
+    check(reopened.applied(MailDraft(subject: "s")).isReadReceiptRequested == false, "reopened draft: switching it off sends false once")
+    let late = DraftSession(draftId: "d2", loading: true)
+    late.markLoaded(MailDraft(subject: "s"))
+    late.adoptServerReadReceipt(true)
+    check(late.applied(MailDraft(subject: "s")) == late.lastSaved, "reopened draft: flag arriving after the body = still no save")
+    MailStub.handler = { req, _ in
+        req.url!.path == "/v1.0/me/messages/dr1" && (req.url!.query ?? "").contains("isReadReceiptRequested")
+            ? (200, [:], #"{"id":"dr1","isReadReceiptRequested":true}"#) : (404, [:], "{}")
+    }
+    check((try? await svc.readReceiptRequested(messageId: "dr1", mailbox: "me")) == true, "Graph: draft's isReadReceiptRequested read back")
+
     var ledger = ReadReceiptLedger()
     for i in 0..<(ReadReceiptLedger.keep + 5) { ledger.add("id\(i)") }
     ledger.add("id\(ReadReceiptLedger.keep + 4)")
