@@ -462,6 +462,9 @@ public struct AIVoiceRequest: Sendable {
     /// Other conversations on the same matter (StoryEngine, already above `StoryEngine.aiRelatedMin`), best first.
     /// Each is gated for its OWN mailbox, must be `.content`, and may not carry a higher label than the original.
     public var related: [StoryMember] = []
+    /// FOLLOWUP-0.2: the original's stored attachment text (`AIAttachmentContext.load`, off the main thread). Goes in
+    /// only through `AIPromptBuilder.add` (same gate as the body).
+    public var attachmentText: String? = nil
     public init(original: MailMessage, mailbox: String, thread: [MailMessage] = [], styleExamples: [MailMessage] = [],
                 contextLines: [String] = [], voice: VoiceResolution, intent: AIReplyIntent? = nil,
                 options: AIDraftOptions = AIDraftOptions(), slots: [String] = [], userName: String? = nil, threadLimit: Int = 6) {
@@ -528,7 +531,7 @@ public extension AIAssistant {
         if let why = replyRefusal(original: r.original, mailbox: r.mailbox, tier: p.tier) { throw AIAssistError.notAllowed(why) }   // same check as the menu
         var b = AIPromptBuilder(gate: gate, tier: p.tier)
         // The answering message first, so the total-size downgrade never reaches it.
-        b.add(r.original, mailbox: r.mailbox, role: "answering", context: r.contextLines)
+        b.add(r.original, mailbox: r.mailbox, role: "answering", context: r.contextLines, attachmentText: r.attachmentText)
         let earlier = r.thread.filter { $0.id != r.original.id && !$0.isDraft }
             .sorted { $0.received > $1.received }.prefix(max(0, r.threadLimit))
         b.perItemLimit = 1_500

@@ -430,6 +430,13 @@ final class AIAssistModel {
             var req = AIVoiceRequest(original: full[0], mailbox: mb, thread: Array(full.dropFirst()), styleExamples: examples,
                                      contextLines: contextLines, voice: voice, intent: intent, options: opts, slots: slotText, userName: name)
             if let store { req.related = await Self.relatedForAI(store: store, messageId: o.id, limit: 3, withBodies: true) }
+            // FOLLOWUP-0.2: stored attachment text, gated like the body (decrypt off the main thread).
+            if let store, let tier = a.route(.draftReply)?.tier {
+                let g = a.gate, orig = full[0]
+                req.attachmentText = await Task.detached(priority: .userInitiated) {
+                    AIAttachmentContext.load(store: store, message: orig, mailbox: mb, gate: g, tier: tier)
+                }.value
+            }
             let progress: @Sendable (String) -> Void = { s in Task { @MainActor in if state.busy != nil { state.busy = s } } }
             let r = try await a.draftReplyInVoice(req, signaturePlain: sigPlain.isEmpty ? nil : sigPlain, toolbox: toolbox, progress: progress)
             guard let self, self.mail?.composer === c, self.composer === state else { return }   // that draft is gone

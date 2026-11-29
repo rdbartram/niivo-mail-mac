@@ -50,12 +50,7 @@ final class InlineImageStore {
 
     /// A verified signature's own body: the reader shows THIS instead of the server's copy, so the seal covers exactly
     /// what is on screen (Exchange may rewrite HTML or add banners to its copy). Through the same sanitiser.
-    func signedBody(_ messageId: String) -> (text: String, isHTML: Bool)? {
-        guard let r = smime[messageId], r.isVerified else { return nil }
-        if let h = r.htmlBody, !h.isEmpty { return (h, true) }
-        if let t = r.textBody, !t.isEmpty { return (t, false) }
-        return nil
-    }
+    func signedBody(_ messageId: String) -> (text: String, isHTML: Bool)? { SMIME.signedBody(smime[messageId]) }
 
     /// The p7m chip stays unless it held a signature we checked (encrypted, unreadable or not a signature: keep it).
     func keepsContainer(_ messageId: String) -> Bool {

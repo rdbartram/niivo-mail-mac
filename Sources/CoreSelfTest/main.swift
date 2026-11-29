@@ -248,6 +248,7 @@ await runPeopleSurfaceTests()   // PEOPLE2-HOOK: People surface (directory, owes
 runTodayTests()   // TODAY-HOOK: Today, Flow, calm notifications (docs/RETHINK.md §4)
 await runBodyPrefetchTests()   // PREFETCH-HOOK: background body prefetch
 await runAttachmentTextTests()   // ATTACH-TEXT: attachment text extraction + index
+await runFollowups02Tests()   // FOLLOWUP-0.2: .all body/attachment search, AI attachment text, S/MIME body, paperclip
 runDeskTests()   // DESK-HOOK: Desk state (docs/SUITE.md)
 await runStoryBenchmark()   // STORIES (CC_STORY_BENCH=1)
 

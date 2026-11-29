@@ -512,6 +512,39 @@ extension SMIME {
     /// The signed content carries a displayable body (the reader shows it instead of the server's copy).
     public static func hasSignedBody(_ r: Result) -> Bool { !(r.htmlBody ?? "").isEmpty || !(r.textBody ?? "").isEmpty }
 
+    /// The body the reader shows for a sealed message: the signed content itself (HTML first), only when verified.
+    /// nil otherwise (unverified, tampered, no signed body): the reader then shows the server's copy, unsealed.
+    public static func signedBody(_ r: Result?) -> (text: String, isHTML: Bool)? {
+        guard let r, r.isVerified else { return nil }
+        if let h = r.htmlBody, !h.isEmpty { return (h, true) }
+        if let t = r.textBody, !t.isEmpty { return (t, false) }
+        return nil
+    }
+
+    private static let signatureTypes: Set<String> = ["application/pkcs7-signature", "application/x-pkcs7-signature"]
+
+    /// FOLLOWUP-0.2: S/MIME plumbing the app handles itself (never a file for the user): a detached signature
+    /// (smime.p7s / pkcs7-signature), a clear-signed wrapper (multipart/signed), or an opaque-signed p7m that says
+    /// so (smime-type=signed-data). A bare pkcs7-mime / smime.p7m may be ENCRYPTED (the reader keeps that chip): no.
+    public static func isSignaturePlumbing(_ a: AttachmentInfo) -> Bool {
+        let name = a.name.trimmingCharacters(in: .whitespaces).lowercased()
+        let (type, params) = MIME.splitValue(a.contentType)
+        if name == "smime.p7s" || signatureTypes.contains(type) || type == "multipart/signed" { return true }
+        if type == "application/pkcs7-mime" || type == "application/x-pkcs7-mime" {
+            return (params["smime-type"] ?? "").lowercased() == "signed-data"
+        }
+        return false
+    }
+
+    /// Paperclip in the list / reader: `hasAttachments`, unless the attachment list is known and every file in it is
+    /// S/MIME plumbing. Unknown list (never opened, not cached) → keep the paperclip.
+    public static func showsPaperclip(_ m: MailMessage) -> Bool {
+        guard m.hasAttachments else { return false }
+        let files = m.attachments.filter { !$0.isInline }
+        guard !files.isEmpty else { return true }
+        return !files.allSatisfy(isSignaturePlumbing)
+    }
+
     /// `r` downgraded when the displayed body isn't the signed content.
     public static func bound(_ r: Result, displayed: String, displayedIsHTML: Bool) -> Result {
         guard r.isVerified, !displayedMatchesSigned(displayed, displayedIsHTML: displayedIsHTML, signed: r) else { return r }

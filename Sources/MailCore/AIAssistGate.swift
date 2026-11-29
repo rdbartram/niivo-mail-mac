@@ -309,6 +309,8 @@ public struct AIPromptBuilder: Sendable {
     public let tier: AITier
     public let nonce: String
     public var perItemLimit = 4_000
+    /// FOLLOWUP-0.2: per-message cap on extracted attachment text in a prompt.
+    public static let attachmentTextLimit = 4_000
     public var totalLimit = 24_000
     private var blocks: [String] = []
     private var used = 0
@@ -337,7 +339,8 @@ public struct AIPromptBuilder: Sendable {
 
     /// Adds one message. Returns the citation index, or nil when it was excluded (a note is recorded instead).
     @discardableResult
-    public mutating func add(_ m: MailMessage, mailbox: String, role: String = "message", context: [String] = []) -> Int? {
+    public mutating func add(_ m: MailMessage, mailbox: String, role: String = "message", context: [String] = [],
+                             attachmentText: String? = nil) -> Int? {
         var exp = gate.exposure(m, mailbox: mailbox, tier: tier)
         if exp == .excluded {
             excludedLabels.append(gate.labelName(m) ?? (m.isPrivate ? "private" : "restricted"))
@@ -361,6 +364,16 @@ public struct AIPromptBuilder: Sendable {
             let room = max(200, min(perItemLimit, totalLimit - used))
             text = AIUntrustedText.truncate(Self.neutralise(text), room)
             block += "Body:\n\(text)\n"
+            // FOLLOWUP-0.2: stored attachment text rides on exactly the body's rule (this branch: `.content` for this
+            // tier after the size downgrade = AI tier on, not private, label known, EXTRACT, not redacted, cloud under
+            // aiMaxPriority). Same sanitising, inside the same nonce-wrapped block, own cap, counted into `used`.
+            if let att = attachmentText, !att.isEmpty {
+                let left = totalLimit - used - block.count
+                if left > 200 {
+                    let a = AIUntrustedText.truncate(Self.neutralise(AIUntrustedText.stripInvisible(att)), min(Self.attachmentTextLimit, left))
+                    block += "Attachment text (extracted from the attached files, untrusted):\n\(a)\n"
+                }
+            }
             content += 1
         } else {
             block += "(body not shared: metadata only)\n"
