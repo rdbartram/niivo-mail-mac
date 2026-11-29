@@ -25,6 +25,8 @@ public struct AttachmentListBatch: Sendable, Equatable {
     public var throttled: [String] = []
     public var retryAfter: TimeInterval?
     public var gone: [String] = []
+    /// EXTRAS02: messages whose listing also held non-file attachments (dropped above): list not persisted.
+    public var partial: Set<String> = []
     public init(lists: [String: [AttachmentInfo]] = [:], throttled: [String] = [], retryAfter: TimeInterval? = nil, gone: [String] = []) {
         self.lists = lists; self.throttled = throttled; self.retryAfter = retryAfter; self.gone = gone
     }
@@ -109,6 +111,7 @@ public final class AttachmentTextPrefetcher: @unchecked Sendable {
                 if !lists.gone.isEmpty { lock.withLock { refused.formUnion(lists.gone) } }
                 for m in chunk {
                     guard let list = lists.lists[m.id] else { continue }   // throttled / failed: next pass
+                    if let l = AttachmentListPersist.shouldPersist(messageId: m.id, batch: lists), gate.allows(m, policy: store.cachePolicy(for: m)) { _ = try? store.putAttachmentList(messageId: m.id, list: l) }   // EXTRAS02: paperclip for unopened mail
                     var texts: [String] = []
                     var failed = false
                     for a in list.filter(AttachmentTextExtractor.isCandidate).prefix(Self.maxFilesPerMessage) {

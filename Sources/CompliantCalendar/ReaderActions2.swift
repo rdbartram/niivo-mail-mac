@@ -470,6 +470,7 @@ struct ReaderMoreItems: View {
             .disabled(ReaderGates.exportPDF(p, devicePrint: trust.allowPrint, deviceCopyOut: trust.allowCopyOut) != nil || app.mail.rendered(reader) == nil)
         Button("Forward as Attachment") { Reader02Forward.start(reader, app: app) }   // READER02-HOOK
             .disabled(ForwardAsAttachment.refusal(reader.header, policy: p) != nil)
+        Extras02RecallItem(reader: reader)   // EXTRAS02: Recall Message (beta setting)
         if let why = printWhy ?? sourceWhy { Text(why) }
         Divider()
         if inJunk {

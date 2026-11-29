@@ -167,6 +167,7 @@ struct MailCacheSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             AttachmentPreviewSettingsSection()   // PREVIEW-HOOK (AttachmentPreviews.swift)
+            Extras02SettingsSection()   // EXTRAS02: ghost text, recall (beta), settings export / import
             ProtectedMessagesSettings()
             Section("Shared and delegated mailboxes") {
                 ForEach(mail.mailboxes.filter { $0 != "me" }, id: \.self) { mb in
