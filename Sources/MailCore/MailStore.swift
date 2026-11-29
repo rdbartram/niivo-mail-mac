@@ -269,6 +269,7 @@ public final class MailStore: @unchecked Sendable {
                 let details = pol.allowOfflineDetails && !pol.redactDetails
                 if !details { try run("DELETE FROM body_text WHERE message_id=?", [.text(m.id)]) }   // PREFETCH-HOOK: label tightened
                 if !details { try run("DELETE FROM attachment_text WHERE message_id=?", [.text(m.id)]) }   // ATTACH-TEXT: label tightened
+                if !details || m.isPrivate { try org02LabelTightened(m.id) }   // ORG02: list headers, label tightened / now private
                 let ib: (text: String, isHTML: Bool?)? = details ? (raw.body.map { ($0, nil) } ?? indexBody(m.id)) : nil
                 let ix = BlindIndex.weighted(for: m, details: details, key: indexKey, body: ib?.text, bodyIsHTML: ib?.isHTML,
                                              attachments: details ? indexAttachments(m.id) : nil)
@@ -330,7 +331,7 @@ public final class MailStore: @unchecked Sendable {
     public func replace(messageId old: String, with new: MailMessage) throws {
         let cachedBody = old != new.id ? try body(messageId: old, touch: false) : nil
         try transaction {
-            let carry = old != new.id ? org02Carry(old) : (nil, nil)   // ORG02: note + pin survive the re-key
+            let carry = old != new.id ? org02Carry(old) : (nil, nil, nil)   // ORG02: note + pin survive the re-key
             if old != new.id { try deleteMessages(ids: [old]) }
             var n = new
             if n.body == nil, let cachedBody { n.body = cachedBody }

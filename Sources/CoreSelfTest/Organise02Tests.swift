@@ -15,6 +15,7 @@ func runOrganise02Tests() async {
     org02SearchFolderQueryTests()
     await org02SearchFolderServiceTests()
     org02StoreTests()
+    await org02ListHeaderTests()
 }
 
 private let o2T0 = Date(timeIntervalSince1970: 1_790_000_000)
@@ -204,4 +205,118 @@ private func m(_ id: String, _ folder: String = "inbox", from: EmailAddress? = a
         try s.wipe()
         check(s.noteCount() == 0 && s.pins().isEmpty && s.screenerDecision("new@x.example", account: "acct") == nil, "wipe removes notes, pins, decisions")
     } catch { check(false, "ORG02 store: \(error)") }
+}
+
+// MARK: - List headers (Feed / Paper Trail / Bundles by List-Id)
+
+private final class StubListHeaders: ListHeaderSource, @unchecked Sendable {
+    let lock = NSLock()
+    var calls: [[String]] = []
+    var answer: ([String]) -> ListHeaderBatch
+    init(_ answer: @escaping ([String]) -> ListHeaderBatch) { self.answer = answer }
+    func listHeaders(ids: [String], mailbox: String) async throws -> ListHeaderBatch {
+        lock.withLock { calls.append(ids) }
+        return answer(ids)
+    }
+}
+
+@MainActor private func org02ListHeaderTests() async {
+    // Pure parts.
+    let all = [MessageHeader(name: "Received", value: "from secret.example"), MessageHeader(name: "List-Id", value: " Team news <News.Lists.example> "),
+               MessageHeader(name: "Subject", value: "hi"), MessageHeader(name: "auto-submitted", value: "auto-generated"),
+               MessageHeader(name: "List-Unsubscribe", value: "<https://u.example/x>"), MessageHeader(name: "Precedence", value: "bulk")]
+    let kept = ListHeaders.keep(all)
+    check(Set(kept.map { $0.name.lowercased() }) == ["list-id", "auto-submitted", "list-unsubscribe", "precedence"], "only the four list headers are kept")
+    check(ListHeaders.listId(kept) == "news.lists.example", "List-Id: the angle-bracket id, lower-cased")
+    check(ListHeaders.listId([MessageHeader(name: "List-Id", value: "plain.example")]) == "plain.example", "List-Id without brackets")
+    check(MailKindClassifier.classify(m("ag", subject: "Build 42 finished"), headers: [MessageHeader(name: "Auto-Submitted", value: "auto-generated")]) == .paperTrail,
+          "Auto-Submitted: auto-generated → Paper Trail")
+    check(MailKindClassifier.classify(m("an", subject: "Lunch?"), headers: [MessageHeader(name: "Auto-Submitted", value: "no")]) == nil, "Auto-Submitted: no → not machine mail")
+    let lists = ["x": "news.lists.example"]
+    check(Org02Arrange.bundleKey(m("x", from: news), by: .list, listIds: lists) == "l:news.lists.example", "By List uses List-Id when fetched")
+    let rows = [m("x", from: news, minutes: 3), m("y", from: anna, minutes: 2), m("z", from: shop, minutes: 1)]
+    let listMap = ["x": "team.example", "z": "team.example"]
+    let arr = Org02Arrange.arrange(rows, message: { $0 }, isPinned: { _ in false }, redacted: { _ in false },
+                                   key: { Org02Arrange.bundleKey($0, by: .list, listIds: listMap) }, expanded: [], title: { $0.subject })
+    check(arr.map(\.row.id) == ["x", "y"] && arr[0].bundle?.count == 2, "two senders on one List-Id bundle together")
+    // Graph batch parsing (fields cut in memory, private flag from the response, throttling, gone).
+    let body = #"{"responses":[{"id":"0","status":200,"body":{"internetMessageHeaders":[{"name":"Received","value":"r"},{"name":"List-Id","value":"<a.example>"}],"singleValueExtendedProperties":[{"id":"Integer 0x36","value":"2"}]}},{"id":"1","status":429,"headers":{"Retry-After":"7"}},{"id":"2","status":404}]}"#
+    do {
+        let b = try GraphMailService.debugParseListHeaderBatch(Data(body.utf8), ids: ["p0", "p1", "p2"])
+        check(b.items["p0"]?.headers == [MessageHeader(name: "List-Id", value: "<a.example>")] && b.items["p0"]?.isPrivate == true,
+              "batch: only list headers kept; private flag read from the response")
+        check(b.throttled == ["p1"] && b.retryAfter == 7 && b.gone == ["p2"], "batch: 429 Retry-After honoured, 404 gone")
+    } catch { check(false, "list-header batch parse: \(error)") }
+    // Prefetcher + store.
+    do {
+        let s = try MailStore(url: nil, key: SymmetricKey(size: .bits256))
+        try s.upsert(folder: MailFolder(id: "inbox", displayName: "Inbox", wellKnown: .inbox, mailbox: "me"))
+        try s.upsert(folder: MailFolder(id: "deleted", displayName: "Deleted Items", wellKnown: .deleteditems, mailbox: "me"))
+        let now = Date()
+        func recent(_ id: String, minutes: Int, label: String? = nil) -> MailMessage {
+            var x = m(id, from: news, label: label); x.received = now.addingTimeInterval(Double(-minutes * 60)); return x
+        }
+        var priv = recent("h-priv", minutes: 5); priv.isPrivate = true
+        var old = recent("h-old", minutes: 0); old.received = now.addingTimeInterval(-60 * 86_400)
+        let ids = (0..<25).map { "h\($0)" }
+        try s.upsert(messages: ids.enumerated().map { recent($1, minutes: $0 + 10) } + [priv, old, recent("h-unk", minutes: 6, label: "unknown-label-guid")])
+        let stub = StubListHeaders { ids in
+            var b = ListHeaderBatch()
+            for id in ids {
+                if id == "h3" { b.throttled.append(id); b.retryAfter = 5; continue }
+                b.items[id] = FetchedListHeaders(headers: [MessageHeader(name: "List-Id", value: "<n.example>"), MessageHeader(name: "Received", value: "x")],
+                                                 labelId: nil, isPrivate: id == "h4")
+            }
+            return b
+        }
+        let waits = SleepLog()
+        let f = ListHeaderPrefetcher(store: s, source: stub, sleep: { w in waits.add(w) })
+        let r = await f.pass(now: now)
+        let asked = Set(stub.calls.flatMap { $0 })
+        check(stub.calls.allSatisfy { $0.count <= ListHeaderPrefetcher.batchSize } && stub.calls.count == 2, "20 per batch, one batch at a time")
+        check(!asked.contains("h-priv") && !asked.contains("h-unk") && !asked.contains("h-old"), "private, unknown-label and old mail are never fetched")
+        check(r.waited == [5] && waits.all.contains(5), "Retry-After from a throttled sub-request is waited out")
+        check(s.listHeaders(messageId: "h0") == [MessageHeader(name: "List-Id", value: "<n.example>")], "stored: only the list headers")
+        check(s.listHeaders(messageId: "h3") == nil, "throttled id stays queued")
+        check(s.listHeaders(messageId: "h4") == nil && (try? s.message(id: "h4", includeBody: false))??.isPrivate == true,
+              "private per the response: nothing stored, header corrected")
+        let raw = s.debugListHeaderPayloads().first ?? Data()
+        check(!raw.isEmpty && raw.range(of: Data("n.example".utf8)) == nil, "list-header payload sealed")
+        check(!s.putListHeaders(messageId: "h-priv", [MessageHeader(name: "List-Id", value: "<z>")]), "store refuses private mail")
+        stub.lock.withLock { stub.calls = [] }
+        _ = await f.pass(now: now)
+        check(!stub.calls.flatMap { $0 }.contains("h0"), "examined messages aren't fetched again")
+        // Paused while the reader is fetching.
+        ForegroundMailActivity.touch()
+        let busy = StubListHeaders { _ in ListHeaderBatch() }
+        try s.upsert(messages: [recent("h-new", minutes: 1)])
+        let w2 = SleepLog()
+        _ = await ListHeaderPrefetcher(store: s, source: busy, sleep: { w in w2.add(w) }).pass(now: now)
+        check(w2.all.prefix(3) == [1, 1, 1], "background fetch waits for the reader to go quiet")
+        // Lifecycle: label tightened, re-key, delete, prune, reset, wipe.
+        var tight = recent("h1", minutes: 11); tight.isPrivate = true
+        try s.upsert(messages: [tight])
+        check(s.listHeaders(messageId: "h1") == nil, "becomes private → list headers dropped")
+        var moved = recent("h2-new", minutes: 12); moved.conversationId = "c-h2"
+        try s.replace(messageId: "h2", with: moved)
+        check(s.listHeaders(messageId: "h2-new") != nil && s.listHeaders(messageId: "h2") == nil, "re-key carries list headers")
+        try s.deleteMessages(ids: ["h5"])
+        check(s.listHeaders(messageId: "h5") == nil, "delete removes list headers")
+        var oldH = recent("h-prune", minutes: 0); oldH.received = now.addingTimeInterval(-10 * 86_400)
+        try s.upsert(messages: [oldH]); _ = s.putListHeaders(messageId: "h-prune", [])
+        _ = try s.prune(mailbox: "me", before: now.addingTimeInterval(-5 * 86_400))
+        check(s.listHeaders(messageId: "h-prune") == nil, "prune removes list headers")
+        try s.resetHeaders()
+        check(s.listHeaderCount() == 0, "resetHeaders removes list headers")
+        try s.upsert(messages: [recent("h-w", minutes: 1)]); _ = s.putListHeaders(messageId: "h-w", [])
+        try s.wipe()
+        check(s.listHeaderCount() == 0, "wipe removes list headers")
+    } catch { check(false, "list headers store: \(error)") }
+}
+
+private final class SleepLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var v: [TimeInterval] = []
+    func add(_ w: TimeInterval) { lock.withLock { v.append(w) } }
+    var all: [TimeInterval] { lock.withLock { v } }
 }
