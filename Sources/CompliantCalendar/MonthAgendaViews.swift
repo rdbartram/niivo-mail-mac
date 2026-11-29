@@ -65,7 +65,7 @@ struct MonthCell: View {
         let chips = CalendarRanges.chips(events, capacity: capacity)
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text(day, format: .dateTime.day())
+                Text(A11yPrefs.shared.regional.template(day, "d"))
                     .font(skin.mono(11, today ? .semibold : .regular))
                     .foregroundStyle(today ? skin.onAccent : (inMonth ? skin.ink : skin.muted.opacity(0.6)))
                     .padding(.horizontal, 5).padding(.vertical, 1)
@@ -85,7 +85,7 @@ struct MonthCell: View {
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { model.openDay(day) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(day.formatted(date: .complete, time: .omitted) + ", \(events.count) events")
+        .accessibilityLabel(A11yPrefs.shared.regional.dayTitle(day) + ", \(events.count) events")   // CAL02: regional
     }
 }
 
@@ -107,7 +107,7 @@ struct MonthChip: View {
             } else {
                 Rectangle().fill(tint).frame(width: 5, height: 5)
                 if Calendar.current.isDate(event.start, inSameDayAs: day) {
-                    Text(event.start, format: .dateTime.hour().minute()).font(skin.mono(9.5)).foregroundStyle(skin.muted)
+                    Text(A11yPrefs.shared.regional.shortTime(event.start)).font(skin.mono(9.5)).foregroundStyle(skin.muted)
                 }
             }
             if model.showsOwnerBadges, let cal { OwnerInitials(name: cal.ownerDisplay, color: tint, size: 12) }
@@ -124,7 +124,7 @@ struct MonthChip: View {
         .onTapGesture { model.selectedEventId = event.id }
         .help("\(cal?.ownerDisplay ?? "") · \(title)")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(cal?.ownerDisplay ?? ""), \(event.isAllDay ? "all day" : event.start.formatted(date: .omitted, time: .shortened))")
+        .accessibilityLabel("\(title), \(cal?.ownerDisplay ?? ""), \(event.isAllDay ? "all day" : A11yPrefs.shared.regional.shortTime(event.start))")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }

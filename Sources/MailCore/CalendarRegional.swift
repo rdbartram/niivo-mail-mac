@@ -20,6 +20,22 @@ public extension MailRegionalFormat {
         return (0..<24).map { h in "\(h % 12 == 0 ? 12 : h % 12) \(h < 12 ? am : pm)" }
     }
 
+    /// Minutes from midnight as a wall-clock time ("09:30" / "9:30 AM"); 1440 → "24:00" / "12:00 AM".
+    func clock(_ minutes: Int) -> String {
+        let m = max(0, minutes), h = (m / 60), mm = m % 60
+        if uses24Hour { return String(format: "%02d:%02d", h, mm) }
+        let f = DateFormatter(); f.locale = locale
+        let suffix = (h % 24) < 12 ? (f.amSymbol ?? "AM") : (f.pmSymbol ?? "PM")
+        let h12 = (h % 12 == 0) ? 12 : h % 12
+        return String(format: "%d:%02d ", h12, mm) + suffix
+    }
+
+    /// A localised template ("MMMMyyyy", "EEEEd", "EEE", "d") in the mailbox locale and zone.
+    func template(_ d: Date, _ t: String) -> String {
+        let f = DateFormatter(); f.locale = locale; f.timeZone = timeZone; f.setLocalizedDateFormatFromTemplate(t)
+        return f.string(from: d)
+    }
+
     /// "Mon 18.11.2026" style: weekday + the mailbox short date.
     func dayTitle(_ d: Date) -> String {
         let f = DateFormatter(); f.locale = locale; f.timeZone = timeZone; f.setLocalizedDateFormatFromTemplate("EEEE")

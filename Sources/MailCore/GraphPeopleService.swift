@@ -43,6 +43,8 @@ public struct Contact: Sendable, Hashable, Identifiable {
     public var jobTitle: String?
     public var department: String?
     public var companyName: String?
+    /// CAL02: Graph `birthday` (month / day, year when known). Read only: never sent back by `graphBody`.
+    public var birthday: DateComponents? = nil
     public init(id: String = "", folderId: String? = nil, owner: String? = nil, displayName: String = "",
                 givenName: String = "", surname: String = "", emails: [EmailAddress] = [], businessPhones: [String] = [],
                 mobilePhone: String? = nil, jobTitle: String? = nil, department: String? = nil, companyName: String? = nil) {
@@ -197,7 +199,7 @@ public enum PeopleMerge {
 public final class GraphPeopleService: PeopleService, @unchecked Sendable {
     private let http: GraphHTTP
     private let photoHTTP: GraphHTTP
-    static let contactSelect = "id,parentFolderId,displayName,givenName,surname,emailAddresses,businessPhones,mobilePhone,jobTitle,department,companyName"
+    static let contactSelect = "id,parentFolderId,displayName,givenName,surname,emailAddresses,businessPhones,mobilePhone,jobTitle,department,companyName,birthday"
     static let userSelect = "id,displayName,mail,userPrincipalName,jobTitle,department,officeLocation,businessPhones,mobilePhone"
     /// `$filter=mail in (…)` chunk (UNVERIFIED limit, see header).
     static let inChunk = 15
@@ -322,12 +324,15 @@ struct GHContact: Decodable {
     var id: String; var parentFolderId: String?; var displayName: String?; var givenName: String?; var surname: String?
     var emailAddresses: [E]?; var businessPhones: [String]?; var mobilePhone: String?; var jobTitle: String?
     var department: String?; var companyName: String?
+    var birthday: String?
     func model(owner: String?) -> Contact {
-        Contact(id: id, folderId: parentFolderId, owner: owner, displayName: displayName ?? "", givenName: givenName ?? "",
+        var c = Contact(id: id, folderId: parentFolderId, owner: owner, displayName: displayName ?? "", givenName: givenName ?? "",
                 surname: surname ?? "",
                 emails: (emailAddresses ?? []).compactMap { e in e.address.map { EmailAddress(name: e.name ?? "", address: $0) } },
                 businessPhones: businessPhones ?? [], mobilePhone: mobilePhone, jobTitle: jobTitle, department: department,
                 companyName: companyName)
+        c.birthday = BirthdayCalendar.parse(birthday)   // CAL02
+        return c
     }
 }
 struct GHRelevantPerson: Decodable {

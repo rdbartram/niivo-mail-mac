@@ -24,7 +24,14 @@ final class CalendarExtras {
     private(set) var groupsError: CalendarSourceError?
     private(set) var loadingGroups = false
 
-    func loadSources(_ app: AppModel) { sources = app.extrasStore?.calendarSources() ?? [] }
+    /// CAL02: sealed read off main, published on main.
+    func loadSources(_ app: AppModel) {
+        guard let store = app.extrasStore else { sources = []; return }
+        Task {
+            let s = await Task.detached(priority: .utility) { store.calendarSources() }.value
+            if app.extrasStore === store { sources = s }
+        }
+    }
 
     func beginAdd(_ app: AppModel) {
         loadSources(app)
@@ -50,7 +57,8 @@ final class CalendarExtras {
                 let found = try await service.probe(source: source)
                 guard !found.isEmpty else { addError = CalendarSourceError.notFound.message; return }
                 sources = CalendarSources.adding(source, to: sources)
-                try store.setCalendarSources(sources)
+                let list = sources
+                try await Task.detached(priority: .utility) { try store.setCalendarSources(list) }.value   // CAL02: off main
                 service.setSources(sources)
                 showAddCalendar = false; addressDraft = ""
                 await app.syncNow()
@@ -63,7 +71,8 @@ final class CalendarExtras {
     func remove(_ source: CalendarSource, _ app: AppModel) {
         guard let service = app.aiCalendarService, let store = app.extrasStore else { return }
         sources.removeAll { $0.id == source.id }
-        try? store.setCalendarSources(sources)
+        let list = sources
+        Task.detached(priority: .utility) { try? store.setCalendarSources(list) }   // CAL02: off main
         service.setSources(sources)
         Task { await app.syncNow() }   // the engine drops the calendar and its cached events
     }
@@ -235,7 +244,7 @@ struct CalendarContent: View {
             case .agenda: AgendaView()
             }
         }
-        .task(id: model.mode == .live || model.mode == .fixtures) {
+        .task(id: "\(model.mode == .live || model.mode == .fixtures)|\(model.trust.hidesContent)") {   // CAL02: reload after unlock
             CalendarExtras.shared.loadSources(model); CalendarExtras.shared.loadCategories(model)
             OverlayCalendarsModel.shared.load(model)   // CAL02-HOOK: subscribed feeds
         }

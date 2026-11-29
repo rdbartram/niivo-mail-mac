@@ -200,4 +200,22 @@ func runCalendar02Tests() async {
     check(refused(pl, AIGatePolicy(engine: eng, cloudAccess: .followLabels, onDeviceAccess: .followLabels, aiMaxPriority: 2)),
           "cloud label cap: metadata only → refused")
     check(AIFeature.allCases.contains(.meetingBrief), "meetingBrief is a routed, audited feature")
+
+    section("CAL02: birthdays overlay (contacts' birthday)")
+    check(BirthdayCalendar.parse("1985-03-01T11:59:00Z") == DateComponents(year: 1985, month: 3, day: 1)
+          && BirthdayCalendar.parse("1604-07-13T00:00:00Z") == DateComponents(month: 7, day: 13)
+          && BirthdayCalendar.parse("junk") == nil && BirthdayCalendar.parse(nil) == nil, "Graph birthday parsed; placeholder year dropped")
+    var ann = Contact(id: "c1", displayName: "Ann Example"); ann.birthday = DateComponents(year: 1990, month: 12, day: 5)
+    var leap = Contact(id: "c2", displayName: "Leo Leap"); leap.birthday = DateComponents(month: 2, day: 29)
+    let none = Contact(id: "c3", displayName: "No Date")
+    let bd = BirthdayCalendar.events([ann, leap, none, ann], in: DateInterval(start: at(2026, 12, 1), end: at(2027, 3, 1)), calendar: zc)
+    check(bd.count == 2 && bd.allSatisfy { OverlayCalendar.isOverlay($0) && $0.isAllDay && $0.showAs == .free && $0.calendarId == BirthdayCalendar.calendarId },
+          "one all-day overlay event per contact per year; contacts without a birthday skipped; duplicates collapse")
+    check(bd.contains { $0.subject == "Ann Example’s birthday (36)" && $0.start == at(2026, 12, 5) }, "age from a known year, display-local midnight")
+    check(bd.contains { $0.start == at(2027, 2, 28) }, "29 Feb → 28 Feb in a common year")
+    check(BirthdayCalendar.events([], in: DateInterval(start: at(2026, 1, 1), end: at(2027, 1, 1))).isEmpty, "no contacts (no consent) → empty overlay")
+
+    section("CAL02: regional clock / templates")
+    check(chF.clock(570) == "09:30" && usF.clock(570) == "9:30 AM" && usF.clock(13 * 60) == "1:00 PM" && usF.clock(0) == "12:00 AM", "schedule clock 12 / 24 h")
+    check(chF.template(at(2026, 12, 3), "MMMMyyyy").contains("Dezember") && usF.template(at(2026, 12, 3), "EEE") == "Thu", "templates in the mailbox locale")
 }

@@ -73,10 +73,10 @@ struct CalendarHeaderBar: View {
                 NIconButton("chevron.right", label: "Next", help: "Next (⌘→)") { model.shiftWeek(1) }
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(model.viewMode.isTimeGrid ? model.weekStart : model.anchorDate, format: .dateTime.month(.wide).year()).font(skin.sans(15)).tracking(skin.titleTrack(15)).foregroundStyle(skin.ink).lineLimit(1)
+                Text(A11yPrefs.shared.regional.template(model.viewMode.isTimeGrid ? model.weekStart : model.anchorDate, "MMMMyyyy")).font(skin.sans(15)).tracking(skin.titleTrack(15)).foregroundStyle(skin.ink).lineLimit(1)
                 MonoLabel(model.viewMode == .month ? "Month" : model.viewMode == .agenda ? "Next \(AppModel.agendaDays) days"
                           : model.dayCount >= 5 ? "Week \(Calendar.current.component(.weekOfYear, from: model.weekStart))"
-                                              : model.weekStart.formatted(.dateTime.weekday(.wide).day()), size: NV.Size.labelSm)
+                                              : A11yPrefs.shared.regional.template(model.weekStart, "EEEEd"), size: NV.Size.labelSm)   // CAL02: regional
             }
             .fixedSize()
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
@@ -206,7 +206,7 @@ struct NiivoCalendarSidebar: View {
                     if principal {
                         let n = model.meetingsToday(c)
                         if let nx = model.nextUp(c) {
-                            Text("Next \(nx.start.formatted(date: .omitted, time: .shortened)) · \(nx.title)").font(skin.sans(11)).foregroundStyle(skin.muted).lineLimit(1)
+                            Text("Next \(A11yPrefs.shared.regional.shortTime(nx.start)) · \(nx.title)").font(skin.sans(11)).foregroundStyle(skin.muted).lineLimit(1)
                         }
                         MonoLabel(n == 0 ? "No meetings today" : "\(n) today · \(c.canEdit ? "can edit" : "view only")", size: NV.Size.labelSm)
                     } else if c.access != .own && model.persona == .personal {

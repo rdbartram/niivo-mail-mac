@@ -277,6 +277,7 @@ final class AppModel {
         trust.simulateRemoteWipe(executor: ex)
         guard trust.isWiped else { return }
         mail.clearAfterWipe()
+        OverlayCalendarsModel.shared.clear()   // CAL02-HOOK: wipe
         sync = nil; store = nil; service = nil; calendarReady = false
         calendars = []; weekEvents = []; searchResults = []; selectedEventId = nil
         showEditor = false; removal = nil
@@ -487,6 +488,7 @@ final class AppModel {
     /// lock screen hides the content.
     func suspendForLock() {
         AttachmentPreviewStore.shared.clear()   // PREVIEW-HOOK: preview bytes + scratch files, fixtures too
+        OverlayCalendarsModel.shared.clear()   // CAL02-HOOK: subscriptions / feeds / birthdays leave memory on lock
         guard mode == .live else { return }
         resetProtectedContent()   // decrypted bodies + licence rights don't survive a lock
         sync = nil; store = nil; calendarReady = false
@@ -539,6 +541,7 @@ final class AppModel {
         let key = auth.accountKey
         try? await sync?.wipe()
         resetProtectedContent(); protectedContent = nil
+        OverlayCalendarsModel.shared.clear()   // CAL02-HOOK: sign-out
         mail.signOut()
         // Crypto-shred: the wrapped keys go (and any legacy plain keys), so a lingering file stays unreadable.
         trust.keyring?.remove(account: key)
