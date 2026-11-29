@@ -29,7 +29,7 @@ extension MailStore {
     static let org02Schema = """
         CREATE TABLE IF NOT EXISTS msg_note(message_id TEXT PRIMARY KEY, payload BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS msg_pin(message_id TEXT PRIMARY KEY, payload BLOB NOT NULL);
-        """
+        """ + listHeaderSchema
     /// Per-note cap (characters).
     public static let noteMaxLength = 4_000
 
@@ -117,22 +117,31 @@ extension MailStore {
     func org02Forget(messageId id: String) throws {
         try run("DELETE FROM msg_note WHERE message_id=?", [.text(id)])
         try run("DELETE FROM msg_pin WHERE message_id=?", [.text(id)])
+        try run("DELETE FROM msg_listhdr WHERE message_id=?", [.text(id)])
     }
 
     func org02Prune(mailbox: String, before t: Int64) throws {
         try run("DELETE FROM msg_note WHERE message_id IN (SELECT id FROM messages WHERE mailbox=? AND received < ?)", [.text(mailbox), .int(t)])
         try run("DELETE FROM msg_pin WHERE message_id IN (SELECT id FROM messages WHERE mailbox=? AND received < ?)", [.text(mailbox), .int(t)])
+        try run("DELETE FROM msg_listhdr WHERE message_id IN (SELECT id FROM messages WHERE mailbox=? AND received < ?)", [.text(mailbox), .int(t)])
     }
 
-    static let org02WipeSQL = "DELETE FROM msg_note; DELETE FROM msg_pin;"
+    static let org02WipeSQL = "DELETE FROM msg_note; DELETE FROM msg_pin; DELETE FROM msg_listhdr;"
 
     /// Rows to carry across a re-key (read before the old row is deleted).
-    func org02Carry(_ id: String) -> (note: Data?, pin: Data?) {
+    func org02Carry(_ id: String) -> (note: Data?, pin: Data?, listHeaders: Data?) {
         ((try? query("SELECT payload FROM msg_note WHERE message_id=?", [.text(id)], { storeBlob($0, 0) }))?.first,
-         (try? query("SELECT payload FROM msg_pin WHERE message_id=?", [.text(id)], { storeBlob($0, 0) }))?.first)
+         (try? query("SELECT payload FROM msg_pin WHERE message_id=?", [.text(id)], { storeBlob($0, 0) }))?.first,
+         (try? query("SELECT payload FROM msg_listhdr WHERE message_id=?", [.text(id)], { storeBlob($0, 0) }))?.first)
     }
 
-    func org02Restore(_ carry: (note: Data?, pin: Data?), to new: MailMessage) throws {
+    /// Label tightened (details no longer allowed on disk): list headers go, like body_text.
+    func org02LabelTightened(_ id: String) throws { try run("DELETE FROM msg_listhdr WHERE message_id=?", [.text(id)]) }
+
+    func org02Restore(_ carry: (note: Data?, pin: Data?, listHeaders: Data?), to new: MailMessage) throws {
+        if let h = carry.listHeaders, ListHeaders.allowed(new, policy: policy(for: new)) {
+            try run("INSERT OR REPLACE INTO msg_listhdr(message_id,payload) VALUES(?,?)", [.text(new.id), .blob(h)])
+        }
         if let n = carry.note {
             try run("INSERT OR REPLACE INTO msg_note(message_id,payload) VALUES(?,?)", [.text(new.id), .blob(n)])
         }

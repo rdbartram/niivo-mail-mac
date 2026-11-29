@@ -215,8 +215,8 @@ public enum MailKindClassifier {
                             "se désabonner", "annulla iscrizione"]
     static let feedLocals = ["newsletter", "newsletters", "news", "digest", "marketing", "info", "hello", "updates", "community", "team"]
 
-    /// Headers already known for the message (`List-Unsubscribe`, `List-Id`, `Precedence`); nil = not synced (the
-    /// normal case: the delta `$select` carries no `internetMessageHeaders`).
+    /// Headers already known for the message (`List-Id`, `List-Unsubscribe`, `Precedence`, `Auto-Submitted`, fetched
+    /// by `ListHeaderPrefetcher`); nil = not fetched yet (then the synced fields decide).
     public static func classify(_ m: MailMessage, headers: [MessageHeader]? = nil) -> MailKind? {
         if let h = headers {
             func has(_ n: String) -> Bool { h.contains { $0.name.caseInsensitiveCompare(n) == .orderedSame } }
@@ -224,6 +224,9 @@ public enum MailKindClassifier {
             if has("List-Id") || has("List-Unsubscribe") || prec == "bulk" || prec == "list" {
                 return isReceipt(m) ? .paperTrail : .feed
             }
+            // RFC 3834: anything but "no" is machine-generated (notifications, receipts, alerts).
+            let auto = h.first { $0.name.caseInsensitiveCompare("Auto-Submitted") == .orderedSame }?.value.lowercased() ?? "no"
+            if !auto.hasPrefix("no") { return .paperTrail }
         }
         if m.isDraft { return nil }
         if isReceipt(m) { return .paperTrail }
@@ -278,8 +281,7 @@ public struct Org02Bundle: Sendable, Hashable {
 public enum BundleKey: String, Codable, Sendable, Hashable, CaseIterable { case off, sender, list }
 
 public enum Org02Arrange {
-    /// Bundle key for a message: sender address, or (for `.list`) the List-Id when known, else the sender's domain.
-    /// UNVERIFIED gap: List-Id isn't synced, so `.list` falls back to the sender domain.
+    /// Bundle key for a message: sender address, or (for `.list`) the List-Id when fetched, else the sender's domain.
     public static func bundleKey(_ m: MailMessage, by: BundleKey, listIds: [String: String] = [:]) -> String? {
         let a = (m.from?.address ?? "").lowercased()
         guard !a.isEmpty else { return nil }

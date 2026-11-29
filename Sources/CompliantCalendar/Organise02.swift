@@ -55,6 +55,9 @@ import MailCore
     @ObservationIgnored private weak var mail: MailModel?
     @ObservationIgnored private var store: MailStore?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var listHeaderTask: Task<Void, Never>?
+    /// Message id → List-Id (fetched list headers, Inbox), for "By List" bundles.
+    @ObservationIgnored private var listIds: [String: String] = [:]
     @ObservationIgnored private var pinTask: Task<Void, Never>?
     @ObservationIgnored private var kindMemo: [String: MailKind?] = [:]
     @ObservationIgnored private var known: Set<String> = []
@@ -79,10 +82,11 @@ import MailCore
         }
         scheduleRefresh(delay: 1)
         Task { await loadSearchFolders() }
+        startListHeaders(store: store)
     }
 
     func detach() {
-        refreshTask?.cancel(); pinTask?.cancel()
+        refreshTask?.cancel(); pinTask?.cancel(); listHeaderTask?.cancel(); listHeaderTask = nil; listIds = [:]
         mail = nil; store = nil; searchService = nil
         pins = [:]; pinnedConversations = []; pinnedHeaders = []; noteIds = []; readerNote = nil
         screenedIds = []; blockedIds = []; feedIds = []; paperIds = []; searchFolders = []; searchFolderError = nil
@@ -121,7 +125,7 @@ import MailCore
         }
         let by = bundleBy
         let out = Org02Arrange.arrange(rows, message: { $0.message }, isPinned: { self.isPinned($0.message) },
-                                       redacted: { $0.policy.redactDetails }, key: { Org02Arrange.bundleKey($0, by: by) },
+                                       redacted: { $0.policy.redactDetails }, key: { [listIds] in Org02Arrange.bundleKey($0, by: by, listIds: listIds) },
                                        expanded: expandedBundles,
                                        title: { m in by == .sender ? (m.from?.display ?? "") : (m.from?.address.split(separator: "@").last.map(String.init) ?? "") })
         return out.map { e in var r = e.row; r.org02 = MailRowOrg02(pinned: e.pinned, bundle: e.bundle); return r }
@@ -152,12 +156,14 @@ import MailCore
             self.known = r.known; self.decisions = r.decisions
             self.screenedIds = r.screened; self.blockedIds = r.blocked; self.feedIds = r.feed; self.paperIds = r.paper
             self.pinnedHeaders = r.pinned
+            let listChanged = r.listIds != self.listIds
+            self.listIds = r.listIds
             Org02ListCache.shared.set(.screener(mailbox: "me"), r.screenerRows)
             Org02ListCache.shared.set(.feed(mailbox: "me"), r.feedRows)
             Org02ListCache.shared.set(.paperTrail(mailbox: "me"), r.paperRows)
             self.version &+= 1
             // Only on change: reloadList schedules the next refresh (no loop).
-            if changed, let id = mail.selectedFolderId, id == folderId || FilterList(id: id) != nil { mail.reloadList() }
+            if changed || (listChanged && self.bundleBy == .list), let id = mail.selectedFolderId, id == folderId || FilterList(id: id) != nil { mail.reloadList() }
         }
     }
 
@@ -166,6 +172,7 @@ import MailCore
         var screened: Set<String> = [], blocked: Set<String> = [], feed: Set<String> = [], paper: Set<String> = []
         var screenerRows: [MailMessage] = [], feedRows: [MailMessage] = [], paperRows: [MailMessage] = []
         var pinned: [MailMessage] = []
+        var listIds: [String: String] = [:]
     }
 
     /// Bounded: newest 2,000 Sent Items headers (who you've written to), newest 1,000 Inbox headers ("me" mailbox).
@@ -181,6 +188,7 @@ import MailCore
             }
         }
         let rows = (try? store.messages(folderId: inbox.id, limit: 1_000)) ?? []
+        let headers = store.listHeaders(ids: rows.map(\.id))   // fetched by ListHeaderPrefetcher; missing = not yet
         var decisions: [String: ScreenerDecision] = [:]
         for a in Set(rows.compactMap { $0.from?.address.lowercased() }) {
             if let d = store.screenerDecision(a, account: account) { decisions[a] = d }
@@ -192,7 +200,8 @@ import MailCore
             case .blocked: c.blocked.insert(m.id); c.screenerRows.append(m)
             default: break
             }
-            switch MailKindClassifier.classify(m) {
+            if let l = headers[m.id].flatMap(ListHeaders.listId) { c.listIds[m.id] = l }
+            switch MailKindClassifier.classify(m, headers: headers[m.id]) {
             case .feed?: c.feed.insert(m.id); c.feedRows.append(m)
             case .paperTrail?: c.paper.insert(m.id); c.paperRows.append(m)
             case nil: break
@@ -200,6 +209,33 @@ import MailCore
         }
         c.known = known; c.decisions = decisions
         return c
+    }
+
+    // MARK: List headers (Feed / Paper Trail / Bundles)
+
+    /// Live accounts only (the fixture search-folder service isn't a `ListHeaderSource`). Off-main, one batch at a
+    /// time, yields to the reader, stops while the mailbox is throttled; trust is re-read every pass.
+    private func startListHeaders(store: MailStore) {
+        listHeaderTask?.cancel(); listHeaderTask = nil
+        guard let source = searchService as? ListHeaderSource else { return }
+        let fetcher = ListHeaderPrefetcher(store: store, source: source)
+        listHeaderTask = Task.detached(priority: .background) { [weak self] in
+            try? await Task.sleep(for: .seconds(20))   // after the first sync pass settles
+            while !Task.isCancelled {
+                guard let input = await MainActor.run(body: { [weak self] () -> [String: Date]?? in
+                    guard let self, let mail = self.mail, self.store === store else { return nil }
+                    if self.hidden || AppLifecycle.shared.mailNeedsSignIn { return .some(nil) }
+                    return .some(mail.status.throttledUntil)
+                }) else { return }
+                var worked = false
+                if let throttled = input {
+                    let r = await fetcher.pass(throttledUntil: throttled)
+                    worked = r.stored > 0
+                    if worked { await MainActor.run { [weak self] in self?.scheduleRefresh(delay: 0.5) } }
+                }
+                try? await Task.sleep(for: worked ? .seconds(60) : .seconds(300))
+            }
+        }
     }
 
     // MARK: Screener
