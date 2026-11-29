@@ -276,7 +276,7 @@ enum MailA11y {
         parts.append(p.redactDetails ? L("Private message") : (m.subject.isEmpty ? L("(no subject)") : m.subject))
         if m.importance == .high { parts.append(L("High importance")) }
         if m.flag.status == .flagged { parts.append(L("Flagged")) }
-        if m.hasAttachments { parts.append(L("Has attachments")) }
+        if SMIME.showsPaperclip(m) { parts.append(L("Has attachments")) }
         if p.bodyIsProtected { parts.append(L("Encrypted")) }
         if case .labeled(let l) = p.labelState { parts.append(L("Label %@", l.name)) }
         if m.snoozedUntil != nil { parts.append(L("Snoozed")) }

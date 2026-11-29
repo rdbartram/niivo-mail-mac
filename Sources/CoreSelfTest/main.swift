@@ -249,6 +249,7 @@ runTodayTests()   // TODAY-HOOK: Today, Flow, calm notifications (docs/RETHINK.m
 await runBodyPrefetchTests()   // PREFETCH-HOOK: background body prefetch
 await runAttachmentTextTests()   // ATTACH-TEXT: attachment text extraction + index
 await runReader02Tests()   // READER02: export, open .eml, attach a message, read receipts
+await runFollowups02Tests()   // FOLLOWUP-0.2: .all body/attachment search, AI attachment text, S/MIME body, paperclip
 runDeskTests()   // DESK-HOOK: Desk state (docs/SUITE.md)
 await runCalendar02Tests()   // CAL02: ICS export, Windows TZIDs, overlays, working hours, print, Brief me, formats
 await runComposer02Tests()   // COMPOSE02: mentions, expand group, image size, RTL, emoji rule, signature / template transfer

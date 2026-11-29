@@ -149,7 +149,7 @@ struct ConversationCard: View {
             LabelGlyphMark(policy: p, mark: ListRowLayout.labelMark(LabelDisplay.decide(p, origin: nil), rank: nil,
                                                                    confidentialRank: ListLabelRanks.shared.confidential(mail.compliance),
                                                                    showChips: false))   // same rule as the list
-            if m.hasAttachments { NSymbol("paperclip", size: 10, label: L("Attachment")).foregroundStyle(.secondary) }
+            if SMIME.showsPaperclip(m) { NSymbol("paperclip", size: 10, label: L("Attachment")).foregroundStyle(.secondary) }
             Text(MessageRowView.time(m.received)).font(b ? app.skin.mono(NV.Size.labelSm) : .caption).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 18).padding(.vertical, 9)

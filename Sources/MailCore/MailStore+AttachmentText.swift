@@ -8,7 +8,8 @@ import CalendarCore
 // file attachments, sealed like `body_text`, keyed by message id. A row's presence means "examined" (an empty payload
 // = nothing extractable / no attachments), so the queue converges and never re-decrypts the window. Rows go with their
 // header at the same sites as `body_text` (`deleteMessages`, `prune`, `wipe`, `resetHeaders`, label tightened in
-// `upsert`). Used by the keyword index only (not embeddings, not AI prompts).
+// `upsert`). Used by the keyword index and, gated like the body, the AI draft context (`AIAttachmentContext`);
+// never embeddings.
 
 extension MailStore {
     /// Per-message cap on stored attachment text (UTF-8 bytes).
@@ -90,5 +91,20 @@ extension MailStore {
         params.append(.int(Int64(limit)))
         return try query(sql, params) { s in (sqlite3_column_int64(s, 0), sqlite3_column_int64(s, 1), storeBlob(s, 2)) }
             .compactMap { r in (try? self.unseal(MailMessage.self, r.2)).map { (r.0, r.1, $0) } }
+    }
+}
+
+// MARK: - AI context (FOLLOWUP-0.2)
+
+public enum AIAttachmentContext {
+    /// The original's stored attachment text for an AI prompt, or nil. Store work: call off the main thread.
+    /// Fail closed: the message must be `.content` for the routed tier (same rule as its body) AND the persist policy
+    /// must still allow its details on disk. `AIPromptBuilder.add` applies the tier gate again and the size cap.
+    public static func load(store: MailStore, message m: MailMessage, mailbox: String, gate: AIGatePolicy, tier: AITier) -> String? {
+        guard gate.exposure(m, mailbox: mailbox, tier: tier) == .content else { return nil }
+        let p = store.cachePolicy(for: m)
+        guard p.allowOfflineDetails, !p.redactDetails, !p.bodyIsProtected, !m.isPrivate else { return nil }
+        guard let t = store.indexAttachments(m.id) else { return nil }
+        return String(t.prefix(AIPromptBuilder.attachmentTextLimit))
     }
 }

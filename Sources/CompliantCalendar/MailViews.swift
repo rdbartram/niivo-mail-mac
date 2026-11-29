@@ -838,7 +838,7 @@ struct MessageRowView: View {
         let triage = p.redactDetails ? nil : app.mail.ai.display(for: row)   // AI-HOOK, TRIAGE2-HOOK: conversation state
         let t: ListRowBadge? = triage?.badge
         let mark = labelMark(m, p)
-        let attachment = thread.map { $0.members.contains(where: \.hasAttachments) } ?? m.hasAttachments
+        let attachment = thread.map { $0.members.contains(where: SMIME.showsPaperclip) } ?? SMIME.showsPaperclip(m)   // FOLLOWUP-0.2
         let list = ListRowLayout.badges(label: mark != .none, triage: t, attachment: attachment, clean: clean)
         HStack(spacing: 5) {
             if !p.redactDetails, let c = LoopsModel.shared.confirmed[m.conversationId] { LoopChip(chip: c, compact: true) }   // LOOPS-HOOK

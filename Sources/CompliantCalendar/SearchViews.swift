@@ -301,7 +301,7 @@ struct ResultRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(m.from?.display ?? "").font(.system(size: 13, weight: .semibold)).foregroundStyle(skin.ink).lineLimit(1)
-                    if m.hasAttachments { NGlyph(.archive, size: 11, label: "Attachment") }
+                    if SMIME.showsPaperclip(m) { NGlyph(.archive, size: 11, label: "Attachment") }
                     if hit.semanticRank != nil && hit.keywordRank == nil { NChip("Similar", tone: .accent) }
                     ForEach(m.categories.prefix(2), id: \.self) { NChip($0, tone: .muted) }
                     Spacer()
