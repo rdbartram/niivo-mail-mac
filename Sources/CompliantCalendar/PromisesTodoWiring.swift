@@ -58,7 +58,7 @@ final class PromisesTodoBridge {
             await MainActor.run { [weak self] in
                 guard let self, !cancelled else { return }
                 self.task = nil; self.busy = false
-                self.status = r.failed > 0 ? "To Do couldn't be reached; niivo tries again later." : "Up to date with To Do."
+                self.status = r.failed > 0 ? L("To Do couldn't be reached; niivo tries again later.") : L("Up to date with To Do.")
             }
         }
     }
@@ -75,21 +75,21 @@ final class PromisesTodoBridge {
         if !on {
             // The mapping (ids only, cleared with the store) is kept: turning it on again must not duplicate tasks.
             cancel()
-            status = "Off. Tasks already in To Do stay there."
+            status = L("Off. Tasks already in To Do stay there.")
             return
         }
-        status = "Connecting to Microsoft To Do…"
+        status = L("Connecting to Microsoft To Do…")
         Task { @MainActor in
             let hub = TasksHub.shared
-            if hub.service == nil { self.status = "To Do isn't available for this account."; return }
+            if hub.service == nil { self.status = L("To Do isn't available for this account."); return }
             await hub.load()
             if hub.needsConsent { await hub.grantAndLoad() }
             if hub.needsConsent {
                 UserDefaults.standard.set(false, forKey: Self.key); self.revision += 1   // don't retry silently every minute
-                self.status = "Microsoft To Do access wasn't granted."; return
+                self.status = L("Microsoft To Do access wasn't granted."); return
             }
             guard self.enabled else { return }   // turned off while connecting
-            guard let ledger = mail.store?.promises, let s = self.syncer(mail: mail) else { self.status = "Promises aren't ready yet."; return }
+            guard let ledger = mail.store?.promises, let s = self.syncer(mail: mail) else { self.status = L("Promises aren't ready yet."); return }
             self.lastRun = Date(); self.lastGen = ledger.generation
             self.run(s, ledger)
         }
@@ -101,10 +101,10 @@ struct PromisesTodoSettingsSection: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let b = PromisesTodoBridge.shared
-        Section("Promises in Microsoft To Do") {
-            Toggle("Add open promises to my To Do Tasks list", isOn: Binding(get: { b.enabled }, set: { b.setEnabled($0, mail: app.mail) }))
+        Section(L("Promises in Microsoft To Do")) {
+            Toggle(L("Add open promises to my To Do Tasks list"), isOn: Binding(get: { b.enabled }, set: { b.setEnabled($0, mail: app.mail) }))
             if let s = b.status { Text(s).font(.caption).foregroundStyle(.secondary) }
-            Text("Off by default. Only confirmed promises are added. A task shows the message's subject where your labels allow it, otherwise \u{201C}Task from confidential message\u{201D}; the promise text from the mail is never copied. Done promises complete their task; dismissed ones remove it.")
+            Text(L("Off by default. Only confirmed promises are added. A task shows the message's subject where your labels allow it, otherwise \u{201C}Task from confidential message\u{201D}; the promise text from the mail is never copied. Done promises complete their task; dismissed ones remove it."))
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

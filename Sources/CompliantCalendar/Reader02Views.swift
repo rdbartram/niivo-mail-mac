@@ -37,7 +37,7 @@ enum Reader02Export {
         guard !ids.isEmpty, let svc = mail.sync?.readerService else { NSSound.beep(); return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
-        panel.prompt = "Export"; panel.message = "Choose a folder for the \(ids.count) message(s) (.eml)"
+        panel.prompt = L("Export"); panel.message = L("Choose a folder for the %lld messages (.eml)", ids.count)
         guard panel.runModal() == .OK, let folder = panel.url else { return }
         // Policies are evaluated after the panel closes (a lock or label sync may have happened meanwhile).
         guard !app.trust.hidesContent else { return }
@@ -81,7 +81,7 @@ enum Reader02Export {
             bodyHTML: InlineImageStore.shared.html(for: r, base: rendered.html), subject: m.subject,
             from: m.from.map { $0.name.isEmpty ? $0.address : "\($0.name) <\($0.address)>" } ?? "",
             to: (m.toRecipients + m.ccRecipients).map(\.display).joined(separator: ", "),
-            date: m.received.formatted(date: .complete, time: .shortened),
+            date: A11yPrefs.shared.regional.dateTime(m.received),
             headerMarking: p.headerMarking, footerMarking: p.footerMarking, watermark: p.watermark)
         ReaderPDF.start(html: html, to: url, app: app)
     }
@@ -138,8 +138,8 @@ final class ReaderPDF: NSObject, WKNavigationDelegate {
 
     private func finish(_ ok: Bool) {
         let done = ok && FileManager.default.fileExists(atPath: url.path)
-        app?.mail.toast(done ? MailToast(text: "Saved \(url.lastPathComponent)", symbol: "doc.richtext")
-                        : MailToast(text: "The PDF couldn't be saved", symbol: "exclamationmark.triangle", isError: true))
+        app?.mail.toast(done ? MailToast(text: L("Saved %@", url.lastPathComponent), symbol: "doc.richtext")
+                        : MailToast(text: L("The PDF couldn't be saved"), symbol: "exclamationmark.triangle", isError: true))
         Self.active = nil
     }
 }
@@ -165,9 +165,9 @@ enum Reader02Forward {
     static func attach(ids: [String], to c: ComposerState, app: AppModel) {
         let mail = app.mail
         if let why = mail.attachGateReason(c) { c.editor.notice = why; return }
-        guard let store = mail.store, let sync = mail.sync else { c.editor.notice = "The message couldn't be attached."; return }
+        guard let store = mail.store, let sync = mail.sync else { c.editor.notice = L("The message couldn't be attached."); return }
         let service = sync.messageService
-        c.editor.notice = "Attaching…"
+        c.editor.notice = L("Attaching…")
         Task { @MainActor [weak c] in
             var refused: [String] = [], added = 0
             for id in ids {
@@ -176,13 +176,13 @@ enum Reader02Forward {
                     return (m, store.mailbox(forFolder: m.folderId))
                 }.value
                 guard let c else { return }
-                guard let loaded else { refused.append("A message isn't on this Mac."); continue }
+                guard let loaded else { refused.append(L("A message isn't on this Mac.")); continue }
                 var m = loaded.0
                 let mb = loaded.1
                 let policy = mail.policy(for: m, mailbox: mb)
                 if let why = ForwardAsAttachment.refusal(m, policy: policy) { refused.append(why); continue }
                 if m.body == nil {
-                    guard let full = try? await service.message(id: id, mailbox: mb) else { refused.append("“\(m.subject)” couldn't be loaded"); continue }
+                    guard let full = try? await service.message(id: id, mailbox: mb) else { refused.append(L("“%@” couldn't be loaded", m.subject)); continue }
                     // The fetched copy may know a label the cached header didn't: gate again.
                     if let why = ForwardAsAttachment.refusal(full, policy: mail.policy(for: full, mailbox: mb)) { refused.append(why); continue }
                     m = full
@@ -191,7 +191,7 @@ enum Reader02Forward {
                 added += 1
             }
             guard let c else { return }
-            c.editor.notice = refused.isEmpty ? nil : "Not attached: " + Array(Set(refused)).joined(separator: " ")
+            c.editor.notice = refused.isEmpty ? nil : L("Not attached: %@", Array(Set(refused)).joined(separator: " "))
             if added == 0, refused.isEmpty { c.editor.notice = nil }
         }
     }
@@ -295,9 +295,9 @@ final class ReadReceiptModel {
         Task { @MainActor in
             do {
                 _ = try await sync.queueSend(d, undoSeconds: 0)
-                mail.toast(MailToast(text: "Read receipt sent", symbol: "checkmark.message"))
+                mail.toast(MailToast(text: L("Read receipt sent"), symbol: "checkmark.message"))
             } catch {
-                mail.toast(MailToast(text: "The read receipt couldn't be sent", symbol: "exclamationmark.triangle", isError: true))
+                mail.toast(MailToast(text: L("The read receipt couldn't be sent"), symbol: "exclamationmark.triangle", isError: true))
             }
             sending.remove(id)
         }
@@ -324,12 +324,12 @@ struct ReadReceiptBar: View {
             if action == .ask {
                 HStack(spacing: 8) {
                     NSymbol("checkmark.message", size: 12)
-                    Text(reader.policy.redactDetails ? "The sender asked for a read receipt"
-                         : "\(reader.header.from?.name.isEmpty == false ? reader.header.from!.name : (reader.header.from?.address ?? "The sender")) asked for a read receipt")
+                    Text(reader.policy.redactDetails ? L("The sender asked for a read receipt")
+                         : L("%@ asked for a read receipt", reader.header.from?.name.isEmpty == false ? reader.header.from!.name : (reader.header.from?.address ?? L("The sender"))))
                         .font(.callout).lineLimit(1)
                     Spacer()
-                    Button("Send Receipt") { model.send(reader, app: app) }
-                    Button("Ignore") { model.ignore(reader, mail: app.mail) }
+                    Button(L("Send Receipt")) { model.send(reader, app: app) }
+                    Button(L("Ignore")) { model.ignore(reader, mail: app.mail) }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(Color.accentColor.opacity(0.08))
@@ -345,10 +345,10 @@ struct ReadReceiptBar: View {
 struct ReadReceiptSettingRow: View {
     @Bindable var model = ReadReceiptModel.shared
     var body: some View {
-        Picker("Read receipts requested by senders", selection: $model.mode) {
-            ForEach(ReadReceiptMode.allCases) { Text($0.title).tag($0) }
+        Picker(L("Read receipts requested by senders"), selection: $model.mode) {
+            ForEach(ReadReceiptMode.allCases) { Text(L($0.title)).tag($0) }
         }
-        .help("Labelled, private or encrypted mail always asks, whatever this says. Exchange may also send receipts on its own when a message is marked read.")
+        .help(L("Labelled, private or encrypted mail always asks, whatever this says. Exchange may also send receipts on its own when a message is marked read."))
     }
 }
 
@@ -425,18 +425,18 @@ struct EMLViewerView: View {
 
     var body: some View {
         if app.trust.hidesContent {
-            Text("Locked").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text(L("Locked")).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             let showBody = EMLReader.mayShowBody(policy)
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(showBody ? (doc.subject.isEmpty ? "(no subject)" : doc.subject) : fileName).font(.title3.weight(.semibold)).lineLimit(2)
+                        Text(showBody ? (doc.subject.isEmpty ? L("(no subject)") : doc.subject) : fileName).font(.title3.weight(.semibold)).lineLimit(2)
                         Spacer()
-                        Text("Opened file · read-only").font(.caption).foregroundStyle(.secondary)
+                        Text(L("Opened file · read-only")).font(.caption).foregroundStyle(.secondary)
                     }
                     if showBody {
-                        row("From", doc.from); row("To", doc.to); row("Cc", doc.cc); row("Date", doc.date)
+                        row(L("From"), doc.from); row(L("To"), doc.to); row(L("Cc"), doc.cc); row(L("Date"), doc.date)
                     }
                     if let m = policy.headerMarking, showBody { Text(m).font(.caption.weight(.semibold)).foregroundStyle(.orange) }
                 }
@@ -455,9 +455,9 @@ struct EMLViewerView: View {
     }
 
     private var reason: String {
-        if doc.isEncrypted { return "This message is encrypted. Open it in Outlook." }
-        if case .unknown = policy.labelState { return "This message's sensitivity label isn't in your synced policy (or belongs to another organisation), so it isn't shown." }
-        return "This message can't be shown."
+        if doc.isEncrypted { return L("This message is encrypted. Open it in Outlook.") }
+        if case .unknown = policy.labelState { return L("This message's sensitivity label isn't in your synced policy (or belongs to another organisation), so it isn't shown.") }
+        return L("This message can't be shown.")
     }
 
     private var html: String {
@@ -480,9 +480,9 @@ struct EMLViewerView: View {
                     Text(a.name).lineLimit(1)
                     if !a.isNestedMessage { Text(AttachmentUpload.formattedSize(a.size)).font(.caption).foregroundStyle(.secondary) }
                     Spacer()
-                    Button("Save…") { save(a) }
+                    Button(L("Save…")) { save(a) }
                         .disabled(why != nil || a.isNestedMessage || a.data.isEmpty)
-                        .help(a.isNestedMessage ? "Nested messages can't be saved from here" : (why ?? "Save a copy"))
+                        .help(a.isNestedMessage ? L("Nested messages can't be saved from here") : (why ?? L("Save a copy")))
                 }
                 .font(.callout)
             }
@@ -503,8 +503,8 @@ struct EMLViewerView: View {
             if FileManager.default.fileExists(atPath: url.path) { try? FileManager.default.removeItem(at: url) }   // the panel confirmed replacing
             let ok = (try? Reader02Files.write(data, to: url)) != nil
             await MainActor.run {
-                mail.toast(ok ? MailToast(text: "Saved \(url.lastPathComponent)", symbol: "square.and.arrow.down")
-                           : MailToast(text: "Couldn't save \(url.lastPathComponent)", symbol: "exclamationmark.triangle", isError: true))
+                mail.toast(ok ? MailToast(text: L("Saved %@", url.lastPathComponent), symbol: "square.and.arrow.down")
+                           : MailToast(text: L("Couldn't save %@", url.lastPathComponent), symbol: "exclamationmark.triangle", isError: true))
             }
         }
     }

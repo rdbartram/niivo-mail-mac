@@ -37,10 +37,10 @@ struct SearchResultsView: View {
         .background(model.theme.gridBackground)
         .safeAreaInset(edge: .top) {
             HStack {
-                Text("\(model.searchResults.count) results across \(model.visibleCalendars.count) calendars")
+                Text(L("%1$lld results across %2$lld calendars", model.searchResults.count, model.visibleCalendars.count))
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Text("Searched in memory · nothing indexed on disk").font(.caption2).foregroundStyle(.tertiary)
+                Text(L("Searched in memory · nothing indexed on disk")).font(.caption2).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 16).padding(.vertical, 6)
         }
@@ -60,7 +60,7 @@ struct SearchRow: View {
                     if let l = p.label { LabelGlyph(label: l) }
                     Text(event.subject).font(.body.weight(.semibold)).lineLimit(1)
                 }
-                Text([event.isAllDay ? "All day" : "\(event.start.formatted(date: .omitted, time: .shortened))–\(event.end.formatted(date: .omitted, time: .shortened))",
+                Text([event.isAllDay ? L("All day") : "\(A11yPrefs.shared.regional.shortTime(event.start))–\(A11yPrefs.shared.regional.shortTime(event.end))",
                       event.location, cal.map { "\($0.ownerDisplay) · \($0.name)" }].compactMap { $0 }.joined(separator: "  ·  "))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }

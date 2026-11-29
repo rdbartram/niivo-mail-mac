@@ -167,7 +167,7 @@ private struct HoverCardView: View {
                     m.shown = nil
                     KnowledgeHub.shared.open(person: who.address, mail: model.mail, openWindow: openWindow)
                 }
-                Button("Open card") {
+                Button(L("Open card")) {
                     m.shown = nil
                     let hub = PeopleHub.shared
                     hub.app = model
@@ -175,7 +175,7 @@ private struct HoverCardView: View {
                     openWindow(id: "people")
                 }
                 let vip = org.isVIP(a)
-                Button(vip ? "Remove VIP" : "Add VIP") { org.setVIP(a, !vip) }
+                Button(vip ? L("Remove VIP") : L("Add VIP")) { org.setVIP(a, !vip) }
                 FavouriteMenuButton(item: .person(address: a, name: who.name))
             }
             .controlSize(.small)
@@ -188,6 +188,6 @@ private struct FavouriteMenuButton: View {
     var item: FavouriteItem
     var body: some View {
         let on = MailOrg2.shared.favourites.contains(item)
-        Button(on ? "Unpin" : "Pin to Favourites") { MailOrg2.shared.toggle(item) }
+        Button(on ? L("Unpin") : L("Pin to Favourites")) { MailOrg2.shared.toggle(item) }
     }
 }

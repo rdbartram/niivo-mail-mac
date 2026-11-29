@@ -25,14 +25,14 @@ struct LabelPickerRow: Identifiable {
         let floorPath = tree.path(floorLabelId)
         func reason(_ id: String) -> String? {
             guard floorLabelId != nil, !tree.meetsFloor(id, floor: floorLabelId) else { return nil }
-            return floorPath.map { "below “\($0)”" } ?? "not allowed on a reply"
+            return floorPath.map { L("below «%@»", $0) } ?? L("not allowed on a reply")
         }
         func row(_ l: SensitivityLabel, indent: Bool) -> LabelPickerRow {
             LabelPickerRow(id: l.id, kind: .label, title: l.name, indent: indent, hexColor: l.hexColor, tooltip: l.tooltip,
                            isProtected: l.hasProtection, checked: l.id.lowercased() == current, disabledReason: reason(l.id))
         }
-        var out = [LabelPickerRow(id: "none", kind: .none, title: "No label", checked: currentId == nil,
-                                  disabledReason: floorLabelId != nil ? "a reply keeps the original's label" : nil)]
+        var out = [LabelPickerRow(id: "none", kind: .none, title: L("No label"), checked: currentId == nil,
+                                  disabledReason: floorLabelId != nil ? L("a reply keeps the original's label") : nil)]
         for n in tree.nodes {
             if n.isHeader {
                 out.append(LabelPickerRow(id: n.label.id, kind: .header, title: n.label.name, hexColor: n.label.hexColor,
@@ -60,10 +60,10 @@ struct SensitivityLabelPicker: View {
 
     private var key: String { "menu:sensitivity-label" }
     private var chip: String {
-        tree.path(currentId) ?? (currentId == nil ? "Sensitivity: none" : "Sensitivity: unknown label")
+        tree.path(currentId) ?? (currentId == nil ? L("Sensitivity: none") : L("Sensitivity: unknown label"))
     }
     private var help: String {
-        let base = floorLabelId == nil ? "Sensitivity label" : "Replies can't go below the original message's label"
+        let base = floorLabelId == nil ? L("Sensitivity label") : L("Replies can't go below the original message's label")
         return tree.label(currentId)?.tooltip.map { "\(base). \($0)" } ?? base
     }
 
@@ -88,8 +88,8 @@ struct SensitivityLabelPicker: View {
                 LabelPopoverList(key: key, rows: rows, onPick: onPick).skinned(skin)
             }
             .help(help)
-            .accessibilityLabel("Sensitivity label: \(chip)")
-            .accessibilityHint("Opens a menu")
+            .accessibilityLabel(L("Sensitivity label: %@", chip))
+            .accessibilityHint(L("Opens a menu"))
         } else {
             Menu {
                 ForEach(sections(rows), id: \.id) { s in
@@ -106,7 +106,7 @@ struct SensitivityLabelPicker: View {
             .menuIndicator(compact ? .hidden : .automatic)
             .fixedSize()
             .help(help)
-            .accessibilityLabel("Sensitivity label: \(chip)")
+            .accessibilityLabel(L("Sensitivity label: %@", chip))
         }
     }
 
@@ -163,7 +163,7 @@ struct LabelSwatch: View {
         let img = NSImage(size: NSSize(width: locked ? 24 : 10, height: 10), flipped: false) { rect in
             nsColour.setFill()
             NSBezierPath(rect: NSRect(x: 0, y: 1, width: 8, height: 8)).fill()
-            if locked, let lock = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: "Encrypted") {
+            if locked, let lock = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: L("Encrypted")) {
                 let tinted = lock.withSymbolConfiguration(.init(paletteColors: [.secondaryLabelColor])) ?? lock
                 tinted.draw(in: NSRect(x: 13, y: 0, width: 10, height: 10))
             }
@@ -206,7 +206,7 @@ private struct LabelPopoverList: View {
                             if r.indent { Spacer().frame(width: 14) }
                             if r.kind == .label { LabelSwatch(hex: r.hexColor, size: 8).opacity(r.disabled ? 0.4 : 1) }
                             Text(r.title).font(skin.sans(NV.Size.body))
-                            if r.isProtected { NSymbol("lock.fill", size: 10).accessibilityLabel("Encrypted") }
+                            if r.isProtected { NSymbol("lock.fill", size: 10).accessibilityLabel(L("Encrypted")) }
                             Spacer(minLength: 16)
                             if let why = r.disabledReason { MonoLabel(why, size: NV.Size.labelSm, color: skin.guide) }
                         }

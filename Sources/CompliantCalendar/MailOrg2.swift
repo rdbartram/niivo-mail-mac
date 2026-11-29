@@ -112,12 +112,12 @@ import MailCore
 
     func title(_ item: FavouriteItem, mail: MailModel) -> String {
         switch item {
-        case .folder(let id, _): mail.folder(id: id)?.displayName ?? "Folder"
+        case .folder(let id, _): mail.folder(id: id)?.displayName ?? L("Folder")
         case .group(let id, let name): mail.groups.groups.first { $0.id == id }?.displayName ?? name
         case .person(let a, let n): n.isEmpty ? a : n
         case .category(let c): c
         case .smart(let s): s.title
-        case .vip: "VIPs"
+        case .vip: L("VIPs")
         case .tray(let t): t.title
         }
     }
@@ -139,7 +139,7 @@ import MailCore
     func isVIP(_ address: String?) -> Bool { _ = vipVersion; return address.map { vips.contains($0) } ?? false }
     func setVIP(_ address: String, _ on: Bool) {
         vips.set(address, on); vipVersion += 1
-        mail?.toast(MailToast(text: on ? "Added to VIPs" : "Removed from VIPs", symbol: on ? "star.fill" : "star"))
+        mail?.toast(MailToast(text: on ? L("Added to VIPs") : L("Removed from VIPs"), symbol: on ? "star.fill" : "star"))
         if case .list(.vip)? = mail?.virtualFolder { mail?.reloadList() }
     }
 
@@ -160,14 +160,14 @@ import MailCore
         let msgs = all.filter { !keep.contains($0.folderId) && !$0.isDraft }
         let rows = msgs.map { m in mail.visibleRows.first { $0.id == m.id } ?? MailRow(message: m, mailbox: row.mailbox, count: 1, policy: row.policy) }
         applySteps(msgs.map { BulkStep(messageId: $0.id, action: .delete) }, rows: rows,
-                   label: "Ignored conversation — new messages go to Deleted Items while niivo runs", mail: mail)
+                   label: L("Ignored conversation — new messages go to Deleted Items while niivo runs"), mail: mail)
     }
 
     func stopIgnoring(_ row: MailRow, mail: MailModel) {
         guard let store else { return }
         ignored.stop(row.message.conversationId, mailbox: row.mailbox)
         ignored.persist(store)
-        mail.toast(MailToast(text: "Stopped ignoring this conversation", symbol: "speaker.wave.2"))
+        mail.toast(MailToast(text: L("Stopped ignoring this conversation"), symbol: "speaker.wave.2"))
     }
 
     /// NOTIFY-HOOK filter: changed messages of ignored conversations go to Deleted Items before anything notifies.
@@ -195,8 +195,8 @@ import MailCore
 
     func setTray(_ t: MailTray, on: Bool, rows: [MailRow], mail: MailModel) {
         let steps = rows.flatMap { r in MailTray.plan(t, message: r.message, on: on).map { BulkStep(messageId: r.id, action: $0) } }
-        let n = rows.count == 1 ? "1 message" : "\(rows.count) messages"
-        applySteps(steps, rows: rows, label: on ? "\(t.title): \(n)" : "Removed \(n) from \(t.title)", mail: mail)
+        let n = L("%lld messages", rows.count)
+        applySteps(steps, rows: rows, label: on ? t.title + ": " + n : L("Removed %1$@ from %2$@", n, t.title), mail: mail)
         if on { Task { await ensureCategory(t.category, colour: t.colour, mail: mail) } }
     }
 
@@ -229,14 +229,14 @@ import MailCore
                 mail.reply(.reply, to: row.id)
                 if let c = mail.composer { mail.insertTemplate(t, in: c) }
             } else {
-                mail.toast(MailToast(text: "Reply skipped — not allowed for this message, or the template is gone", symbol: "info.circle"))
+                mail.toast(MailToast(text: L("Reply skipped — not allowed for this message, or the template is gone"), symbol: "info.circle"))
             }
         }
         for a in s.actions { if case .tray(let t) = a { Task { await ensureCategory(t.category, colour: t.colour, mail: mail) } } }
         if !plan.steps.isEmpty || plan.reply == nil {
             applySteps(plan.steps, rows: rows, label: "\(s.name): \(rows.count == 1 ? "1 message" : "\(rows.count) messages")", mail: mail)
         }
-        if plan.skippedReply { mail.toast(MailToast(text: "Reply skipped — Quick Step replies need a single message", symbol: "info.circle")) }
+        if plan.skippedReply { mail.toast(MailToast(text: L("Reply skipped — Quick Step replies need a single message"), symbol: "info.circle")) }
     }
 
     func runShortcut(_ n: Int, mail: MailModel) {
@@ -253,7 +253,7 @@ import MailCore
     func applySteps(_ steps: [BulkStep], rows: [MailRow], label: String, mail: MailModel) {
         let (steps, rows) = mail.expandThreadSteps(steps, rows: rows)   // THREAD-HOOK: a thread row = all its members
         guard !steps.isEmpty, let sync = mail.sync else {
-            mail.toast(MailToast(text: "Nothing to change", symbol: "checkmark")); return
+            mail.toast(MailToast(text: L("Nothing to change"), symbol: "checkmark")); return
         }
         var current = Dictionary(rows.map { ($0.id, $0.message) }, uniquingKeysWith: { a, _ in a })
         var inverses: [BulkStep] = [], moveBacks: [BulkStep] = []
@@ -290,7 +290,7 @@ import MailCore
         MailChrome.shared.marked = []
         Task { @MainActor in
             let r = await sync.apply(steps)
-            if r.failed > 0 { mail.toast(MailToast(text: "Couldn't apply \(r.failed) of \(steps.count) changes", symbol: "exclamationmark.triangle", isError: true)) }
+            if r.failed > 0 { mail.toast(MailToast(text: L("Couldn't apply %1$lld of %2$lld changes", r.failed, steps.count), symbol: "exclamationmark.triangle", isError: true)) }
             mail.reloadList()
         }
     }
@@ -299,19 +299,19 @@ import MailCore
 
     func paletteItems(_ mail: MailModel) -> [MailModel.PaletteItem] {
         var out: [MailModel.PaletteItem] = quickSteps.steps.map { s in
-            .init(id: "org2:qs:" + s.id.uuidString, title: "Quick Step: \(s.name)", subtitle: s.shortcut.map { "⌃⇧\($0)" } ?? "",
+            .init(id: "org2:qs:" + s.id.uuidString, title: L("Quick Step: %@", s.name), subtitle: s.shortcut.map { "⌃⇧\($0)" } ?? "",
                   symbol: "bolt", kind: .section("org2:qs:" + s.id.uuidString))
         }
         for t in MailTray.allCases {
-            out.append(.init(id: "org2:tray:" + t.rawValue, title: "\(t.title) (toggle)", subtitle: t == .replyLater ? "⇧L" : "⇧A",
+            out.append(.init(id: "org2:tray:" + t.rawValue, title: L("%@ (toggle)", t.title), subtitle: t == .replyLater ? "⇧L" : "⇧A",
                              symbol: t.symbol, kind: .section("org2:tray:" + t.rawValue)))
-            out.append(.init(id: "org2:open:" + t.rawValue, title: "Go to \(t.title)", subtitle: "Tray", symbol: t.symbol,
+            out.append(.init(id: "org2:open:" + t.rawValue, title: L("Go to %@", t.title), subtitle: L("Tray"), symbol: t.symbol,
                              kind: .section("org2:open:" + t.rawValue)))
         }
-        out.append(.init(id: "org2:vip", title: "Go to VIPs", subtitle: "Smart view", symbol: "star", kind: .section("org2:vip")))
-        out.append(.init(id: "org2:ignore", title: "Ignore conversation", subtitle: "", symbol: "speaker.slash", kind: .section("org2:ignore")))
+        out.append(.init(id: "org2:vip", title: L("Go to VIPs"), subtitle: L("Smart view"), symbol: "star", kind: .section("org2:vip")))
+        out.append(.init(id: "org2:ignore", title: L("Ignore conversation"), subtitle: "", symbol: "speaker.slash", kind: .section("org2:ignore")))
         for f in favourites.items {
-            out.append(.init(id: "org2:fav:" + f.id, title: "Go to \(title(f, mail: mail))", subtitle: "Favourite",
+            out.append(.init(id: "org2:fav:" + f.id, title: L("Go to %@", title(f, mail: mail)), subtitle: L("Favourite"),
                              symbol: symbol(f, mail: mail), kind: .section("org2:fav:" + f.id)))
         }
         return out

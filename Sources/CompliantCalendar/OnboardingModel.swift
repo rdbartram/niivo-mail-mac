@@ -35,21 +35,21 @@ extension VoiceLearnModel {
     /// mail and anything the label gate keeps from on-device AI are skipped. Only the derived notes are kept.
     func learnMe(mail: MailModel) {
         guard !learningMe else { return }
-        guard modes.me != .off else { meStatus = "Learning is off for Me."; return }
+        guard modes.me != .off else { meStatus = L("Learning is off for Me."); return }
         guard let store = mail.store, let app = mail.ai.app, !app.trust.hidesContent, let gate = gate(mail) else {
-            meStatus = "Sign in first: niivo needs your Sent Items."; return
+            meStatus = L("Sign in first: niivo needs your Sent Items."); return
         }
         guard app.trust.effectivePolicy.allowOfflineBodies else {
-            meStatus = "Your organisation's policy keeps mail bodies off this Mac, so your voice can't be learnt from sent mail."; return
+            meStatus = L("Your organisation's policy keeps mail bodies off this Mac, so your voice can't be learnt from sent mail."); return
         }
         guard gate.onDeviceAccess != .off else {
-            meStatus = "On-device AI is turned off by your organisation's policy, so niivo doesn't read sent mail for your voice."; return
+            meStatus = L("On-device AI is turned off by your organisation's policy, so niivo doesn't read sent mail for your voice."); return
         }
-        guard let sent = try? store.folder(wellKnown: .sentitems, mailbox: "me") else { meStatus = "No Sent Items folder yet."; return }
+        guard let sent = try? store.folder(wellKnown: .sentitems, mailbox: "me") else { meStatus = L("No Sent Items folder yet."); return }
         let heads = ((try? store.messages(folderId: sent.id, limit: VoiceLearn.meSampleSize + 10)) ?? []).filter { !$0.isDraft }
             .sorted { $0.received > $1.received }.prefix(VoiceLearn.meSampleSize).map { $0 }
         learningMe = true; meProposal = nil
-        meStatus = "Reading your last \(heads.count) sent mails on this Mac…"
+        meStatus = L("Reading your last %lld sent mails on this Mac…", heads.count)
         Task { @MainActor [weak self] in
             var msgs: [MailMessage] = []
             for h in heads {
@@ -65,7 +65,7 @@ extension VoiceLearnModel {
             let f = VoiceLearn.meFacts(sent: msgs, mailbox: "me", gate: gate)
             let skipped = f.skippedPrivate + f.skippedForward + f.skippedGate
             guard let notes = VoiceLearn.meNotes(f) else {
-                self.meStatus = "Too little to learn from: \(f.analysed) of \(f.considered) sent mails could be read (\(skipped) skipped)."
+                self.meStatus = L("Too little to learn from: %1$lld of %2$lld sent mails could be read (%3$lld skipped).", Int(f.analysed), Int(f.considered), Int(skipped))
                 return
             }
             var p = mail.voiceProfile, queue: [VoiceLearnCandidate] = []
@@ -73,12 +73,12 @@ extension VoiceLearnModel {
             switch self.modes.offer(.me(text), profile: &p, queue: &queue) {
             case .saved:
                 mail.saveVoice(p)
-                self.meStatus = "Saved to your Me voice from \(f.analysed) sent mails (\(skipped) skipped)."
+                self.meStatus = L("Saved to your Me voice from %1$lld sent mails (%2$lld skipped).", Int(f.analysed), Int(skipped))
             case .queued:
                 self.meProposal = text
-                self.meStatus = "Learnt from \(f.analysed) sent mails (\(skipped) skipped). Check it and save."
+                self.meStatus = L("Learnt from %1$lld sent mails (%2$lld skipped). Check it and save.", Int(f.analysed), Int(skipped))
             case .dropped:
-                self.meStatus = "Learning is off for Me."
+                self.meStatus = L("Learning is off for Me.")
             }
         }
     }
@@ -88,7 +88,7 @@ extension VoiceLearnModel {
         var p = mail.voiceProfile
         VoiceLearnModes.save(.me(t), into: &p)
         mail.saveVoice(p)
-        meProposal = nil; meStatus = "Saved to your Me voice."
+        meProposal = nil; meStatus = L("Saved to your Me voice.")
         VoiceEditorModel.shared.meDraft = nil
     }
 
@@ -112,7 +112,7 @@ extension VoiceLearnModel {
         case .contacts: suggestion?.contact = nil; nudge = nil; toastNudge = nil; review = []; VoiceEditorModel.shared.contact = nil
         }
         if suggestion?.contact == nil && suggestion?.org == nil { suggestion = nil }
-        mail.toast(MailToast(text: "Forgot your \(l.title) voice on this Mac", symbol: "trash"))
+        mail.toast(MailToast(text: L("Forgot your %@ voice on this Mac", L(l.title)), symbol: "trash"))
     }
 }
 
@@ -211,7 +211,7 @@ final class OnboardingModel {
         let allowedCloud = AIChoicePolicy.cloudProviders(cloudAccess: p.cloud, allowedProviders: p.allowed)
         let pick = cloudPick.flatMap { allowedCloud.contains($0) ? $0 : nil }
         let new = AIChoicePolicy.providerChoice(eff, current: ai.settings.choice, cloud: pick)
-        if eff == .cloudWherePermitted && new == .off { aiNote = "Pick a cloud provider first."; return false }
+        if eff == .cloudWherePermitted && new == .off { aiNote = L("Pick a cloud provider first."); return false }
         aiNote = nil
         if new != ai.settings.choice { ai.settings.choice = new }
         return true
@@ -222,10 +222,10 @@ final class OnboardingModel {
     func probe() {
         probeTask?.cancel()
         if let r = Self.serverRefusal(serverURL) { probeStatus = r; return }
-        guard let list = LocalModelServer.modelsURL(baseURL: serverURL) else { probeStatus = "Not a valid URL"; return }
+        guard let list = LocalModelServer.modelsURL(baseURL: serverURL) else { probeStatus = L("Not a valid URL"); return }
         let tags = LocalModelServer.ollamaTagsURL(baseURL: serverURL)
         probing = true; models = []; modelPick = nil
-        probeStatus = "Asking \(list.host ?? "the server") for its models…"
+        probeStatus = L("Asking %@ for its models…", list.host ?? L("the server"))
         probeTask = Task { @MainActor [weak self] in
             let cfg = URLSessionConfiguration.ephemeral
             cfg.timeoutIntervalForRequest = 4
@@ -241,24 +241,24 @@ final class OnboardingModel {
             self.probing = false
             self.models = LocalModelServer.merge(openAI: oa, ollama: ol)
             self.modelPick = self.models.first?.name
-            self.probeStatus = self.models.isEmpty ? "Nothing answered there, or the server lists no models."
-                : "\(self.models.count) model\(self.models.count == 1 ? "" : "s") on this server."
+            self.probeStatus = self.models.isEmpty ? L("Nothing answered there, or the server lists no models.")
+                : L("%lld models on this server.", self.models.count)
         }
     }
 
     func cancelProbe() {
         guard probing else { return }
-        probeTask?.cancel(); probeTask = nil; probing = false; probeStatus = "Cancelled."
+        probeTask?.cancel(); probeTask = nil; probing = false; probeStatus = L("Cancelled.")
     }
 
     /// Why the local server can't be selected (it is gated like a cloud provider), nil if it can.
     func localRefusal(_ ai: AIAssistModel) -> String? {
         let p = Self.policy(ai.trustPolicy)
         if let r = AIChoicePolicy.policyRefusal(.cloudWherePermitted, cloudAccess: p.cloud, onDeviceAccess: p.onDevice, allowedProviders: p.allowed) {
-            return r + " (a local server is gated like cloud AI)"
+            return r + L(" (a local server is gated like cloud AI)")
         }
         if !AIChoicePolicy.cloudProviders(cloudAccess: p.cloud, allowedProviders: p.allowed).contains(.openAICompatible) {
-            return "Your organisation's policy doesn't allow OpenAI-compatible providers"
+            return L("Your organisation's policy doesn't allow OpenAI-compatible providers")
         }
         return nil
     }
@@ -266,7 +266,7 @@ final class OnboardingModel {
     /// This step is about servers on this Mac: loopback only (a remote endpoint is configured in Settings → AI).
     static func serverRefusal(_ url: String) -> String? {
         LocalModelServer.refusal(baseURL: url)
-            ?? (LocalModelServer.isLoopback(baseURL: url) ? nil : "A local server runs on this Mac: use http://localhost… (remote endpoints go in Settings → AI)")
+            ?? (LocalModelServer.isLoopback(baseURL: url) ? nil : L("A local server runs on this Mac: use http://localhost… (remote endpoints go in Settings → AI)"))
     }
 
     func useLocal(_ ai: AIAssistModel) {
@@ -276,6 +276,6 @@ final class OnboardingModel {
         s.choice = .openAICompatible
         if s != ai.settings { ai.settings = s }   // one write: settings changes reset AI results
         aiPick = .cloudWherePermitted; cloudPick = .openAICompatible
-        probeStatus = "niivo will use \(m) on this server."
+        probeStatus = L("niivo will use %@ on this server.", m)
     }
 }

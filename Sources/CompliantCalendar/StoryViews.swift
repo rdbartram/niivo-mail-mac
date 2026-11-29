@@ -113,7 +113,7 @@ final class StoryHub {
         let subs = allowedSubjects(rows)
         if let t = titles[titleKey(storyId, subs)] { return t }
         let shown = rows.filter { !$0.policy.redactDetails }.map(\.message.subject)
-        return StoryTitles.fallback(subjects: shown) ?? "Related messages"
+        return StoryTitles.fallback(subjects: shown) ?? L("Related messages")
     }
 
     func requestListTitle(storyId: String, rows: [MailRow]) {
@@ -154,18 +154,18 @@ struct RelatedStrip: View {
         VStack(alignment: .leading, spacing: 0) {
             if let s = strip, !s.members.isEmpty {
                 HStack(spacing: 6) {
-                    NSymbol("point.3.connected.trianglepath.dotted", size: 10, label: "Related").foregroundStyle(.secondary)
-                    Text(app.skin.caps("Related · " + s.title))
+                    NSymbol("point.3.connected.trianglepath.dotted", size: 10, label: L("Related")).foregroundStyle(.secondary)
+                    Text(app.skin.caps(L("Related · %@", s.title)))
                         .font(app.theme.brand ? app.skin.mono(NV.Size.labelSm, .medium) : .caption.weight(.semibold))
                         .tracking(app.skin.track(NV.Size.labelSm))
                         .foregroundStyle(.secondary).lineLimit(1)
                     Spacer()
                     if s.size - 1 > s.members.count {
-                        Text("\(s.size - 1) related").font(app.theme.brand ? app.skin.mono(NV.Size.labelSm) : .caption2).foregroundStyle(.secondary)
+                        Text(L("%lld related", Int(s.size - 1))).font(app.theme.brand ? app.skin.mono(NV.Size.labelSm) : .caption2).foregroundStyle(.secondary)
                     }
                 }
                 .padding(.horizontal, 18).padding(.bottom, 4)
-                .help("Related across conversations, folders and mailboxes. Worked out on this Mac.")
+                .help(L("Related across conversations, folders and mailboxes. Worked out on this Mac."))
                 ForEach(s.members) { m in row(m) }
             } else {
                 Color.clear.frame(height: 0)
@@ -177,12 +177,12 @@ struct RelatedStrip: View {
 
     private func row(_ m: StoryMember) -> some View {
         let p = app.mail.policy(for: m.message, mailbox: m.mailbox)
-        let subject = m.message.subject.isEmpty ? "(no subject)" : m.message.subject
+        let subject = m.message.subject.isEmpty ? L("(no subject)") : m.message.subject
         return HStack(spacing: 8) {
             NSymbol("arrow.turn.down.right", size: 9).foregroundStyle(.secondary)
-            Text(p.redactDetails ? "Private" : (m.message.from?.display ?? "")).font(.caption.weight(.medium)).lineLimit(1)
+            Text(p.redactDetails ? L("Private") : (m.message.from?.display ?? "")).font(.caption.weight(.medium)).lineLimit(1)
                 .frame(maxWidth: 150, alignment: .leading)
-            Text(p.redactDetails ? "Private message" : subject).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(p.redactDetails ? L("Private message") : subject).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 6)
             if m.mailbox != reader.mailbox {
                 if app.theme.brand { NChip(MailboxDisplay.title(m.mailbox), tone: .ink) }
@@ -194,7 +194,7 @@ struct RelatedStrip: View {
         .contentShape(Rectangle())
         .onTapGesture { app.mail.selectedMessageId = m.id }
         .simultaneousGesture(TapGesture(count: 2).onEnded { openWindow(id: "message", value: m.id) })
-        .help("Open · double-click for a window")
+        .help(L("Open · double-click for a window"))
     }
 }
 
@@ -221,8 +221,8 @@ private struct StoryToolbarToggle: ViewModifier {
         if enabled {
             content.toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Toggle(isOn: Bindable(StoryHub.shared).active) { Label("Stories", systemImage: "point.3.connected.trianglepath.dotted") }
-                        .toggleStyle(.button).help("Group related mail into stories (worked out on this Mac)")
+                    Toggle(isOn: Bindable(StoryHub.shared).active) { Label(L("Stories"), systemImage: "point.3.connected.trianglepath.dotted") }
+                        .toggleStyle(.button).help(L("Group related mail into stories (worked out on this Mac)"))
                 }
             }
         } else { content }
@@ -232,8 +232,8 @@ private struct StoryToolbarToggle: ViewModifier {
 /// niivo header button (MailShell, next to Group by conversation).
 struct StoryModeButton: View {
     var body: some View {
-        NIconButton("point.3.connected.trianglepath.dotted", label: "Group by story",
-                    help: "Group related mail into stories (worked out on this Mac)", isOn: StoryHub.shared.active) { StoryHub.shared.active.toggle() }
+        NIconButton("point.3.connected.trianglepath.dotted", label: L("Group by story"),
+                    help: L("Group related mail into stories (worked out on this Mac)"), isOn: StoryHub.shared.active) { StoryHub.shared.active.toggle() }
     }
 }
 
@@ -295,11 +295,11 @@ struct StoryListView: View {
         let skin = app.skin
         let title = StoryHub.shared.listTitle(storyId: sid, rows: rows)
         return HStack(spacing: 6) {
-            NSymbol("point.3.connected.trianglepath.dotted", size: 10, label: "Story").foregroundStyle(.secondary)
+            NSymbol("point.3.connected.trianglepath.dotted", size: 10, label: L("Story")).foregroundStyle(.secondary)
             if app.theme.brand { MonoLabel(title, size: NV.Size.labelSm, color: skin.ink, weight: .medium).lineLimit(1) }
             else { Text(title).font(.caption.weight(.semibold)).lineLimit(1) }
             Spacer()
-            Text(size > rows.count ? "\(rows.count) here · \(size) in story" : "\(rows.count)")
+            Text(size > rows.count ? L("%1$lld here · %2$lld in story", rows.count, Int(size)) : "\(rows.count)")
                 .font(app.theme.brand ? skin.mono(NV.Size.labelSm) : .caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)

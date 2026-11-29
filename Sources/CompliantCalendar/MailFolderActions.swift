@@ -71,8 +71,8 @@ extension MailModel {
                 try await op(sync)
                 if let ok { self?.toast(MailToast(text: ok, symbol: symbol)) }
             } catch {
-                let text = (error as? MailFolderError)?.userText ?? (error as? MailServiceError == .offline
-                    ? MailFolderError.offline.userText : "Couldn't change the folder. Try again.")
+                let text = (error as? MailFolderError).map { L($0.userText) } ?? (error as? MailServiceError == .offline
+                    ? L(MailFolderError.offline.userText) : L("Couldn't change the folder. Try again."))
                 self?.toast(MailToast(text: text, symbol: "exclamationmark.triangle", isError: true))
             }
             self?.refreshFolders()
@@ -109,13 +109,13 @@ extension MailModel {
 
     func moveFolder(_ f: MailFolder, to parent: MailFolder?) {
         guard FolderTree.canMove(f, to: parent, in: folders[f.mailbox] ?? []) else {
-            toast(MailToast(text: f.isProtected ? MailFolderError.protected.userText : MailFolderError.invalidDestination.userText,
+            toast(MailToast(text: f.isProtected ? L(MailFolderError.protected.userText) : L(MailFolderError.invalidDestination.userText),
                             symbol: "exclamationmark.triangle", isError: true))
             return
         }
         if let parent { folderUI.expanded.insert(parent.id) }
         let id = f.id, to = parent?.id
-        runFolderOp("Moved \(f.displayName) to \(parent?.displayName ?? "the top level")", symbol: "folder") {
+        runFolderOp(L("Moved %1$@ to %2$@", f.displayName, parent?.displayName ?? L("the top level")), symbol: "folder") {
             try await $0.moveFolder(id: id, toParentId: to)
         }
     }
@@ -126,17 +126,17 @@ extension MailModel {
             selectedFolderId = (folders[f.mailbox] ?? []).first { $0.wellKnown == .inbox }?.id
         }
         folderUI.setFavourite(id, false)
-        runFolderOp("Deleted \(f.displayName)", symbol: "trash") { try await $0.deleteFolder(id: id) }
+        runFolderOp(L("Deleted %@", f.displayName), symbol: "trash") { try await $0.deleteFolder(id: id) }
     }
 
     func markAllRead(_ f: MailFolder) {
         let id = f.id
-        runFolderOp("Marked all as read in \(f.displayName)", symbol: "envelope.open") { try await $0.markAllRead(folderId: id) }
+        runFolderOp(L("Marked all as read in %@", f.displayName), symbol: "envelope.open") { try await $0.markAllRead(folderId: id) }
     }
 
     func emptyFolder(_ f: MailFolder) {
         let id = f.id
-        runFolderOp("Emptied \(f.displayName)", symbol: "trash.slash") { try await $0.emptyFolder(folderId: id) }
+        runFolderOp(L("Emptied %@", f.displayName), symbol: "trash.slash") { try await $0.emptyFolder(folderId: id) }
     }
 
     /// One drop handler for sidebar rows: folders (prefixed payload) move under the target, messages move into it.
@@ -161,17 +161,17 @@ struct FolderContextMenu: View {
     var folder: MailFolder
     var body: some View {
         let mail = app.mail, ui = MailFolderUI.shared, fav = ui.isFavourite(folder.id)
-        Button("New Subfolder…") { mail.beginNewFolder(mailbox: folder.mailbox, parent: folder) }
+        Button(L("New Subfolder…")) { mail.beginNewFolder(mailbox: folder.mailbox, parent: folder) }
         if !folder.isProtected {
-            Button("Rename") { mail.beginRename(folder) }
-            Button("Move to…") { ui.moving = folder }
-            Button("Delete…", role: .destructive) { ui.confirmDelete = folder }
+            Button(L("Rename")) { mail.beginRename(folder) }
+            Button(L("Move to…")) { ui.moving = folder }
+            Button(L("Delete…"), role: .destructive) { ui.confirmDelete = folder }
         }
         Divider()
-        Button("Mark All as Read") { mail.markAllRead(folder) }.disabled(folder.unreadCount == 0)
-        if folder.canEmpty { Button("Empty \(folder.displayName)…", role: .destructive) { ui.confirmEmpty = folder } }
+        Button(L("Mark All as Read")) { mail.markAllRead(folder) }.disabled(folder.unreadCount == 0)
+        if folder.canEmpty { Button(L("Empty %@…", folder.displayName), role: .destructive) { ui.confirmEmpty = folder } }
         Divider()
-        Button(fav ? "Remove from Favourites" : "Add to Favourites") { ui.setFavourite(folder.id, !fav) }
+        Button(fav ? L("Remove from Favourites") : L("Add to Favourites")) { ui.setFavourite(folder.id, !fav) }
     }
 }
 
@@ -179,7 +179,7 @@ struct MailboxContextMenu: View {
     @Environment(AppModel.self) private var app
     var mailbox: String
     var body: some View {
-        Button("New Folder…") { app.mail.beginNewFolder(mailbox: mailbox, parent: nil) }
+        Button(L("New Folder…")) { app.mail.beginNewFolder(mailbox: mailbox, parent: nil) }
     }
 }
 
@@ -198,7 +198,7 @@ struct FolderDisclosure: View {
                     .frame(width: 12, height: 16).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(row.isExpanded ? "Collapse \(row.folder.displayName)" : "Expand \(row.folder.displayName)")
+            .accessibilityLabel(row.isExpanded ? L("Collapse %@", row.folder.displayName) : L("Expand %@", row.folder.displayName))
         } else if row != nil {
             Color.clear.frame(width: 12, height: 16)
         }
@@ -214,7 +214,7 @@ struct FolderName: View {
     var body: some View {
         let ui = MailFolderUI.shared
         if ui.renamingId == folder.id {
-            TextField("Folder name", text: Bindable(ui).renameText)
+            TextField(L("Folder name"), text: Bindable(ui).renameText)
                 .textFieldStyle(.roundedBorder).font(font)
                 .onSubmit { app.mail.commitRename() }
                 .onExitCommand { ui.renamingId = nil }
@@ -263,25 +263,25 @@ private struct FolderDialogs: ViewModifier {
             .onChange(of: mail.folders) { _, all in
                 ui.prune(known: Set(all.values.flatMap { $0 }.map(\.id)), loadedMailboxes: Set(all.filter { !$0.value.isEmpty }.keys))   // ORG2-HOOK
             }
-            .alert(ui.newFolder?.parentId == nil ? "New Folder" : "New Subfolder",
+            .alert(ui.newFolder?.parentId == nil ? L("New Folder") : L("New Subfolder"),
                    isPresented: Binding(get: { ui.newFolder != nil }, set: { if !$0 { ui.newFolder = nil } })) {
-                TextField("Name", text: Bindable(ui).newFolderName)
-                Button("Create") { mail.commitNewFolder() }
-                Button("Cancel", role: .cancel) { ui.newFolder = nil }
+                TextField(L("Name"), text: Bindable(ui).newFolderName)
+                Button(L("Create")) { mail.commitNewFolder() }
+                Button(L("Cancel"), role: .cancel) { ui.newFolder = nil }
             } message: {
-                if let pid = ui.newFolder?.parentId, let p = mail.folder(id: pid) { Text("Inside \(p.displayName)") }
+                if let pid = ui.newFolder?.parentId, let p = mail.folder(id: pid) { Text(L("Inside %@", p.displayName)) }
             }
-            .confirmationDialog("Delete \(ui.confirmDelete?.displayName ?? "folder")?",
+            .confirmationDialog(L("Delete %@?", ui.confirmDelete?.displayName ?? L("folder")),
                                 isPresented: Binding(get: { ui.confirmDelete != nil }, set: { if !$0 { ui.confirmDelete = nil } })) {
-                Button("Delete", role: .destructive) { if let f = ui.confirmDelete { mail.deleteFolder(f) }; ui.confirmDelete = nil }
+                Button(L("Delete"), role: .destructive) { if let f = ui.confirmDelete { mail.deleteFolder(f) }; ui.confirmDelete = nil }
             } message: {
-                Text("The folder, its sub-folders and their messages go to Deleted Items.")
+                Text(L("The folder, its sub-folders and their messages go to Deleted Items."))
             }
-            .confirmationDialog("Empty \(ui.confirmEmpty?.displayName ?? "folder")?",
+            .confirmationDialog(L("Empty %@?", ui.confirmEmpty?.displayName ?? L("folder")),
                                 isPresented: Binding(get: { ui.confirmEmpty != nil }, set: { if !$0 { ui.confirmEmpty = nil } })) {
-                Button("Empty", role: .destructive) { if let f = ui.confirmEmpty { mail.emptyFolder(f) }; ui.confirmEmpty = nil }
+                Button(L("Empty"), role: .destructive) { if let f = ui.confirmEmpty { mail.emptyFolder(f) }; ui.confirmEmpty = nil }
             } message: {
-                Text("Every message and sub-folder in it is deleted. This can't be undone here.")
+                Text(L("Every message and sub-folder in it is deleted. This can't be undone here."))
             }
             .sheet(item: Binding(get: { ui.moving }, set: { ui.moving = $0 })) { f in MoveFolderSheet(folder: f) }
     }
@@ -296,18 +296,18 @@ struct MoveFolderSheet: View {
         let mail = app.mail, all = mail.folders[folder.mailbox] ?? []
         let rows = FolderTree.rows(all, expanded: Set(all.map(\.id))) { MailboxDisplay.sortKey($0) < MailboxDisplay.sortKey($1) }
         VStack(alignment: .leading, spacing: 0) {
-            Text("Move \(folder.displayName) to…").font(skin.brand ? skin.sans(NV.Size.body, .medium) : .headline).padding(14)
+            Text(L("Move %@ to…", folder.displayName)).font(skin.brand ? skin.sans(NV.Size.body, .medium) : .headline).padding(14)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    target(nil, label: "Top level of \(MailboxDisplay.title(folder.mailbox))", depth: 0, symbol: "tray.2", all: all)
+                    target(nil, label: L("Top level of %@", MailboxDisplay.title(folder.mailbox)), depth: 0, symbol: "tray.2", all: all)
                     ForEach(rows) { r in target(r.folder, label: r.folder.displayName, depth: r.depth + 1,
                                                 symbol: MailboxDisplay.folderSymbol(r.folder), all: all) }
                 }
                 .padding(.vertical, 6)
             }
             Divider()
-            HStack { Spacer(); Button("Cancel") { MailFolderUI.shared.moving = nil }.keyboardShortcut(.cancelAction) }.padding(12)
+            HStack { Spacer(); Button(L("Cancel")) { MailFolderUI.shared.moving = nil }.keyboardShortcut(.cancelAction) }.padding(12)
         }
         .frame(width: 340, height: 420)
     }

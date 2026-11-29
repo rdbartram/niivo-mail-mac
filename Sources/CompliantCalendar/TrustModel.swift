@@ -206,37 +206,37 @@ final class TrustModel {
 
     static func describe(_ r: ProbeResult) -> (text: String, ok: Bool?) {
         switch r {
-        case .yes: ("On", true)
-        case .no: ("Off", false)
-        case .unverified(let why): ("Couldn't verify (\(why))", nil)
+        case .yes: (L("On"), true)
+        case .no: (L("Off"), false)
+        case .unverified(let why): (L("Couldn't verify (%@)", why), nil)
         }
     }
 
     static func describe(_ s: CodeSignatureState) -> (text: String, ok: Bool?) {
         switch s {
-        case .notarized: ("Notarised", true)
-        case .signedNotNotarized: ("Signed, not notarised", nil)
-        case .adhoc: ("Ad-hoc (development build)", nil)
-        case .unsigned: ("Unsigned", nil)
-        case .invalid: ("Invalid signature", false)
-        case .unverified(let why): ("Couldn't verify (\(why))", nil)
+        case .notarized: (L("Notarised"), true)
+        case .signedNotNotarized: (L("Signed, not notarised"), nil)
+        case .adhoc: (L("Ad-hoc (development build)"), nil)
+        case .unsigned: (L("Unsigned"), nil)
+        case .invalid: (L("Invalid signature"), false)
+        case .unverified(let why): (L("Couldn't verify (%@)", why), nil)
         }
     }
 
     static func reasonText(_ code: String) -> String {
         switch code {
-        case "osBelowMinimum": return "macOS is older than your organisation requires"
-        case "fileVaultOff": return "FileVault is off"
-        case "sipOff": return "System Integrity Protection is off"
-        case "screenLockOff": return "Screen lock isn't required"
-        case "codeSignatureInvalid": return "This app's signature is invalid"
-        case "notNotarized": return "This build isn't notarised"
-        case "noSecureEnclave": return "No Secure Enclave: cache keys are protected by the Keychain only"
+        case "osBelowMinimum": return L("macOS is older than your organisation requires")
+        case "fileVaultOff": return L("FileVault is off")
+        case "sipOff": return L("System Integrity Protection is off")
+        case "screenLockOff": return L("Screen lock isn't required")
+        case "codeSignatureInvalid": return L("This app's signature is invalid")
+        case "notNotarized": return L("This build isn't notarised")
+        case "noSecureEnclave": return L("No Secure Enclave: cache keys are protected by the Keychain only")
         default:
-            if code.hasPrefix("fileVaultUnverified") { return "FileVault state couldn't be verified" }
-            if code.hasPrefix("sipUnverified") { return "SIP state couldn't be verified" }
-            if code.hasPrefix("screenLockUnverified") { return "Screen lock state couldn't be verified" }
-            if code.hasPrefix("secureEnclaveUnverified") { return "Secure Enclave state couldn't be verified" }
+            if code.hasPrefix("fileVaultUnverified") { return L("FileVault state couldn't be verified") }
+            if code.hasPrefix("sipUnverified") { return L("SIP state couldn't be verified") }
+            if code.hasPrefix("screenLockUnverified") { return L("Screen lock state couldn't be verified") }
+            if code.hasPrefix("secureEnclaveUnverified") { return L("Secure Enclave state couldn't be verified") }
             return code
         }
     }

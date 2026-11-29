@@ -49,30 +49,30 @@ struct OnboardingMailboxesStep: View {
         let mail = app.mail
         let m = mail.mailboxManager
         @Bindable var b = m
-        OnboardingTitle(title: "Shared and delegated mailboxes",
-                        lead: "Open a team mailbox or someone's mailbox you have access to. Microsoft 365 can't list them, so add each by address; access is checked first.")
-        OnboardingCard(label: "Open now") {
+        OnboardingTitle(title: L("Shared and delegated mailboxes"),
+                        lead: L("Open a team mailbox or someone's mailbox you have access to. Microsoft 365 can't list them, so add each by address; access is checked first."))
+        OnboardingCard(label: L("Open now")) {
             Text(MailboxOnboarding.summary(mail.mailboxes)).font(skin.sans(NV.Size.body)).foregroundStyle(skin.muted)
             ForEach(MailboxOnboarding.extra(mail.mailboxes), id: \.self) { mb in
                 HStack(spacing: 8) { MailboxBadge(mailbox: mb, size: 18); Text(MailboxDisplay.title(mb)).font(skin.sans(NV.Size.body)) }
             }
         }
-        OnboardingCard(label: "Add a mailbox") {
+        OnboardingCard(label: L("Add a mailbox")) {
             if mail.started && mail.sync != nil {
-                NField("name@company.com", text: $b.query, label: "Mailbox", style: .bordered, symbol: "tray.2") {
+                NField("name@company.com", text: $b.query, label: L("Mailbox"), style: .bordered, symbol: "tray.2") {
                     Task { if await m.add() { m.query = "" } }
                 }
-                Picker("Use as", selection: $b.kind) { ForEach(MailboxAccessKind.allCases, id: \.self) { Text($0.title).tag($0) } }
+                Picker(L("Use as"), selection: $b.kind) { ForEach(MailboxAccessKind.allCases, id: \.self) { Text($0.title).tag($0) } }
                     .fixedSize()
                 HStack {
-                    NButton(m.validating ? "Checking access…" : "Add mailbox", kind: .ghost) { Task { if await m.add() { m.query = "" } } }
+                    NButton(m.validating ? L("Checking access…") : L("Add mailbox"), kind: .ghost) { Task { if await m.add() { m.query = "" } } }
                         .disabled(m.validating || m.query.trimmingCharacters(in: .whitespaces).isEmpty)
                     Spacer()
                 }
                 if let e = m.error { Text(e).font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.danger) }
-                Text("Pinned mailboxes sync in the background; change that in Settings → Mail.").font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.muted)
+                Text(L("Pinned mailboxes sync in the background; change that in Settings → Mail.")).font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.muted)
             } else {
-                Text("Mail is still starting. You can add mailboxes later from the sidebar (Add mailbox…).")
+                Text(L("Mail is still starting. You can add mailboxes later from the sidebar (Add mailbox…)."))
                     .font(skin.sans(NV.Size.body)).foregroundStyle(skin.muted)
             }
         }
@@ -89,15 +89,15 @@ struct OnboardingOfflineStep: View {
         let mail = app.mail
         let t = mail.ai.trustPolicy
         let options = OfflineWindowOnboarding.options(maxDays: mail.maxWindowDays)
-        OnboardingTitle(title: "What stays on this Mac",
-                        lead: "niivo keeps recent mail encrypted on this Mac so it opens instantly and search works offline. Older mail still loads from the server.")
-        OnboardingCard(label: "History kept per mailbox") {
+        OnboardingTitle(title: L("What stays on this Mac"),
+                        lead: L("niivo keeps recent mail encrypted on this Mac so it opens instantly and search works offline. Older mail still loads from the server."))
+        OnboardingCard(label: L("History kept per mailbox")) {
             ForEach(mail.mailboxes, id: \.self) { mb in
                 HStack {
                     MailboxBadge(mailbox: mb, size: 18)
                     Text(MailboxDisplay.title(mb)).font(skin.sans(NV.Size.body))
                     Spacer()
-                    Picker("Keep", selection: Binding(get: { OfflineWindowOnboarding.clamp(mail.settings.window(for: mb), maxDays: mail.maxWindowDays) },
+                    Picker(L("Keep"), selection: Binding(get: { OfflineWindowOnboarding.clamp(mail.settings.window(for: mb), maxDays: mail.maxWindowDays) },
                                                       set: { w in
                                                           let c = OfflineWindowOnboarding.clamp(w, maxDays: mail.maxWindowDays)
                                                           Task { await mail.setWindow(c, for: mb) }
@@ -109,10 +109,10 @@ struct OnboardingOfflineStep: View {
                 }
             }
             if mail.maxWindowDays < 3650 {
-                Text("Your organisation's policy caps history at \(mail.maxWindowDays) days.").font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.muted)
+                Text(L("Your organisation's policy caps history at %lld days.", mail.maxWindowDays)).font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.muted)
             }
         }
-        OnboardingCard(label: "Message bodies") {
+        OnboardingCard(label: L("Message bodies")) {
             Text(OfflineWindowOnboarding.bodiesNote(allowOfflineBodies: t.allowOfflineBodies,
                                                     allowOfflineBodiesForLabelled: t.allowOfflineBodiesForLabelled))
                 .font(skin.sans(NV.Size.body)).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
@@ -131,10 +131,10 @@ struct OnboardingNotificationsStep: View {
         let st = OnboardingPlatformState.shared
         let s = MailNotifier.shared.settings(mail)
         let status = NotificationOnboarding.status(st.permission, enabledInNiivo: s.enabled)
-        OnboardingTitle(title: "Notifications",
-                        lead: "Get a notification for new mail. Labelled, private and encrypted mail only says \u{201C}New confidential message\u{201D}.")
-        OnboardingCard(label: "New mail") {
-            Toggle("Notify me about new mail in the Inbox", isOn: Binding(get: { s.enabled }, set: { on in
+        OnboardingTitle(title: L("Notifications"),
+                        lead: L("Get a notification for new mail. Labelled, private and encrypted mail only says \u{201C}New confidential message\u{201D}."))
+        OnboardingCard(label: L("New mail")) {
+            Toggle(L("Notify me about new mail in the Inbox"), isOn: Binding(get: { s.enabled }, set: { on in
                 var n = s; n.enabled = on
                 Task {
                     await mail.update { $0.notifications = n }
@@ -147,11 +147,11 @@ struct OnboardingNotificationsStep: View {
             Text(status.text).font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 switch status.action {
-                case .ask: NButton("Allow notifications", kind: .ghost) { st.ask() }
-                case .openSystemSettings: NButton("Open Notification settings", kind: .ghost) { NSWorkspace.shared.open(NotificationOnboarding.settingsURL) }
+                case .ask: NButton(L("Allow notifications"), kind: .ghost) { st.ask() }
+                case .openSystemSettings: NButton(L("Open Notification settings"), kind: .ghost) { NSWorkspace.shared.open(NotificationOnboarding.settingsURL) }
                 case .none: EmptyView()
                 }
-                if st.permission != .unavailable { NButton("Check again", kind: .ghost) { st.refreshPermission() } }
+                if st.permission != .unavailable { NButton(L("Check again"), kind: .ghost) { st.refreshPermission() } }
                 Spacer()
             }
         }

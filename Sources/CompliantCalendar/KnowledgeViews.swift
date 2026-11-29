@@ -212,8 +212,8 @@ struct KnowledgeAnswerCard: View {
     private func pick(_ c: KnowledgeCandidate) { KnowledgeHub.shared.open(person: c.key, mail: app.mail, openWindow: openWindow) }
 
     static func range(_ a: Date, _ b: Date) -> String {
-        let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .none
-        let x = f.string(from: a), y = f.string(from: b)
+        let f = MailRegionalFormat(nil)
+        let x = f.shortDate(a), y = f.shortDate(b)
         return x == y ? x : x + " – " + y
     }
 }
@@ -230,7 +230,7 @@ struct KnowledgeThreadLines: View {
                         Text(t.subject.isEmpty ? L("(subject hidden by its label)") : t.subject).lineLimit(1)
                         if t.count > 1 { Text("\(t.count)").foregroundStyle(.secondary) }
                         Spacer()
-                        Text(t.last, style: .date).foregroundStyle(.secondary)
+                        Text(A11yPrefs.shared.regional.shortDate(t.last)).foregroundStyle(.secondary)
                     }
                     .font(.caption).contentShape(Rectangle())
                 }
@@ -326,7 +326,7 @@ struct KnowledgeFileLines: View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(files) { f in
                 Button { app.mail.reveal(messageId: f.messageId) } label: {
-                    HStack { Image(systemName: "doc").accessibilityHidden(true); Text(f.name).lineLimit(1); Spacer(); Text(f.date, style: .date).foregroundStyle(.secondary) }
+                    HStack { Image(systemName: "doc").accessibilityHidden(true); Text(f.name).lineLimit(1); Spacer(); Text(A11yPrefs.shared.regional.shortDate(f.date)).foregroundStyle(.secondary) }
                         .font(.caption).contentShape(Rectangle())
                 }.buttonStyle(.plain).help(L("Show the mail with this file"))
             }
@@ -353,7 +353,7 @@ struct KnowledgeMeetingLines: View {
                         Image(systemName: "calendar").accessibilityHidden(true)
                         Text(p.redactDetails ? L("Meeting") : e.subject).lineLimit(1)
                         Spacer()
-                        Text(e.start, style: .date).foregroundStyle(.secondary)
+                        Text(A11yPrefs.shared.regional.shortDate(e.start)).foregroundStyle(.secondary)
                     }.font(.caption)
                 }
             }
@@ -408,7 +408,7 @@ struct KnowledgePromises: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(ps) { pr in
                     HStack { Image(systemName: "checkmark.circle").accessibilityHidden(true); Text(pr.title).lineLimit(1); Spacer()
-                        if let d = pr.due { Text(d, style: .date).foregroundStyle(.secondary) } }.font(.caption)
+                        if let d = pr.due { Text(A11yPrefs.shared.regional.shortDate(d)).foregroundStyle(.secondary) } }.font(.caption)
                 }
             }
         }

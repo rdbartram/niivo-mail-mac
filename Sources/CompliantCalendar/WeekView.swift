@@ -186,18 +186,18 @@ struct WeekView: View {
 
     private func allDayStrip(_ cols: [GridColumn], _ colW: CGFloat) -> some View {
         HStack(alignment: .top, spacing: 0) {
-            Text("all-day").font(.caption2).foregroundStyle(.tertiary).frame(width: gutter, alignment: .trailing).padding(.trailing, 6)
+            Text(L("all-day")).font(.caption2).foregroundStyle(.tertiary).frame(width: gutter, alignment: .trailing).padding(.trailing, 6)
             ForEach(Array(cols.enumerated()), id: \.offset) { _, col in
                 let next = Calendar.current.date(byAdding: .day, value: 1, to: col.day)!
                 VStack(spacing: 2) {
                     ForEach(events(in: col).filter { $0.isAllDay && $0.start < next && $0.end > col.day }) { e in
                         let c = model.tint(for: e)
-                        Text(model.policy(for: e).redactDetails ? "Private" : e.subject)
+                        Text(model.policy(for: e).redactDetails ? L("Private") : e.subject)
                             .font(.caption.weight(.medium)).lineLimit(1)
                             .padding(.horizontal, colW > 40 ? 6 : 2).padding(.vertical, 2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(c.opacity(0.22), in: RoundedRectangle(cornerRadius: 4))
-                            .help(model.policy(for: e).redactDetails ? "Private" : e.subject)
+                            .help(model.policy(for: e).redactDetails ? L("Private") : e.subject)
                             .meetingActions(e, model.policy(for: e))
                             .onTapGesture { model.selectedEventId = e.id }
                     }
@@ -408,7 +408,7 @@ struct EventBlock: View {
                     if let l = policy.label { LabelGlyph(label: l) }
                     // Unknown label id: not proven ours (events carry no provenance) → no glyph (LabelProvenance.swift).
                     if width > 34 {
-                        Text(policy.redactDetails ? "Private appointment" : e.subject)
+                        Text(policy.redactDetails ? L("Private appointment") : e.subject)
                             .font(t.font(11.5, t.titleWeight)).lineLimit(width > 90 ? 2 : 1)
                     }
                     if !policy.redactDetails, width > 70 { EventCategoryDots(names: e.categories ?? []) }   // CALENDAR-HOOK
@@ -434,9 +434,9 @@ struct EventBlock: View {
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 3) {
                 if !policy.redactDetails, e.onlineMeetingURL != nil, width > 50 {
-                    NSymbol("video.fill", size: 8.5, label: "Online meeting").foregroundStyle(tint)
+                    NSymbol("video.fill", size: 8.5, label: L("Online meeting")).foregroundStyle(tint)
                 }
-                if e.pendingSync { Circle().fill(.orange).frame(width: 6, height: 6).help("Waiting to sync") }
+                if e.pendingSync { Circle().fill(.orange).frame(width: 6, height: 6).help(L("Waiting to sync")) }
             }.padding(4)
         }
         .clipShape(RoundedRectangle(cornerRadius: t.corner, style: .continuous))
@@ -477,7 +477,7 @@ struct EventBlock: View {
                     onDrop(Int((v.translation.width / colW).rounded()), mins)
                 }
         )
-        .help("\(owner?.ownerDisplay ?? "") · " + (policy.redactDetails ? "Private appointment" : e.subject) + (editable ? " — drag to move, drag the bottom edge to resize" : (model.canRemove(e) ? " — invitation (decline only)" : " — view only")))
+        .help("\(owner?.ownerDisplay ?? "") · " + (policy.redactDetails ? L("Private appointment") : e.subject) + (editable ? " — " + L("drag to move, drag the bottom edge to resize") : (model.canRemove(e) ? " — " + L("invitation (decline only)") : " — " + L("view only"))))
         .animation(.snappy(duration: 0.18), value: snapped)
     }
 }
@@ -514,7 +514,7 @@ struct CreateLane: View {
                         model.newEvent(start: date(g.startMinute), end: date(g.endMinute), calendar: target)
                     }
             )
-            .help(target == nil ? "View only" : "Drag to create an event in \(target!.ownerDisplay)’s calendar")
+            .help(target == nil ? L("View only") : L("Drag to create an event in %@’s calendar", target!.ownerDisplay))
     }
 }
 

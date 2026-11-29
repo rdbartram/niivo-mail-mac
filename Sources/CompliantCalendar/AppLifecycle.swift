@@ -59,7 +59,7 @@ final class AppLifecycle {
     var launchAtLoginNote: String? {
         _ = launchAtLoginTick
         if let launchAtLoginError { return launchAtLoginError }
-        if SMAppService.mainApp.status == .requiresApproval { return "Approve niivo mail in System Settings › General › Login Items." }
+        if SMAppService.mainApp.status == .requiresApproval { return L("Approve niivo mail in System Settings › General › Login Items.") }
         return nil
     }
 
@@ -69,8 +69,8 @@ final class AppLifecycle {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
             launchAtLoginError = Bundle.main.bundleIdentifier == nil
-                ? "Launch at login needs the app bundle; this build can't register."
-                : "Couldn't change the login item: \(error.localizedDescription)"
+                ? L("Launch at login needs the app bundle; this build can't register.")
+                : L("Couldn't change the login item: %@", error.localizedDescription)
         }
         launchAtLoginTick += 1
     }
@@ -175,7 +175,7 @@ final class AppLifecycle {
         if mail.composer != nil {
             if !waitingToastShown {
                 waitingToastShown = true
-                mail.toast(MailToast(text: "Close the open message to start the one from the link", symbol: "envelope"))
+                mail.toast(MailToast(text: L("Close the open message to start the one from the link"), symbol: "envelope"))
             }
             return false
         }
@@ -213,11 +213,11 @@ final class AppLifecycle {
     func makeDefaultMailApp() {
         defaultMailError = nil
         guard Bundle.main.bundleIdentifier != nil, Bundle.main.bundleURL.pathExtension == "app" else {
-            defaultMailError = "Only the app bundle can be the default mail app."; return
+            defaultMailError = L("Only the app bundle can be the default mail app."); return
         }
         Task { @MainActor in
             do { try await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: "mailto") }
-            catch { self.defaultMailError = "macOS didn't accept the change: \(error.localizedDescription)" }
+            catch { self.defaultMailError = L("macOS didn't accept the change: %@", error.localizedDescription) }
             self.defaultMailTick += 1
         }
     }
@@ -280,7 +280,7 @@ final class AppLifecycle {
             await model.mail.sync?.clearAuthChallenge()
             await model.mail.syncNow()
         } catch {
-            if interactive { reauthError = "Sign-in didn't complete. Try again." }
+            if interactive { reauthError = L("Sign-in didn't complete. Try again.") }
             mailTokenFailed(error)
         }
     }
@@ -327,10 +327,10 @@ struct SyncStatusRow: View {
                     .help(detail(h))
                 Spacer(minLength: 4)
                 if h.needsSignIn {
-                    Button(lc.reauthInFlight ? "Signing in…" : "Sign in again") { Task { await lc.reauthenticate(interactive: true) } }
+                    Button(lc.reauthInFlight ? L("Signing in…") : L("Sign in again")) { Task { await lc.reauthenticate(interactive: true) } }
                         .controlSize(.small).disabled(lc.reauthInFlight)
                 } else if h == .offline || isError(h) {
-                    Button("Retry") { Task { await app.mail.syncNow() } }.controlSize(.small).buttonStyle(.borderless)
+                    Button(L("Retry")) { Task { await app.mail.syncNow() } }.controlSize(.small).buttonStyle(.borderless)
                 }
             }
             .font(skin.brand ? skin.mono(NV.Size.labelSm) : .caption)
@@ -362,11 +362,11 @@ struct SyncStatusRow: View {
     }
     private func detail(_ h: MailSyncHealth) -> String {
         switch h {
-        case .claimsChallenge: "Continuous Access Evaluation: your session was revoked or a policy changed. Mail resumes after you sign in."
-        case .authRequired: "Microsoft 365 no longer accepts this session. Mail resumes after you sign in."
+        case .claimsChallenge: L("Continuous Access Evaluation: your session was revoked or a policy changed. Mail resumes after you sign in.")
+        case .authRequired: L("Microsoft 365 no longer accepts this session. Mail resumes after you sign in.")
         case .error(let m): m
-        case .throttled: "Exchange Online asked us to slow down (HTTP 429 Retry-After). Mail resumes automatically."
-        case .offline: "Showing mail cached on this Mac. Changes are queued and sent when you're back online."
+        case .throttled: L("Exchange Online asked us to slow down (HTTP 429 Retry-After). Mail resumes automatically.")
+        case .offline: L("Showing mail cached on this Mac. Changes are queued and sent when you're back online.")
         default: ""
         }
     }
@@ -380,11 +380,11 @@ struct MenuBarMailSection: View {
         if app.mail.started {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("Mail").font(.headline)
+                    Text(L("Mail")).font(.headline)
                     Spacer()
                     let n = MailNotifier.shared.unreadCount
-                    Text(n == 0 ? "No unread mail" : "\(n) unread").font(.caption).foregroundStyle(.secondary)
-                    Button("Open Mail") { app.section = .mail; AppLifecycle.shared.ensureMainWindow() }
+                    Text(n == 0 ? L("No unread mail") : L("%lld unread", n)).font(.caption).foregroundStyle(.secondary)
+                    Button(L("Open Mail")) { app.section = .mail; AppLifecycle.shared.ensureMainWindow() }
                         .buttonStyle(.borderless).controlSize(.small)
                 }
                 .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 4)
@@ -415,14 +415,14 @@ struct MailboxNotificationRulePicker: View {
         let mail = app.mail
         let s = MailNotifier.shared.settings(mail)
         let rules = MailNotificationRule.allCases.filter { $0 != .vip || MailNotifier.shared.vipLookup != nil }
-        Picker("Notify for", selection: Binding<MailNotificationRule?>(
+        Picker(L("Notify for"), selection: Binding<MailNotificationRule?>(
             get: { s.mailboxRules[mailbox] },
             set: { r in saveNotificationSettings(mail) { $0.mailboxRules[mailbox] = r } })) {
-            Text("Default (as above)").tag(MailNotificationRule?.none)
-            ForEach(rules, id: \.self) { r in Text(r.title).tag(Optional(r)) }
+            Text(L("Default (as above)")).tag(MailNotificationRule?.none)
+            ForEach(rules, id: \.self) { r in Text(L(r.title)).tag(Optional(r)) }
         }
         .padding(.leading, 26)
-        .accessibilityLabel("Notifications for \(MailboxDisplay.title(mailbox))")
+        .accessibilityLabel(L("Notifications for %@", MailboxDisplay.title(mailbox)))
     }
 }
 
@@ -438,8 +438,8 @@ struct NotificationFolderPicker: View {
             (mail.folders[mb] ?? []).filter { f in f.wellKnown.map { !Self.excluded.contains($0) } ?? true }
         }
         let chosen = candidates.filter { s.folderIds.contains($0.id) }
-        LabeledContent("Also notify for folders") {
-            Menu(chosen.isEmpty ? "None" : chosen.map(\.displayName).joined(separator: ", ")) {
+        LabeledContent(L("Also notify for folders")) {
+            Menu(chosen.isEmpty ? L("None") : chosen.map(\.displayName).joined(separator: ", ")) {
                 ForEach(candidates) { f in
                     Toggle(isOn: Binding(get: { s.folderIds.contains(f.id) }, set: { on in
                         saveNotificationSettings(mail) { if on { $0.folderIds.insert(f.id) } else { $0.folderIds.remove(f.id) } }
@@ -449,7 +449,7 @@ struct NotificationFolderPicker: View {
                         Text(f.mailbox == "me" ? f.displayName : "\(f.displayName) — \(MailboxDisplay.title(f.mailbox))")
                     }
                 }
-                if candidates.isEmpty { Text("No other folders synced yet") }
+                if candidates.isEmpty { Text(L("No other folders synced yet")) }
             }
             .fixedSize()
         }
@@ -460,18 +460,18 @@ struct NotificationFolderPicker: View {
 struct AppLifecycleSettingsSection: View {
     var body: some View {
         let lc = AppLifecycle.shared
-        Section("App") {
-            Toggle("Open niivo mail when I log in", isOn: Binding(get: { lc.launchAtLogin }, set: { lc.setLaunchAtLogin($0) }))
+        Section(L("App")) {
+            Toggle(L("Open niivo mail when I log in"), isOn: Binding(get: { lc.launchAtLogin }, set: { lc.setLaunchAtLogin($0) }))
             if let n = lc.launchAtLoginNote { Text(n).font(.caption).foregroundStyle(.secondary) }
-            Toggle("Keep running in the menu bar when the last window closes",
+            Toggle(L("Keep running in the menu bar when the last window closes"),
                    isOn: Binding(get: { lc.keepRunningInMenuBar }, set: { lc.keepRunningInMenuBar = $0 }))
-            Text("Mail keeps syncing in the background (the Inbox every 2 minutes, everything every 5) so notifications and the counts stay current. Nothing syncs while the app is locked.")
+            Text(L("Mail keeps syncing in the background (the Inbox every 2 minutes, everything every 5) so notifications and the counts stay current. Nothing syncs while the app is locked."))
                 .font(.caption).foregroundStyle(.secondary)
-            LabeledContent("Default mail app") {
+            LabeledContent(L("Default mail app")) {
                 HStack {
-                    Text(lc.isDefaultMailApp ? "niivo mail" : (lc.defaultMailAppName ?? "None"))
+                    Text(lc.isDefaultMailApp ? "niivo mail" : (lc.defaultMailAppName ?? L("None")))
                     if !lc.isDefaultMailApp {
-                        Button("Make niivo mail the default mail app") { lc.makeDefaultMailApp() }
+                        Button(L("Make niivo mail the default mail app")) { lc.makeDefaultMailApp() }
                     }
                 }
             }

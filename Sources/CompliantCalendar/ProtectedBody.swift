@@ -43,18 +43,18 @@ struct ProtectedBodyView: View {
             MailWebView(html: MailHTML.document(html, noSelect: !allowCopy, dark: colorScheme == .dark, brand: skin.brand),
                         allowRemote: false, allowCopy: allowCopy, allowPrint: allowPrint, allowExport: allowExport, onKey: onKey)
         case .decrypting:
-            placeholder(glyph: "lock.shield", title: "Protected message — decrypting…", detail: nil, busy: true)
+            placeholder(glyph: "lock.shield", title: L("Protected message — decrypting…"), detail: nil, busy: true)
         case .notPermitted:
-            placeholder(glyph: "lock.shield", title: "You don't have rights to view this message.",
-                        detail: "Its protection doesn't grant your account the View right.", busy: false)
+            placeholder(glyph: "lock.shield", title: L("You don't have rights to view this message."),
+                        detail: L("Its protection doesn't grant your account the View right."), busy: false)
         case .unavailable(let reason):
-            placeholder(glyph: "lock.shield", title: "Protected message", detail: reason, busy: false)
+            placeholder(glyph: "lock.shield", title: L("Protected message"), detail: reason, busy: false)
         case .retryable(let reason):
-            placeholder(glyph: "exclamationmark.shield", title: "Couldn't open this protected message", detail: reason, busy: false,
-                        action: onRetry.map { ("Try again", $0) })
+            placeholder(glyph: "exclamationmark.shield", title: L("Couldn't open this protected message"), detail: reason, busy: false,
+                        action: onRetry.map { (L("Try again"), $0) })
         case .needsAccess(let reason):
-            placeholder(glyph: "person.badge.key", title: "Rights Management needs you to sign in", detail: reason, busy: false,
-                        action: onGrantAccess.map { ("Grant access…", $0) })
+            placeholder(glyph: "person.badge.key", title: L("Rights Management needs you to sign in"), detail: reason, busy: false,
+                        action: onGrantAccess.map { (L("Grant access…"), $0) })
         }
     }
 
@@ -71,9 +71,9 @@ struct ProtectedBodyView: View {
             if let action { Button(action.0, action: action.1).controlSize(.small) }
             if let outlookLink {
                 Link(destination: outlookLink) {
-                    if skin.brand { MonoLabel("Open in Outlook →", color: skin.accentInk) } else { Text("Open in Outlook").font(.callout) }
+                    if skin.brand { MonoLabel(L("Open in Outlook →"), color: skin.accentInk) } else { Text(L("Open in Outlook")).font(.callout) }
                 }
-                .help("Opens this item in Outlook on the web")
+                .help(L("Opens this item in Outlook on the web"))
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
@@ -88,13 +88,13 @@ struct ProtectedMessagesSettings: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        Section("Protected messages") {
-            Toggle("Decrypt protected messages on this Mac (MIP SDK)",
+        Section(L("Protected messages")) {
+            Toggle(L("Decrypt protected messages on this Mac (MIP SDK)"),
                    isOn: Binding(get: { app.protectedDecryptEnabled }, set: { app.protectedDecryptEnabled = $0 }))
-            Text("Opens mail encrypted with a sensitivity label (or Encrypt / Do Not Forward) here instead of only in Outlook. "
-                 + "The message is decrypted in memory with Microsoft's Information Protection SDK, using your account's "
-                 + "Rights Management licence; its rights decide copy, print, reply, forward, screenshots and AI. "
-                 + "Decrypted content is never stored on this Mac, indexed for search or sent to AI.")
+            Text(L("Opens mail encrypted with a sensitivity label (or Encrypt / Do Not Forward) here instead of only in Outlook. ")
+                 + L("The message is decrypted in memory with Microsoft's Information Protection SDK, using your account's ")
+                 + L("Rights Management licence; its rights decide copy, print, reply, forward, screenshots and AI. ")
+                 + L("Decrypted content is never stored on this Mac, indexed for search or sent to AI."))
                 .font(.caption).foregroundStyle(.secondary)
             if app.protectedDecryptEnabled {
                 LabeledContent("MIP SDK") { Text(app.protectedBridgeStatus).font(.caption) }

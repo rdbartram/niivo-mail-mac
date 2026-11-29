@@ -51,9 +51,9 @@ final class AppDiagnostics: NSObject, MXMetricManagerSubscriber, @unchecked Send
 /// Mail Settings → Diagnostics.
 struct DiagnosticsSettingsSection: View {
     var body: some View {
-        Section("Diagnostics") {
+        Section(L("Diagnostics")) {
             HStack {
-                Button("Reveal diagnostics") {
+                Button(L("Reveal diagnostics")) {
                     let d = AppDiagnostics.shared.log
                     Task.detached(priority: .userInitiated) {
                         let target = d.files.last ?? d.dir
@@ -62,19 +62,19 @@ struct DiagnosticsSettingsSection: View {
                         await MainActor.run { NSWorkspace.shared.activateFileViewerSelecting([target]) }
                     }
                 }
-                Button("Copy diagnostics") {
+                Button(L("Copy diagnostics")) {
                     let d = AppDiagnostics.shared.log
                     Task.detached(priority: .userInitiated) {
                         let text = d.text()
                         await MainActor.run {
                             NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(text.isEmpty ? "(no diagnostics recorded)" : text, forType: .string)
+                            NSPasteboard.general.setString(text.isEmpty ? L("(no diagnostics recorded)") : text, forType: .string)
                         }
                     }
                 }
                 Spacer()
             }
-            Text("A small local log of launches, crashes and hangs (versions, signal and exception type, code offsets). No subjects, addresses, message text or file paths, and nothing is sent anywhere: copy it into a support request yourself if you want to.")
+            Text(L("A small local log of launches, crashes and hangs (versions, signal and exception type, code offsets). No subjects, addresses, message text or file paths, and nothing is sent anywhere: copy it into a support request yourself if you want to."))
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

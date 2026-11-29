@@ -15,7 +15,7 @@ import MailCore
     static func exportICS(_ e: CalendarEvent, app: AppModel) {
         let p = PurviewEventPolicy.adjusted(app.policy(for: e), eventId: e.id)
         if let why = ICSExportGate.reason(p, deviceCopyOut: app.trust.effectivePolicy.allowCopyOut) {
-            CalendarNotice.show("The event can't be exported", why); return
+            CalendarNotice.show(L("The event can't be exported"), why); return
         }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "ics") ?? .data]
@@ -25,7 +25,7 @@ import MailCore
         let text = ICSWriter.calendar([e], zone: nil, now: Date(), calendar: .current)
         Task.detached(priority: .userInitiated) {
             do { try Data(text.utf8).write(to: dest, options: .atomic) }
-            catch { await MainActor.run { CalendarNotice.show("The event couldn't be saved", "Check the folder and try again.") } }
+            catch { await MainActor.run { CalendarNotice.show(L("The event couldn't be saved"), L("Check the folder and try again.")) } }
         }
     }
 }
@@ -33,7 +33,7 @@ import MailCore
 @MainActor enum CalendarNotice {
     static func show(_ title: String, _ text: String) {
         let a = NSAlert(); a.messageText = title; a.informativeText = text; a.alertStyle = .warning
-        a.addButton(withTitle: "OK")
+        a.addButton(withTitle: L("OK"))
         if let w = NSApp.keyWindow { a.beginSheetModal(for: w) } else { a.runModal() }
     }
 }
@@ -121,18 +121,18 @@ import MailCore
 
     func subscribe(_ app: AppModel) {
         guard let url = ICSSubscription.normalisedURL(subscribeDraft) else {
-            subscribeError = "Enter an https:// or webcal:// calendar address."; return
+            subscribeError = L("Enter an https:// or webcal:// calendar address."); return
         }
-        guard let store = app.extrasStore else { subscribeError = "The calendar store isn't open."; return }
+        guard let store = app.extrasStore else { subscribeError = L("The calendar store isn't open."); return }
         let key = url.absoluteString
-        if subscriptions.contains(key) { subscribeError = "That calendar is already subscribed."; return }
+        if subscriptions.contains(key) { subscribeError = L("That calendar is already subscribed."); return }
         subscribing = true; subscribeError = nil
         let g = gen
         Task {
             let parsed = await Self.download(url)
             guard g == gen else { return }
             subscribing = false
-            guard let parsed else { subscribeError = "That address didn't return a calendar file."; return }
+            guard let parsed else { subscribeError = L("That address didn't return a calendar file."); return }
             subscriptions.append(key)
             persist(store)
             feeds[key] = parsed
@@ -154,7 +154,7 @@ import MailCore
             let parsed = await Self.download(url)
             guard g == gen, subscriptions.contains(key) else { return }
             if let parsed { feeds[key] = parsed; feedErrors[key] = nil; app.reload() }
-            else { feedErrors[key] = "Couldn't refresh" }
+            else { feedErrors[key] = L("Couldn't refresh") }
         }
     }
 
@@ -197,7 +197,7 @@ import MailCore
     }
 
     /// Display name of a feed (host only: the path / query may hold a token).
-    static func displayName(_ key: String) -> String { URL(string: key)?.host ?? "Subscribed calendar" }
+    static func displayName(_ key: String) -> String { URL(string: key)?.host ?? L("Subscribed calendar") }
 }
 
 struct SubscribeCalendarSheet: View {
@@ -205,8 +205,8 @@ struct SubscribeCalendarSheet: View {
     var body: some View {
         let o = OverlayCalendarsModel.shared
         VStack(alignment: .leading, spacing: 12) {
-            Text("Subscribe to a Calendar").font(.headline)
-            Text("A read-only calendar from an https:// or webcal:// address. It's shown beside your calendars and isn't added to Exchange.")
+            Text(L("Subscribe to a Calendar")).font(.headline)
+            Text(L("A read-only calendar from an https:// or webcal:// address. It's shown beside your calendars and isn't added to Exchange."))
                 .font(.callout).foregroundStyle(.secondary)
             TextField("https://…/calendar.ics", text: Bindable(o).subscribeDraft).textFieldStyle(.roundedBorder).frame(minWidth: 380)
             if let e = o.subscribeError { Text(e).font(.caption).foregroundStyle(.red) }
@@ -218,14 +218,14 @@ struct SubscribeCalendarSheet: View {
                         Text(OverlayCalendarsModel.displayName(s))
                         if let err = o.feedErrors[s] { Text(err).font(.caption).foregroundStyle(.orange) }
                         Spacer()
-                        Button("Remove") { o.unsubscribe(s, model) }
+                        Button(L("Remove")) { o.unsubscribe(s, model) }
                     }.font(.callout)
                 }
             }
             HStack {
                 Spacer()
-                Button("Cancel") { o.showSubscribe = false }.keyboardShortcut(.cancelAction)
-                Button(o.subscribing ? "Subscribing…" : "Subscribe") { o.subscribe(model) }
+                Button(L("Cancel")) { o.showSubscribe = false }.keyboardShortcut(.cancelAction)
+                Button(o.subscribing ? L("Subscribing…") : L("Subscribe")) { o.subscribe(model) }
                     .keyboardShortcut(.defaultAction).disabled(o.subscribing || o.subscribeDraft.isEmpty)
             }
         }
@@ -238,14 +238,14 @@ struct Calendar02Commands: View {
     var model: AppModel
     var body: some View {
         let o = OverlayCalendarsModel.shared
-        Menu("Holiday Calendars") {
+        Menu(L("Holiday Calendars")) {
             ForEach(HolidayRegion.allCases) { r in
-                Toggle(r.title, isOn: Binding(get: { o.isOn(r) }, set: { _ in o.toggle(r, model) }))
+                Toggle(L(r.title), isOn: Binding(get: { o.isOn(r) }, set: { _ in o.toggle(r, model) }))
             }
         }
-        Toggle("Birthdays (Contacts)", isOn: Binding(get: { o.birthdaysOn }, set: { o.setBirthdays($0, model) }))
-        Button("Subscribe to Calendar…") { model.section = .calendar; o.load(model); o.subscribeError = nil; o.showSubscribe = true }
-        Button("Print Calendar…") { model.section = .calendar; CalendarPrinter.print(model) }
+        Toggle(L("Birthdays (Contacts)"), isOn: Binding(get: { o.birthdaysOn }, set: { o.setBirthdays($0, model) }))
+        Button(L("Subscribe to Calendar…")) { model.section = .calendar; o.load(model); o.subscribeError = nil; o.showSubscribe = true }
+        Button(L("Print Calendar…")) { model.section = .calendar; CalendarPrinter.print(model) }
     }
 }
 
@@ -254,7 +254,7 @@ struct Calendar02Commands: View {
 @MainActor enum CalendarPrinter {
     static func print(_ app: AppModel) {
         if let why = CalendarPrint.refusal(devicePrint: app.trust.effectivePolicy.allowPrint) {
-            CalendarNotice.show("The calendar can't be printed", why); return
+            CalendarNotice.show(L("The calendar can't be printed"), why); return
         }
         let range = app.visibleRange
         let fmt = A11yPrefs.shared.regional
@@ -287,7 +287,7 @@ struct CalendarPrintView: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(doc.headerMarkings, id: \.self) { Text($0).font(.system(size: 10, weight: .semibold)).frame(maxWidth: .infinity) }
             Text(doc.title).font(.system(size: 16, weight: .semibold))
-            if doc.days.isEmpty { Text("Nothing scheduled.").font(.system(size: 11)) }
+            if doc.days.isEmpty { Text(L("Nothing scheduled.")).font(.system(size: 11)) }
             ForEach(Array(doc.days.enumerated()), id: \.offset) { _, d in
                 VStack(alignment: .leading, spacing: 3) {
                     Text(d.title).font(.system(size: 12, weight: .semibold))
@@ -304,7 +304,7 @@ struct CalendarPrintView: View {
                 }
             }
             if doc.withheld > 0 {
-                Text("\(doc.withheld) item\(doc.withheld == 1 ? "" : "s") shown as time only: their label or privacy setting doesn't allow printing details.")
+                Text(L("%lld items shown as time only: their label or privacy setting doesn't allow printing details.", doc.withheld))
                     .font(.system(size: 9)).foregroundStyle(.black.opacity(0.6))
             }
             ForEach(doc.footerMarkings, id: \.self) { Text($0).font(.system(size: 9)).frame(maxWidth: .infinity) }
@@ -330,14 +330,14 @@ struct EventInspectorExtras: View {
         let briefWhy = b.unavailable(event, policy: policy, app: model)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                if OverlayCalendar.isOverlay(event) { Tag("Read-only calendar") }
-                Button { CalendarExport.exportICS(event, app: model) } label: { NLabel("Export .ics…", systemImage: "square.and.arrow.up") }
-                    .modifier(BrandButton()).disabled(exportWhy != nil).help(exportWhy ?? "Save this event as a calendar file")
+                if OverlayCalendar.isOverlay(event) { Tag(L("Read-only calendar")) }
+                Button { CalendarExport.exportICS(event, app: model) } label: { NLabel(L("Export .ics…"), systemImage: "square.and.arrow.up") }
+                    .modifier(BrandButton()).disabled(exportWhy != nil).help(exportWhy ?? L("Save this event as a calendar file"))
                 if !OverlayCalendar.isOverlay(event) {
                     Button { b.run(event, policy: policy, app: model) } label: {
-                        NLabel(b.busy && b.eventId == event.id ? "Briefing…" : "Brief me", systemImage: "sparkles")
+                        NLabel(b.busy && b.eventId == event.id ? L("Briefing…") : L("Brief me"), systemImage: "sparkles")
                     }
-                    .modifier(BrandButton()).disabled(briefWhy != nil || b.busy).help(briefWhy ?? "A short brief from the attendees' recent mail and open promises")
+                    .modifier(BrandButton()).disabled(briefWhy != nil || b.busy).help(briefWhy ?? L("A short brief from the attendees' recent mail and open promises"))
                 }
                 Spacer()
             }
@@ -360,11 +360,11 @@ struct EventInspectorExtras: View {
 
     /// nil when the button may run; otherwise why not.
     func unavailable(_ e: CalendarEvent, policy: ContentPolicy, app: AppModel) -> String? {
-        guard let a = app.mail.ai.assistant else { return "Set up AI and open mail first" }
-        guard let p = a.route(.meetingBrief) else { return "AI isn't available for this under your organisation's policy" }
+        guard let a = app.mail.ai.assistant else { return L("Set up AI and open mail first") }
+        guard let p = a.route(.meetingBrief) else { return L("AI isn't available for this under your organisation's policy") }
         switch a.gate.eventExposure(policy, tier: p.tier) {
-        case .excluded: return "This event can't be shared with AI"
-        case .metadata: return "This event's label lets AI see only its time"
+        case .excluded: return L("This event can't be shared with AI")
+        case .metadata: return L("This event's label lets AI see only its time")
         case .content: return nil
         }
     }
@@ -409,7 +409,7 @@ struct EventInspectorExtras: View {
                 self.brief = r
             } catch {
                 guard self.eventId == id else { return }
-                self.error = (error as? AIAssistError)?.description ?? "The brief couldn't be made."
+                self.error = (error as? AIAssistError)?.description ?? L("The brief couldn't be made.")
             }
             self.busy = false
         }
@@ -421,9 +421,9 @@ struct MeetingBriefView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Brief").font(.headline)
+                Text(L("Brief")).font(.headline)
                 Spacer()
-                Button { model.close() } label: { NSymbol("xmark") }.buttonStyle(.borderless).help("Close the brief")
+                Button { model.close() } label: { NSymbol("xmark") }.buttonStyle(.borderless).help(L("Close the brief"))
             }
             if model.busy { ProgressView().controlSize(.small) }
             if let e = model.error { Text(e).font(.callout).foregroundStyle(.secondary) }
@@ -433,15 +433,15 @@ struct MeetingBriefView: View {
                     Text("• " + p.text + (p.cites.isEmpty ? "" : " " + p.cites.map { "[\($0)]" }.joined())).font(.callout)
                 }
                 if !b.agenda.isEmpty {
-                    Text("Agenda").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(L("Agenda")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     ForEach(Array(b.agenda.enumerated()), id: \.offset) { i, a in Text("\(i + 1). \(a)").font(.callout) }
                 }
                 if !b.openItems.isEmpty {
-                    Text("Open").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(L("Open items")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     ForEach(Array(b.openItems.enumerated()), id: \.offset) { _, o in Text("• " + o).font(.callout) }
                 }
                 ForEach(b.notes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
-                Text("AI-generated from \(b.sources.count) message\(b.sources.count == 1 ? "" : "s"). Check before relying on it.")
+                Text(L("AI-generated from %lld messages. Check before relying on it.", b.sources.count))
                     .font(.caption2).foregroundStyle(.tertiary)
             }
         }

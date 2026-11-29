@@ -18,10 +18,10 @@ struct EventEditor: View {
                 if let cal { OwnerBadge(calendar: cal, tint: model.tint(cal), size: 28) }
                 VStack(alignment: .leading, spacing: 1) {
                     if skin.brand {
-                        MonoLabel(cal.map { "\($0.ownerDisplay) · \($0.name)" } ?? "Calendar", bracket: true)
-                        Text(isNew ? "New event." : "Edit event.").font(skin.sans(NV.Size.title)).tracking(skin.titleTrack(NV.Size.title))
+                        MonoLabel(cal.map { "\($0.ownerDisplay) · \($0.name)" } ?? L("Calendar"), bracket: true)
+                        Text(isNew ? L("New event.") : L("Edit event.")).font(skin.sans(NV.Size.title)).tracking(skin.titleTrack(NV.Size.title))
                     } else {
-                        Text(isNew ? "New Event" : "Edit Event").font(.title3.weight(.semibold))
+                        Text(isNew ? L("New Event") : L("Edit Event")).font(.title3.weight(.semibold))
                         if let cal { Text("\(cal.ownerDisplay) · \(cal.name)").font(.caption).foregroundStyle(.secondary) }
                     }
                 }
@@ -31,44 +31,44 @@ struct EventEditor: View {
 
             Form {
                 if let o = model.editorOriginal, o.seriesMasterId != nil {
-                    Picker("Change", selection: $m.editorScope) {
-                        Text("This occurrence").tag(AppModel.SeriesScope.occurrence)
-                        Text("All occurrences").tag(AppModel.SeriesScope.series)
+                    Picker(L("Change"), selection: $m.editorScope) {
+                        Text(L("This occurrence")).tag(AppModel.SeriesScope.occurrence)
+                        Text(L("All occurrences")).tag(AppModel.SeriesScope.series)
                     }
                     .pickerStyle(.segmented)
                 }
-                TextField("Title", text: $m.editorDraft.subject, prompt: Text("Title"))
+                TextField(L("Title"), text: $m.editorDraft.subject, prompt: Text(L("Title")))
                     .font(.title3)
                 if isNew {
-                    Picker("Calendar", selection: $m.editorDraft.calendarId) {
+                    Picker(L("Calendar"), selection: $m.editorDraft.calendarId) {
                         ForEach(model.writableCalendars) { c in Text("\(c.ownerDisplay) · \(c.name)").tag(c.id) }
                     }
                 }
-                Toggle("All day", isOn: $m.editorDraft.isAllDay)
-                DatePicker("Starts", selection: $m.editorDraft.start,
+                Toggle(L("All day"), isOn: $m.editorDraft.isAllDay)
+                DatePicker(L("Starts"), selection: $m.editorDraft.start,
                            displayedComponents: model.editorDraft.isAllDay ? [.date] : [.date, .hourAndMinute])
-                DatePicker("Ends", selection: $m.editorDraft.end, in: model.editorDraft.start...,
+                DatePicker(L("Ends"), selection: $m.editorDraft.end, in: model.editorDraft.start...,
                            displayedComponents: model.editorDraft.isAllDay ? [.date] : [.date, .hourAndMinute])
                 if isNew {
-                    Picker("Repeat", selection: $m.editorDraft.repeats) {
-                        ForEach(EventDraft.Repeat.allCases, id: \.self) { Text($0.title).tag($0) }
+                    Picker(L("Repeat"), selection: $m.editorDraft.repeats) {
+                        ForEach(EventDraft.Repeat.allCases, id: \.self) { Text(L($0.title)).tag($0) }
                     }
                 }
-                TextField("Location", text: $m.editorDraft.location)
+                TextField(L("Location"), text: $m.editorDraft.location)
                 if isNew || !(model.editorOriginal?.onlineMeetingURL != nil) {
-                    Toggle("Teams meeting", isOn: $m.editorDraft.isOnlineMeeting)
+                    Toggle(L("Teams meeting"), isOn: $m.editorDraft.isOnlineMeeting)
                 } else {
-                    LabeledContent("Online meeting") { Text("Join link kept").foregroundStyle(.secondary) }
+                    LabeledContent(L("Online meeting")) { Text(L("Join link kept")).foregroundStyle(.secondary) }
                 }
-                Picker("Show as", selection: $m.editorDraft.showAs) {
-                    Text("Busy").tag(ShowAs.busy); Text("Tentative").tag(ShowAs.tentative)
-                    Text("Free").tag(ShowAs.free); Text("Out of office").tag(ShowAs.oof)
-                    Text("Working elsewhere").tag(ShowAs.workingElsewhere)
+                Picker(L("Show as"), selection: $m.editorDraft.showAs) {
+                    Text(L("Busy")).tag(ShowAs.busy); Text(L("Tentative")).tag(ShowAs.tentative)
+                    Text(L("Free")).tag(ShowAs.free); Text(L("Out of office")).tag(ShowAs.oof)
+                    Text(L("Working elsewhere")).tag(ShowAs.workingElsewhere)
                 }
                 EditorRoomRow()       // CALENDAR-HOOK: room finder
                 EditorCategoryRow()   // CALENDAR-HOOK: categories
-                Toggle("Private", isOn: $m.editorDraft.isPrivate)
-                    .help("Hidden from delegates and people you share your calendar with")
+                Toggle(L("Private"), isOn: $m.editorDraft.isPrivate)
+                    .help(L("Hidden from delegates and people you share your calendar with"))
 
                 Section {
                     ForEach(model.editorDraft.attendees, id: \.address) { a in
@@ -79,15 +79,15 @@ struct EventEditor: View {
                             Text(a.name.isEmpty ? a.address : "\(a.name) <\(a.address)>").lineLimit(1)
                             Spacer()
                             if known {
-                                NLabel(busy ? "Busy" : "Free", systemImage: busy ? "exclamationmark.circle.fill" : "checkmark.circle", size: 10)
+                                NLabel(busy ? L("Busy") : L("Free"), systemImage: busy ? "exclamationmark.circle.fill" : "checkmark.circle", size: 10)
                                     .font(.caption).foregroundStyle(busy ? .orange : .green)
                             }
                             Button { model.editorDraft.attendees.removeAll { $0.address == a.address } } label: {
-                                NSymbol("minus.circle", size: 13, label: "Remove attendee")
+                                NSymbol("minus.circle", size: 13, label: L("Remove attendee"))
                             }.buttonStyle(.borderless)
                         }
                     }
-                    TextField("Add attendee (email)", text: $m.attendeeDraft)
+                    TextField(L("Add attendee (email)"), text: $m.attendeeDraft)
                         .onSubmit { model.addAttendee() }
                     FindTimeSection()   // ORG2-HOOK: Find a time (FindTime.swift)
                     if !model.editorFreeBusy.isEmpty {
@@ -95,19 +95,19 @@ struct EventEditor: View {
                                           rows: model.editorDraft.attendees.map { a in (a.name.isEmpty ? a.address : a.name, model.editorFreeBusy[a.address] ?? []) })
                     }
                 } header: {
-                    Text("Attendees")
+                    Text(L("Attendees"))
                 } footer: {
                     if !model.editorFreeBusy.isEmpty {
-                        Text("Free/busy only — subjects are never fetched. Not stored on this Mac.").font(.caption2).foregroundStyle(.tertiary)
+                        Text(L("Free/busy only — subjects are never fetched. Not stored on this Mac.")).font(.caption2).foregroundStyle(.tertiary)
                     }
                 }
 
                 if isNew {
-                    Section("Notes") { TextEditor(text: $m.editorDraft.notes).frame(minHeight: 60) }
+                    Section(L("Notes")) { TextEditor(text: $m.editorDraft.notes).frame(minHeight: 60) }
                 } else if let o = model.editorOriginal, let p = o.bodyPreview, !p.isEmpty {
-                    Section("Notes") {
+                    Section(L("Notes")) {
                         Text(p).font(.callout).foregroundStyle(.secondary).lineLimit(3)
-                        Text("Notes keep their formatting and join links; edit them in Outlook.").font(.caption2).foregroundStyle(.tertiary)
+                        Text(L("Notes keep their formatting and join links; edit them in Outlook.")).font(.caption2).foregroundStyle(.tertiary)
                     }
                 }
             }
@@ -119,10 +119,10 @@ struct EventEditor: View {
             notices(cal: cal, policy: policy, isNew: isNew)
 
             HStack {
-                Button("Cancel", role: .cancel) { model.showEditor = false }
+                Button(L("Cancel"), role: .cancel) { model.showEditor = false }
                     .modifier(BrandButton()).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(model.editorSendsMail ? (isNew ? "Send" : "Send Update") : "Save") { model.saveEditor() }
+                Button(model.editorSendsMail ? (isNew ? L("Send") : L("Send Update")) : L("Save")) { model.saveEditor() }
                     .modifier(BrandButton(kind: .primary, prominent: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.editorDraft.subject.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -136,19 +136,19 @@ struct EventEditor: View {
     @ViewBuilder private func notices(cal: CalendarInfo?, policy: ContentPolicy?, isNew: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if let cal, cal.access != .own, !model.editorDraft.attendees.isEmpty {
-                notice("paperplane", "Invitations go out on behalf of \(cal.ownerDisplay).")
+                notice("paperplane", L("Invitations go out on behalf of %@.", cal.ownerDisplay))
             } else if model.editorSendsMail {
-                notice("paperplane", isNew ? "Attendees will get an invitation." : "Attendees will get an update.")
+                notice("paperplane", isNew ? L("Attendees will get an invitation.") : L("Attendees will get an update."))
             }
             if let l = policy?.label {
-                notice("shield.lefthalf.filled", "Sensitivity label “\(l.name)” is kept. Changing labels needs the Purview SDK.")
+                notice("shield.lefthalf.filled", L("Sensitivity label “%@” is kept. Changing labels needs the Purview SDK.", l.name))
             } else if isNew && !model.compliance.availableLabels().isEmpty {
                 PurviewMeetingLabelRow()   // PURVIEW-HOOK: label for a new meeting (default from the policy)
             }
             if model.editorScope == .series {
-                notice("repeat", "Changes every occurrence. Times shift by the same amount; moving the series to another day is done in Outlook.")
+                notice("repeat", L("Changes every occurrence. Times shift by the same amount; moving the series to another day is done in Outlook."))
             }
-            if policy?.bodyIsProtected == true { notice("lock.shield", "Encrypted content stays as it is; only time and place change here.") }
+            if policy?.bodyIsProtected == true { notice("lock.shield", L("Encrypted content stays as it is; only time and place change here.")) }
         }
         .padding(.horizontal, 20)
     }
@@ -172,28 +172,28 @@ struct RemoveSheet: View {
             HStack(spacing: 10) {
                 NSymbol(mode == .delete ? "trash" : (mode == .cancel ? "calendar.badge.minus" : "xmark.circle"), size: 17)
                     .foregroundStyle(.red)
-                Text(mode == .delete ? "Delete event?" : (mode == .cancel ? "Cancel meeting?" : "Decline meeting?"))
+                Text(mode == .delete ? L("Delete event?") : (mode == .cancel ? L("Cancel meeting?") : L("Decline meeting?")))
                     .font(.title3.weight(.semibold))
             }
-            Text(p.redactDetails ? "Private appointment" : event.subject).font(.headline)
+            Text(p.redactDetails ? L("Private appointment") : event.subject).font(.headline)
             if event.seriesMasterId != nil {
                 Picker("", selection: $m.removalScope) {
-                    Text("This occurrence").tag(AppModel.SeriesScope.occurrence)
-                    Text("Whole series").tag(AppModel.SeriesScope.series)
+                    Text(L("This occurrence")).tag(AppModel.SeriesScope.occurrence)
+                    Text(L("Whole series")).tag(AppModel.SeriesScope.series)
                 }
                 .pickerStyle(.segmented).labelsHidden()
             }
-            Text(explanation(mode, cal) + (model.removalScope == .series && event.seriesMasterId != nil ? " This applies to every occurrence." : ""))
+            Text(explanation(mode, cal) + (model.removalScope == .series && event.seriesMasterId != nil ? L(" This applies to every occurrence.") : ""))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if mode != .delete {
-                TextField(mode == .cancel ? "Message to attendees (optional)" : "Message to the organiser (optional)",
+                TextField(mode == .cancel ? L("Message to attendees (optional)") : L("Message to the organiser (optional)"),
                           text: $m.removalComment, axis: .vertical)
                     .lineLimit(2...4).textFieldStyle(.roundedBorder)
             }
             HStack {
-                Button("Keep") { model.removal = nil }.keyboardShortcut(.cancelAction)
+                Button(L("Keep")) { model.removal = nil }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(mode == .delete ? "Delete" : (mode == .cancel ? "Send Cancellation" : "Decline"), role: .destructive) {
+                Button(mode == .delete ? L("Delete") : (mode == .cancel ? L("Send Cancellation") : L("Decline")), role: .destructive) {
                     model.confirmRemove()
                 }
                 .buttonStyle(.borderedProminent).tint(.red).keyboardShortcut(.defaultAction)
@@ -204,11 +204,11 @@ struct RemoveSheet: View {
     }
 
     private func explanation(_ mode: RemoveMode, _ cal: CalendarInfo?) -> String {
-        let onBehalf = cal.map { $0.access == .own ? "" : " on behalf of \($0.ownerDisplay)" } ?? ""
+        let onBehalf = cal.map { $0.access == .own ? "" : L(" on behalf of %@", $0.ownerDisplay) } ?? ""
         switch mode {
-        case .delete: return "It will be removed from \(cal?.ownerDisplay == "You" ? "your" : "\(cal?.ownerDisplay ?? "the")’s") calendar. Nobody is notified."
-        case .cancel: return "All \(event.attendees.count) attendees get a cancellation\(onBehalf), and it’s removed from every calendar."
-        case .decline: return "The organiser (\(event.organizer ?? "unknown")) is told you declined\(onBehalf), and it’s removed from this calendar."
+        case .delete: return cal == nil || cal?.access == .own ? L("It will be removed from your calendar. Nobody is notified.") : L("It will be removed from %@’s calendar. Nobody is notified.", cal?.ownerDisplay ?? "")
+        case .cancel: return L("All %1$lld attendees get a cancellation%2$@, and it’s removed from every calendar.", event.attendees.count, onBehalf)
+        case .decline: return L("The organiser (%1$@) is told you declined%2$@, and it’s removed from this calendar.", event.organizer ?? L("unknown"), onBehalf)
         }
     }
 }

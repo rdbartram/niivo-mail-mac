@@ -99,7 +99,7 @@ struct ReaderHeader: View {
             ReaderLabelLine(policy: p, origin: m.labelOrigin)   // COMPOSE-LAYOUT: only restriction notices keep a line; the label is a pill by the date
             if let h = LabelDisplay.visibleMarking(p, origin: m.labelOrigin) { HeaderMarking(text: h, color: p.label.map { Color(hex: $0.hexColor, fallback: .red) }) }
             HStack(alignment: .top) {
-                Text(p.redactDetails ? "Private message" : (m.subject.isEmpty ? "(no subject)" : m.subject))
+                Text(p.redactDetails ? L("Private message") : (m.subject.isEmpty ? L("(no subject)") : m.subject))
                     .font(app.theme.brand ? app.skin.sans(NV.Size.title) : .title2.weight(.semibold))
                     .tracking(app.skin.titleTrack(NV.Size.title))
                     .fontDesign(app.theme.design)
@@ -133,8 +133,8 @@ struct ReaderHeader: View {
                     .font(app.theme.brand ? app.skin.mono(NV.Size.labelSm) : .caption).foregroundStyle(.secondary)
             }
             if !p.redactDetails {
-                if !m.toRecipients.isEmpty { line("To", m.toRecipients) }
-                if !m.ccRecipients.isEmpty { line("Cc", m.ccRecipients) }
+                if !m.toRecipients.isEmpty { line(L("To"), m.toRecipients) }
+                if !m.ccRecipients.isEmpty { line(L("Cc"), m.ccRecipients) }
                 if m.toRecipients.isEmpty && !p.allowOfflineDetails {
                     Text(L("Recipients aren't stored on this Mac for this label.")).font(.caption).foregroundStyle(.secondary)
                 }
@@ -146,9 +146,9 @@ struct ReaderHeader: View {
     }
 
     private func fromText(_ m: MailMessage) -> String {
-        let f = m.from.map { $0.name.isEmpty ? $0.address : "\($0.name) <\($0.address)>" } ?? "(no sender)"
+        let f = m.from.map { $0.name.isEmpty ? $0.address : "\($0.name) <\($0.address)>" } ?? L("(no sender)")
         if let s = m.sender, let fr = m.from, s.address.lowercased() != fr.address.lowercased() {
-            return "\(s.display) on behalf of \(f)"
+            return L("%1$@ on behalf of %2$@", s.display, f)
         }
         return f
     }
@@ -176,31 +176,31 @@ struct ReaderActions: View {
             Button { mail.reply(.reply, to: m.id) } label: { NSymbol("arrowshape.turn.up.left", size: 15) }
                 .accessibilityLabel(L("Reply"))   // A11Y
                 .disabled(!MailActionRights.allows(.reply, policy: p))
-                .help(MailActionRights.help(.reply, policy: p, otherwise: "Reply (R)"))
+                .help(MailActionRights.help(.reply, policy: p, otherwise: L("Reply (R)")))
             Button { mail.reply(.replyAll, to: m.id) } label: { NSymbol("arrowshape.turn.up.left.2", size: 15) }
                 .accessibilityLabel(L("Reply All"))
                 .disabled(!MailActionRights.allows(.replyAll, policy: p))
-                .help(MailActionRights.help(.replyAll, policy: p, otherwise: "Reply all (A)"))
+                .help(MailActionRights.help(.replyAll, policy: p, otherwise: L("Reply all (A)")))
             Button { mail.reply(.forward, to: m.id) } label: { NSymbol("arrowshape.turn.up.right", size: 15) }
                 .accessibilityLabel(L("Forward"))
                 .disabled(!MailActionRights.allows(.forward, policy: p))
-                .help(MailActionRights.help(.forward, policy: p, otherwise: "Forward (F)"))
+                .help(MailActionRights.help(.forward, policy: p, otherwise: L("Forward (F)")))
             Menu {
                 if m.hasAttachments {   // COMPOSE-HOOK: copies the original's files into the reply
                     Button(L("Reply with Attachments")) { mail.replyWithAttachments(.reply, to: m.id) }
                         .disabled(!MailActionRights.allows(.reply, policy: p) || !MailActionRights.allows(.forward, policy: p))
                     Button(L("Reply All with Attachments")) { mail.replyWithAttachments(.replyAll, to: m.id) }
                         .disabled(!MailActionRights.allows(.replyAll, policy: p) || !MailActionRights.allows(.forward, policy: p))
-                    Button("Save All Attachments…") { AttachmentController.shared.saveAll(reader, app) }   // COMPOSE2-HOOK
+                    Button(L("Save All Attachments…")) { AttachmentController.shared.saveAll(reader, app) }   // COMPOSE2-HOOK
                         .disabled(AttachmentRights.check(.save, policy: p, device: AttachmentController.device(app)) != nil)
                     Divider()
                 }
                 if mail.isScheduled(m) {   // COMPOSE2-HOOK: send later → back to Drafts
-                    Button("Cancel Scheduled Send") { mail.cancelScheduledSend(id: m.id) }
+                    Button(L("Cancel Scheduled Send")) { mail.cancelScheduledSend(id: m.id) }
                 }
-                Button("Reply with Meeting") { app.replyWithMeeting(messageId: m.id) }   // COMPOSE2-HOOK (ReplyMeeting.swift)
+                Button(L("Reply with Meeting")) { app.replyWithMeeting(messageId: m.id) }   // COMPOSE2-HOOK (ReplyMeeting.swift)
                     .disabled(!MailActionRights.allows(.replyAll, policy: p))
-                                Menu("Always Move Messages From \(reader.policy.redactDetails ? "Sender" : (m.from?.display ?? "Sender")) To") {
+                                Menu(L("Always Move Messages From %@ To", reader.policy.redactDetails ? L("Sender") : (m.from?.display ?? L("Sender")))) {
                     ForEach((mail.folders[reader.mailbox] ?? []).filter { $0.wellKnown != .inbox && $0.id != m.folderId && !$0.id.hasPrefix("local-") }) { f in
                         Button(f.displayName) { mail.suggestRule(for: m, folder: f) }
                     }
@@ -247,8 +247,8 @@ struct AttachmentList: View {
                         .background(app.theme.brand ? AnyShapeStyle(app.skin.soft) : AnyShapeStyle(.quaternary.opacity(0.5)), in: app.skin.rounded)
                         .overlay { if app.theme.brand { Rectangle().strokeBorder(app.skin.hair2, lineWidth: 1) } }
                         .help(app.trust.effectivePolicy.allowAttachmentsDownload
-                              ? "Opening attachments isn't wired in this build"
-                              : "Downloading attachments is blocked by this Mac's trust policy")
+                              ? L("Opening attachments isn't wired in this build")
+                              : L("Downloading attachments is blocked by this Mac's trust policy"))
                     }
                 }
             }
@@ -268,7 +268,7 @@ struct ThreadStrip: View {
     var reader: ReaderState
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(app.skin.caps("\(reader.thread.count) messages in this conversation"))
+            Text(app.skin.caps(L("%lld messages in this conversation", reader.thread.count)))
                 .font(app.theme.brand ? app.skin.mono(NV.Size.labelSm, .medium) : .caption.weight(.semibold))
                 .tracking(app.skin.track(NV.Size.labelSm))
                 .foregroundStyle(.secondary).padding(.horizontal, 18).padding(.bottom, 4)
@@ -278,7 +278,7 @@ struct ThreadStrip: View {
                 HStack(spacing: 8) {
                     NSymbol(current ? "largecircle.fill.circle" : "circle").font(.caption2)
                         .foregroundStyle(current ? app.theme.accent : .secondary)
-                    Text(p.redactDetails ? "Private" : (t.from?.display ?? "")).font(.caption.weight(current ? .semibold : .regular)).lineLimit(1)
+                    Text(p.redactDetails ? L("Private") : (t.from?.display ?? "")).font(.caption.weight(current ? .semibold : .regular)).lineLimit(1)
                     Text(p.redactDetails ? "" : (t.preview ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     Spacer()
                     Text(MessageRowView.time(t.received)).font(.caption2).foregroundStyle(.secondary)
@@ -410,13 +410,13 @@ struct RemoteBar: View {
     var body: some View {
         HStack(spacing: 8) {
             NSymbol("photo.badge.exclamationmark").foregroundStyle(.secondary)
-            Text("\(count) remote image\(count == 1 ? "" : "s") blocked")
+            Text(L("%lld remote images blocked", count))
             if labelled { Text(L("· stays blocked for labelled mail")).foregroundStyle(.secondary) }
             Spacer()
             if !labelled { Button(L("Load Images")) { if let r = reader { app.mail.allowImages(for: r) } else { app.mail.allowImages() } }.help(L("This message only (⇧I)")) }   // THREAD-HOOK: per message
             if !labelled, let r = reader, app.mail.canAlwaysLoadImages(r) {
                 Button(L("Always From This Sender")) { app.mail.setAlwaysLoadImages(true, for: r) }
-                    .help("Remote images from \(r.header.from?.address ?? "this sender") always load (never for labelled mail)")
+                    .help(L("Remote images from %@ always load (never for labelled mail)", r.header.from?.address ?? L("this sender")))
             }
         }
         .font(.caption).padding(.horizontal, 18).padding(.vertical, 6)

@@ -32,23 +32,23 @@ struct ProtectedAttachmentsSection: View {
             switch state {
             case .none:
                 if ProtectedContentService.supportsAttachments, let coordinator {
-                    NButton("Show protected attachments", systemImage: "paperclip", kind: .quiet) {
+                    NButton(L("Show protected attachments"), systemImage: "paperclip", kind: .quiet) {
                         coordinator.openAttachments(itemId: itemId, mailbox: mailbox, kind: kind)
                     }
                 }
             case .loading?:
-                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Decrypting attachments…").font(.caption) }
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text(L("Decrypting attachments…")).font(.caption) }
             case .failed(let code)?:
-                NLabel("Couldn't open the attachments (\(code)). Open the message in Outlook.", systemImage: "exclamationmark.triangle")
+                NLabel(L("Couldn't open the attachments (%@). Open the message in Outlook.", String(describing: code)), systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.secondary)
             case .loaded(let a)?:
                 if a.items.isEmpty {
-                    Text("No attachments.").font(.caption).foregroundStyle(.secondary)
+                    Text(L("No attachments.")).font(.caption).foregroundStyle(.secondary)
                 } else {
                     var allowed = ProtectedAttachmentGate.allowed(a.rights)
                     let _ = (allowed.save = allowed.save && allowCopyOut)
                     if !allowed.save {
-                        NLabel("View only: your rights don't allow saving or opening these files elsewhere.", systemImage: "lock")
+                        NLabel(L("View only: your rights don't allow saving or opening these files elsewhere."), systemImage: "lock")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     ForEach(a.items) { item in ProtectedAttachmentRow(itemId: itemId, item: item, allowed: allowed) }
@@ -80,14 +80,14 @@ struct ProtectedAttachmentRow: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if allowed.preview && item.preview != .none {
-                    NButton(open ? "Hide" : "Preview", kind: .quiet) {
+                    NButton(open ? L("Hide") : L("Preview"), kind: .quiet) {
                         if open { Self.preview.expanded.remove(key) } else { Self.preview.expanded.insert(key) }
                     }
                 }
-                if allowed.save { NButton("Save…", systemImage: "square.and.arrow.down", kind: .quiet) { save() } }
+                if allowed.save { NButton(L("Save…"), systemImage: "square.and.arrow.down", kind: .quiet) { save() } }
             }
             if item.isItselfProtected {
-                Text("This file is protected itself — open it in Office.").font(.caption).foregroundStyle(.secondary)
+                Text(L("This file is protected itself — open it in Office.")).font(.caption).foregroundStyle(.secondary)
             }
             if open && allowed.preview { ProtectedAttachmentPreview(item: item, canCopy: allowed.save).frame(height: 320) }
         }

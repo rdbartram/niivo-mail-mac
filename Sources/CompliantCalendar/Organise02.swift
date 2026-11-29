@@ -245,7 +245,7 @@ import MailCore
         let account = account, a = address.lowercased()
         Task.detached(priority: .userInitiated) { store.setScreenerDecision(a, d, account: account) }
         decisions[a] = d
-        mail?.toast(MailToast(text: d == .allow ? "Allowed \(address)" : d == .block ? "Blocked \(address) (only hidden on this Mac)" : "Screener decision cleared",
+        mail?.toast(MailToast(text: d == .allow ? L("Allowed %@", address) : d == .block ? L("Blocked %@ (only hidden on this Mac)", address) : L("Screener decision cleared"),
                               symbol: d == .block ? "hand.raised" : "checkmark"))
         scheduleRefresh(delay: 0.2)
     }
@@ -269,7 +269,7 @@ import MailCore
                 self.pins = fresh; self.pinnedConversations = Set(fresh.values.map { $0.folderId + "|" + $0.conversationId })
             }
         }
-        mail?.toast(MailToast(text: on ? "Pinned to top" : "Unpinned", symbol: on ? "pin" : "pin.slash"))
+        mail?.toast(MailToast(text: on ? L("Pinned to top") : L("Unpinned"), symbol: on ? "pin" : "pin.slash"))
     }
 
     // MARK: Notes
@@ -280,7 +280,7 @@ import MailCore
         Task.detached(priority: .userInitiated) {
             let n = store.note(messageId: id)
             await MainActor.run { [weak self] in
-                self?.editingNote = NoteEditorState(messageId: id, subject: row.policy.redactDetails ? "Private message" : row.message.subject,
+                self?.editingNote = NoteEditorState(messageId: id, subject: row.policy.redactDetails ? L("Private message") : row.message.subject,
                                                     text: n?.text ?? "", existed: n != nil)
             }
         }
@@ -304,7 +304,7 @@ import MailCore
                 guard let self, self.store === store else { return }
                 self.noteIds = ids
                 if self.readerNote?.id == id { self.readerNote = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : (id, text) }
-                if !ok { self.mail?.toast(MailToast(text: "Couldn't save the note (message no longer cached)", symbol: "exclamationmark.triangle", isError: true)) }
+                if !ok { self.mail?.toast(MailToast(text: L("Couldn't save the note (message no longer cached)"), symbol: "exclamationmark.triangle", isError: true)) }
             }
         }
     }
@@ -340,7 +340,7 @@ import MailCore
             searchFolders = list.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
             searchFolderError = nil
         } catch {
-            searchFolderError = (error as? MailServiceError) == .forbidden ? "Search folders need Mail.ReadWrite" : "Couldn't load search folders"
+            searchFolderError = (error as? MailServiceError) == .forbidden ? L("Search folders need Mail.ReadWrite") : L("Couldn't load search folders")
         }
     }
 
@@ -360,18 +360,18 @@ import MailCore
             Org02ListCache.shared.set(.searchFolder(id: id, mailbox: f.mailbox), msgs.filter { $0.folderId != id })
             if mail.selectedFolderId == VirtualFolder.list(.org02(.searchFolder(id: id, mailbox: f.mailbox))).id { mail.reloadList() }
         } catch {
-            mail.toast(MailToast(text: "Couldn't load “\(f.displayName)”", symbol: "exclamationmark.triangle", isError: true))
+            mail.toast(MailToast(text: L("Couldn't load «%@»", f.displayName), symbol: "exclamationmark.triangle", isError: true))
         }
     }
 
     func save(_ s: SearchFolderEditorState) async -> Bool {
         guard let svc = searchService else { return false }
-        guard let q = s.query else { s.error = "Choose at least one condition"; return false }
-        guard !s.sources.isEmpty else { s.error = "Choose at least one folder to search"; return false }
+        guard let q = s.query else { s.error = L("Choose at least one condition"); return false }
+        guard !s.sources.isEmpty else { s.error = L("Choose at least one folder to search"); return false }
         let spec = SearchFolderSpec(id: s.id, displayName: s.name, sourceFolderIds: Array(s.sources), includeNestedFolders: s.nested,
                                     filterQuery: q, mailbox: "me")
         do { _ = try await svc.saveSearchFolder(spec) } catch {
-            s.error = (error as? MailFolderError) == .invalidName ? "Enter a name" : "Couldn't save the search folder"
+            s.error = (error as? MailFolderError) == .invalidName ? L("Enter a name") : L("Couldn't save the search folder")
             return false
         }
         editingSearchFolder = nil
@@ -385,9 +385,9 @@ import MailCore
             try await svc.deleteSearchFolder(id: id, mailbox: f.mailbox)
             if mail?.selectedFolderId == VirtualFolder.list(.org02(.searchFolder(id: id, mailbox: f.mailbox))).id { mail?.selectedFolderId = nil }
             await loadSearchFolders()
-            mail?.toast(MailToast(text: "Deleted search folder “\(f.displayName)” (the messages stay where they are)", symbol: "trash"))
+            mail?.toast(MailToast(text: L("Deleted search folder «%@» (the messages stay where they are)", f.displayName), symbol: "trash"))
         } catch {
-            mail?.toast(MailToast(text: "Couldn't delete “\(f.displayName)”", symbol: "exclamationmark.triangle", isError: true))
+            mail?.toast(MailToast(text: L("Couldn't delete «%@»", f.displayName), symbol: "exclamationmark.triangle", isError: true))
         }
     }
 
@@ -395,7 +395,7 @@ import MailCore
 
     func startRunRules(folderId: String) {
         guard let mail, let store, let f = mail.folder(id: folderId) else { return }
-        guard f.mailbox == "me" else { mail.toast(MailToast(text: "Rules run on your own mailbox only", symbol: "exclamationmark.triangle", isError: true)); return }
+        guard f.mailbox == "me" else { mail.toast(MailToast(text: L("Rules run on your own mailbox only"), symbol: "exclamationmark.triangle", isError: true)); return }
         let state = RunRulesState(folderId: folderId, folderName: f.displayName)
         runRules = state
         let compliance = mail.compliance
@@ -428,14 +428,14 @@ import MailCore
         let gone = Set(plan.moveSteps.map(\.messageId))
         if let sel = mail.selectedMessageId, gone.contains(sel) { mail.selectedMessageId = nil }
         mail.dropRows(gone)
-        let label = "Ran rules on \(s.folderName): \(plan.affected) message\(plan.affected == 1 ? "" : "s")"
+        let label = L("Ran rules on %1$@: %2$@", s.folderName, L("%lld messages", plan.affected))
         mail.pushUndo(MailModel.UndoEntry(steps: QuickStepPlanner.undoOrder(state: inverses, moves: moveBacks), text: label))
         mail.toast(MailToast(text: label, symbol: "checkmark", action: .undoTriage))
         Task { @MainActor in
             let a = await sync.apply(plan.stateSteps)
             let b = await sync.apply(plan.moveSteps)
             let failed = a.failed + b.failed
-            if failed > 0 { mail.toast(MailToast(text: "Couldn't apply \(failed) of \(plan.stateSteps.count + plan.moveSteps.count) changes", symbol: "exclamationmark.triangle", isError: true)) }
+            if failed > 0 { mail.toast(MailToast(text: L("Couldn't apply %1$lld of %2$lld changes", failed, plan.stateSteps.count + plan.moveSteps.count), symbol: "exclamationmark.triangle", isError: true)) }
             mail.reloadList()
         }
     }

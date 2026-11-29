@@ -7,7 +7,7 @@ enum MeetingLauncher {
 
     static func handlerName(for url: URL) -> String {
         let target = nativeURL(for: url).flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) != nil ? $0 : nil } ?? url
-        return NSWorkspace.shared.urlForApplication(toOpen: target)?.deletingPathExtension().lastPathComponent ?? "the browser"
+        return NSWorkspace.shared.urlForApplication(toOpen: target)?.deletingPathExtension().lastPathComponent ?? L("the browser")
     }
 
     static func hasNativeClient(for url: URL) -> Bool {
@@ -43,8 +43,8 @@ extension View {
         return self
             .onTapGesture(count: 2) { if let join { MeetingLauncher.join(join) } }
             .contextMenu {
-                if let join { Button { MeetingLauncher.join(join) } label: { Label("Join \(MeetingProvider(url: join).displayName)", systemImage: "video.fill") } }
-                if let web { Button { NSWorkspace.shared.open(web) } label: { Label("Open in Outlook on the web", systemImage: "safari") } }
+                if let join { Button { MeetingLauncher.join(join) } label: { Label(L("Join %@", MeetingProvider(url: join).displayName), systemImage: "video.fill") } }
+                if let web { Button { NSWorkspace.shared.open(web) } label: { Label(L("Open in Outlook on the web"), systemImage: "safari") } }
             }
     }
 }

@@ -118,7 +118,7 @@ final class VoiceLearnModel {
         if let o = s.org { modes.offer(.organisation(o), profile: &p, queue: &queue) }
         if p != profile {
             mail.saveVoice(p)
-            mail.toast(MailToast(text: "Voice learnt for \(name) (automatic). Edit it under Settings → AI → Voice.", symbol: "person.wave.2"))
+            mail.toast(MailToast(text: L("Voice learnt for %@ (automatic). Edit it under Settings → AI → Voice.", name), symbol: "person.wave.2"))
         }
         s.contact = queue.lazy.compactMap { if case .contact(let k) = $0 { k } else { nil } }.first
         s.org = queue.lazy.compactMap { if case .organisation(let o) = $0 { o } else { nil } }.first
@@ -149,7 +149,7 @@ final class VoiceLearnModel {
             do {
                 if s.contact != nil { contactAI = try await a.suggestVoiceNotes(organisation: false, title: s.name, messages: full, mailbox: mb) }
                 if let o = s.org { orgAI = try await a.suggestVoiceNotes(organisation: true, title: o.title, messages: full, mailbox: mb) }
-            } catch AIAssistError.notAllowed(let why) { note = why } catch { note = "AI couldn't add notes this time." }
+            } catch AIAssistError.notAllowed(let why) { note = why } catch { note = L("AI couldn't add notes this time.") }
             guard let self, self.suggestion?.counterpart == who else { return }   // composer moved on: drop late results
             if let c = self.suggestion?.contact {
                 self.suggestion?.contact?.notes = VoiceLearn.merge(notes: c.notes, ai: contactAI, fields: VoiceLearn.contactFields)
@@ -158,7 +158,7 @@ final class VoiceLearnModel {
                 self.suggestion?.org?.notes = VoiceLearn.merge(notes: o.notes, ai: orgAI, fields: VoiceLearn.orgFields)
             }
             self.suggestion?.aiBusy = false; self.suggestion?.aiDone = true
-            self.suggestion?.aiNote = note ?? (contactAI.isEmpty && orgAI.isEmpty ? "AI found nothing to add." : "Notes refined by AI from mail it may see.")
+            self.suggestion?.aiNote = note ?? (contactAI.isEmpty && orgAI.isEmpty ? L("AI found nothing to add.") : L("Notes refined by AI from mail it may see."))
         }
     }
 
@@ -169,7 +169,7 @@ final class VoiceLearnModel {
         if var c = s.contact { c.updated = .now; p.upsert(c) }
         mail.saveVoice(p)
         suggestion = nil
-        mail.toast(MailToast(text: "Voice saved for \(s.name)", symbol: "person.wave.2"))
+        mail.toast(MailToast(text: L("Voice saved for %@", s.name), symbol: "person.wave.2"))
     }
 
     func editSuggestion() {
@@ -261,8 +261,8 @@ final class VoiceLearnModel {
             p.upsert(k)
         }
         mail.saveVoice(p)
-        let who: String = if case .contact(_, let name) = n.target { name } else { "your own voice" }
-        mail.toast(MailToast(text: "Voice updated for \(who) (automatic). Edit it under Settings → AI → Voice.", symbol: "person.wave.2"))
+        let who: String = if case .contact(_, let name) = n.target { name } else { L("your own voice") }
+        mail.toast(MailToast(text: L("Voice updated for %@ (automatic). Edit it under Settings → AI → Voice.", who), symbol: "person.wave.2"))
     }
 
     // MARK: Signature import (Settings → Signatures)
@@ -270,17 +270,17 @@ final class VoiceLearnModel {
     func importSignature(mail: MailModel) {
         guard !importing else { return }
         guard let store = mail.store, let app = mail.ai.app, !app.trust.hidesContent else {
-            importStatus = "Sign in first: niivo needs your Sent Items."; return
+            importStatus = L("Sign in first: niivo needs your Sent Items."); return
         }
         guard app.trust.effectivePolicy.allowOfflineBodies else {
-            importStatus = "Your organisation's policy keeps mail bodies off this Mac, so a signature can't be learnt."; return
+            importStatus = L("Your organisation's policy keeps mail bodies off this Mac, so a signature can't be learnt."); return
         }
-        guard let sent = try? store.folder(wellKnown: .sentitems, mailbox: "me") else { importStatus = "No Sent Items folder yet."; return }
+        guard let sent = try? store.folder(wellKnown: .sentitems, mailbox: "me") else { importStatus = L("No Sent Items folder yet."); return }
         let heads = ((try? store.messages(folderId: sent.id, limit: 150)) ?? []).filter { m in
             let p = mail.policy(for: m, mailbox: "me")
             return !m.isPrivate && !m.isDraft && p.allowOfflineDetails && !p.redactDetails && !p.bodyIsProtected
         }
-        importing = true; importStatus = "Reading your last \(heads.count) sent mails…"
+        importing = true; importStatus = L("Reading your last %lld sent mails…", heads.count)
         Task { @MainActor [weak self] in
             defer { self?.importing = false }
             var samples: [SignatureSample] = [], full: [String: MailMessage] = [:]
@@ -293,7 +293,7 @@ final class VoiceLearnModel {
                                                received: m.received))
             }
             guard let prop = SignatureLearn.propose(samples) else {
-                self?.importStatus = "No signature found: no closing block repeats in at least a quarter of your last \(samples.count) sent mails."
+                self?.importStatus = L("No signature found: no closing block repeats in at least a quarter of your last %lld sent mails.", samples.count)
                 return
             }
             var doc = prop.doc
@@ -314,12 +314,12 @@ final class VoiceLearnModel {
             if missing > 0 {   // an image we couldn't load would send as a broken reference: leave it out
                 doc.blocks = doc.blocks.map { b in var b = b; b.runs.removeAll { $0.image.map { !have.contains($0.cid) } ?? false }; return b }
             }
-            let sig = MailSignature(name: "From sent mail", html: RichHTML.html(doc), images: images)
+            let sig = MailSignature(name: L("From sent mail"), html: RichHTML.html(doc), images: images)
             SignatureEditorModel.shared.open(sig)
             SignatureEditorModel.shared.importIdentity = prop.identity
-            self?.importStatus = "Found in \(prop.support) of \(prop.total) sent mails from \(prop.identity)"
-                + (missing > 0 ? " (\(missing) image\(missing == 1 ? "" : "s") couldn't be loaded and were left out)" : "")
-                + ". Check it below and save."
+            self?.importStatus = L("Found in %1$lld of %2$lld sent mails from %3$@", Int(prop.support), Int(prop.total), String(prop.identity))
+                + (missing > 0 ? L(" (%lld images couldn't be loaded and were left out)", missing) : "")
+                + L(". Check it below and save.")
         }
     }
 }
@@ -339,34 +339,34 @@ struct VoiceLearnCard: View {
             Color.clear.frame(height: 0)
             if let s = v.suggestion {
                 card {
-                    Text(s.contact != nil ? "New contact — suggested voice notes for \(s.name)" : "New organisation — suggested voice notes for \(s.org?.title ?? "")")
+                    Text(s.contact != nil ? L("New contact — suggested voice notes for %@", s.name) : L("New organisation — suggested voice notes for %@", s.org?.title ?? ""))
                         .font(.callout.weight(.semibold))
                     if let c = s.contact { Text(c.notes).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                     if let o = s.org {
-                        Text("Organisation (\(o.title)): " + o.notes.replacingOccurrences(of: "\n", with: " · "))
+                        Text(L("Organisation (%@): ", o.title) + o.notes.replacingOccurrences(of: "\n", with: " · "))
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if let n = s.aiNote { Text(n).font(.caption2).foregroundStyle(.secondary) }
                     HStack(spacing: 8) {
-                        NButton("Save") { v.saveSuggestion(mail: mail) }
-                        NButton("Edit", kind: .ghost) { v.editSuggestion() }
+                        NButton(L("Save")) { v.saveSuggestion(mail: mail) }
+                        NButton(L("Edit"), kind: .ghost) { v.editSuggestion() }
                         if !s.aiDone, mail.ai.available(.draftReply) {
                             if s.aiBusy { ProgressView().controlSize(.small) }
-                            else { NButton("Fill in with AI", kind: .quiet) { v.refineWithAI(mail: mail) }.help("Only mail your labels allow AI to see is used") }
+                            else { NButton(L("Fill in with AI"), kind: .quiet) { v.refineWithAI(mail: mail) }.help(L("Only mail your labels allow AI to see is used")) }
                         }
                         Spacer()
-                        NButton("Dismiss", kind: .quiet) { v.dismissSuggestion(mail: mail) }
+                        NButton(L("Dismiss"), kind: .quiet) { v.dismissSuggestion(mail: mail) }
                     }
-                    Text("Facts from your mail history on this Mac; nothing is saved until you choose Save.").font(.caption2).foregroundStyle(.secondary)
+                    Text(L("Facts from your mail history on this Mac; nothing is saved until you choose Save.")).font(.caption2).foregroundStyle(.secondary)
                 }
             } else if let n = v.nudge {
                 card {
                     Text(n.text).font(.callout)
                     HStack(spacing: 8) {
-                        NButton("Update voice") { v.update(n, mail: mail) }
-                        NButton("Not now", kind: .quiet) { v.nudge = nil }
+                        NButton(L("Update voice")) { v.update(n, mail: mail) }
+                        NButton(L("Not now"), kind: .quiet) { v.nudge = nil }
                         Spacer()
-                        NButton("Don't suggest for \(n.target == .me ? "me" : "this contact")", kind: .quiet) { v.mute(n, mail: mail) }
+                        NButton(n.target == .me ? L("Don't suggest for me") : L("Don't suggest for this contact"), kind: .quiet) { v.mute(n, mail: mail) }
                     }
                 }
             }
@@ -388,10 +388,10 @@ struct VoiceNudgeToastActions: View {
     var toast: MailToast
     var body: some View {
         if let n = VoiceLearnModel.shared.toastNudge {
-            Button("Update voice") { app.mail.dismissToast(toast); VoiceLearnModel.shared.update(n, mail: app.mail) }
+            Button(L("Update voice")) { app.mail.dismissToast(toast); VoiceLearnModel.shared.update(n, mail: app.mail) }
                 .nvButton(app.skin, .primary)
-            Button("Don't suggest") { app.mail.dismissToast(toast); VoiceLearnModel.shared.mute(n, mail: app.mail) }
-                .help(n.target == .me ? "Stop suggesting changes to your own voice" : "Stop suggesting voice changes for this contact")
+            Button(L("Don't suggest")) { app.mail.dismissToast(toast); VoiceLearnModel.shared.mute(n, mail: app.mail) }
+                .help(n.target == .me ? L("Stop suggesting changes to your own voice") : L("Stop suggesting voice changes for this contact"))
         }
     }
 }
@@ -403,10 +403,10 @@ struct SignatureImportRow: View {
         let v = VoiceLearnModel.shared
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Button("Import from my sent mail") { v.importSignature(mail: app.mail) }.disabled(v.importing)
+                Button(L("Import from my sent mail")) { v.importSignature(mail: app.mail) }.disabled(v.importing)
                 if v.importing { ProgressView().controlSize(.small) }
             }
-            Text("Outlook signatures aren't available to apps through Microsoft 365, so niivo learns yours from your sent mail: the block your last 50 sent mails end with (only mail your labels allow on this Mac).")
+            Text(L("Outlook signatures aren't available to apps through Microsoft 365, so niivo learns yours from your sent mail: the block your last 50 sent mails end with (only mail your labels allow on this Mac)."))
                 .font(.caption).foregroundStyle(.secondary)
             if let s = v.importStatus { Text(s).font(.caption) }
         }

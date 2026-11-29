@@ -249,7 +249,7 @@ final class MailModel {
         SearchBoxState.shared.result = nil   // SEARCHBOX-HOOK: AI results have their own order (no sort toggle)
         searchResults = r
         selectedMessageId = r.first?.id
-        if let summary { toast(MailToast(text: "AI search: \(summary)", symbol: "sparkle.magnifyingglass")) }
+        if let summary { toast(MailToast(text: L("AI search: %@", summary), symbol: "sparkle.magnifyingglass")) }
     }
     private(set) var searching = false
     var focusSearchToken = 0
@@ -338,7 +338,7 @@ final class MailModel {
         capWindows(&s, maxDays: maxWindowDays)
         await open(service: svc, store: try? MailStore(url: nil, key: SymmetricKey(size: .bits256)),
                    mailboxes: FixtureMailService.mailboxes, settings: s)
-        phase = sync == nil ? .unavailable("Couldn't open the mail cache") : .fixtures
+        phase = sync == nil ? .unavailable(L("Couldn't open the mail cache")) : .fixtures
         await afterOpen()
     }
 
@@ -356,9 +356,9 @@ final class MailModel {
         Organise02.shared.searchService = svc   // ORG02: search folders
         let meAddr: EmailAddress
         do { meAddr = try await svc.me() } catch {
-            phase = .needsConsent("Mail couldn't get access to your mailbox. The app registration needs the Mail permissions "
+            phase = .needsConsent(L("Mail couldn't get access to your mailbox. The app registration needs the Mail permissions "
                                   + "(Mail.ReadWrite, Mail.Send, MailboxSettings.ReadWrite and the .Shared variants) consented, "
-                                  + "then sign in again.")
+                                  + "then sign in again."))
             return
         }
         do {
@@ -385,7 +385,7 @@ final class MailModel {
             PerfLog.log("unlock.mailAfterOpen", since: t1)
         } catch CacheKeyring.KeyringError.locked {
             phase = .notStarted   // locked while Graph answered: reopen after unlock
-        } catch { phase = .unavailable("Mail cache unavailable") }
+        } catch { phase = .unavailable(L("Mail cache unavailable")) }
     }
 
     /// Trust policy caps how much history a BYOD Mac may keep.
@@ -604,7 +604,7 @@ final class MailModel {
             toast(MailToast(text: L("Sending…"), symbol: "paperplane", action: .undoSend(token), deadline: at))
         case .sendScheduled(_, let at):
             dropSendToasts()
-            toast(MailToast(text: "Scheduled for \(at.formatted(date: .abbreviated, time: .shortened)) — sent by this Mac when due",
+            toast(MailToast(text: L("Scheduled for %@ — sent by this Mac when due", A11yPrefs.shared.regional.dateTime(at)),
                             symbol: "clock.badge.checkmark"))
         case .sendCancelled(let t):
             toasts.removeAll { $0.action == .undoSend(t) }
@@ -626,18 +626,18 @@ final class MailModel {
             dropSendToasts()
             toast(MailToast(text: Self.sendFailureText(reason), symbol: "exclamationmark.triangle", isError: true))
         case .lateScheduledSends(let n):
-            toast(MailToast(text: "\(n) scheduled message\(n == 1 ? "" : "s") went out late (the Mac was off or asleep)",
+            toast(MailToast(text: L("%lld scheduled messages went out late (the Mac was off or asleep)", n),
                             symbol: "clock.badge.exclamationmark"))
         }
     }
 
     static func sendFailureText(_ reason: String) -> String {
         if reason.contains("sendAsDenied") {
-            let addr = reason.split(separator: "\"").dropFirst().first.map(String.init) ?? "that address"
-            return "You can't send as \(addr). Ask your admin for Send As / Send on Behalf."
+            let addr = reason.split(separator: "\"").dropFirst().first.map(String.init) ?? L("that address")
+            return L("You can't send as %@. Ask your admin for Send As / Send on Behalf.", addr)
         }
-        if reason.contains("offline") { return "Offline — the message is queued and sends when you're back online" }
-        return "Couldn't send. The draft is in Drafts."
+        if reason.contains("offline") { return L("Offline — the message is queued and sends when you're back online") }
+        return L("Couldn't send. The draft is in Drafts.")
     }
 
     private func dropSendToasts() {
@@ -839,7 +839,7 @@ final class MailModel {
         } catch {
             guard selectedMessageId == id else { return }
             reader?.loading = false
-            reader?.error = (error as? MailServiceError) == .offline ? "Offline — the body isn't cached on this Mac yet." : "Couldn't load the message body."
+            reader?.error = (error as? MailServiceError) == .offline ? L("Offline — the body isn't cached on this Mac yet.") : L("Couldn't load the message body.")
         }
     }
 
@@ -866,7 +866,7 @@ final class MailModel {
             guard show else { return r }
             r.body = full.body; r.bodyIsHTML = full.bodyIsHTML
         } catch {
-            r.error = (error as? MailServiceError) == .offline ? "Offline — the body isn't cached on this Mac yet." : "Couldn't load the message body."
+            r.error = (error as? MailServiceError) == .offline ? L("Offline — the body isn't cached on this Mac yet.") : L("Couldn't load the message body.")
         }
         return r
     }
@@ -1040,8 +1040,8 @@ final class MailModel {
             e.after?()   // TODAY-HOOK: Done's state mark goes with the move
             toast(MailToast(text: L("Undone: %@", e.text), symbol: "arrow.uturn.backward"))
         } else {
-            toast(MailToast(text: r.done == 0 ? "Couldn't undo — the message changed on the server"
-                                              : "Undone for \(r.done) of \(r.done + r.failed) — the rest changed on the server",
+            toast(MailToast(text: r.done == 0 ? L("Couldn't undo — the message changed on the server")
+                                              : L("Undone for %1$lld of %2$lld — the rest changed on the server", r.done, r.done + r.failed),
                             symbol: "exclamationmark.triangle", isError: true))
         }
         reloadList()
@@ -1081,13 +1081,13 @@ final class MailModel {
             before[s.messageId].flatMap { TriageUndo.inverse(of: s.action, before: $0) }.map { BulkStep(messageId: s.messageId, action: $0) }
         }
         var label = BulkPlanner.describe(op, count: plan.steps.count, folderName: folderName)
-        if plan.skipped > 0 { label += " (\(plan.skipped) skipped)" }
+        if plan.skipped > 0 { label += " " + L("(%lld skipped)", plan.skipped) }
         pushUndo(UndoEntry(steps: inverses, text: label))
         toast(MailToast(text: label, symbol: "checkmark", action: .undoTriage))
         let steps = plan.steps
         Task {
             let r = await sync.apply(steps)
-            if r.failed > 0 { toast(MailToast(text: "Couldn't apply \(r.failed) of \(steps.count) changes", symbol: "exclamationmark.triangle", isError: true)) }
+            if r.failed > 0 { toast(MailToast(text: L("Couldn't apply %1$lld of %2$lld changes", r.failed, steps.count), symbol: "exclamationmark.triangle", isError: true)) }
         }
         return (plan.steps.count, plan.skipped)
     }
@@ -1207,7 +1207,7 @@ final class MailModel {
         Task { @MainActor [weak c] in
             guard let c else { return }
             guard let full = try? await sync.fetchBody(id: id), let b = full.body else {
-                c.error = "Couldn't load the saved draft — it stays unchanged on the server until it loads."
+                c.error = L("Couldn't load the saved draft — it stays unchanged on the server until it loads.")
                 return
             }
             c.editor.load(html: b, isHTML: full.bodyIsHTML)
@@ -1221,7 +1221,7 @@ final class MailModel {
         let mb = store.mailbox(forFolder: o.folderId)
         // Usage rights (REPLY / REPLYALL / FORWARD): one gate behind the reader, row menu and triage keys r / a / f.
         guard MailActionRights.allows(kind, policy: policy(for: o, mailbox: mb)) else {
-            toast(MailToast(text: MailActionRights.deniedReason, symbol: "lock.fill"))
+            toast(MailToast(text: L(MailActionRights.deniedReason), symbol: "lock.fill"))
             return
         }
         // COMPOSE-HOOK: the mailbox's own identity (case-insensitive, send as before on behalf; ComposeAssist.swift).
@@ -1339,10 +1339,10 @@ final class MailModel {
 
     static func composeError(_ e: Error) -> String {
         if let me = e as? MailServiceError {
-            if case .sendAsDenied(let a) = me { return "You can't send as \(a)." }
-            if me == .offline { return "Offline — couldn't save the draft to the server." }
+            if case .sendAsDenied(let a) = me { return L("You can't send as %@.", a) }
+            if me == .offline { return L("Offline — couldn't save the draft to the server.") }
         }
-        return "Couldn't save the draft."
+        return L("Couldn't save the draft.")
     }
 
     /// Close: keep a draft if there's anything in it.
@@ -1372,15 +1372,15 @@ final class MailModel {
         if composer === c { ai.keepApplied() }
         if composer === c, ai.interceptSend(c, at: at) { return }   // AI-HOOK: pre-send check (⌘↩ again sends); primary composer only
         c.commitTokenText()
-        guard !c.allRecipients.isEmpty else { c.error = "Add at least one recipient."; return }
+        guard !c.allRecipients.isEmpty else { c.error = L("Add at least one recipient."); return }
         // Re-check at send: the label policy may have synced (or tightened) since the composer opened.
         if let o = c.original,
            !MailActionRights.allows(c.kind, policy: policy(for: o, mailbox: store?.mailbox(forFolder: o.folderId) ?? "me")) {
-            c.error = MailActionRights.deniedReason; return
+            c.error = L(MailActionRights.deniedReason); return
         }
         if !c.editor.outgoing().isEmpty, let why = attachGateReason(c) { c.error = why; return }   // label may have changed since attaching
-        if DriveHub.shared.isUploading(for: c) { c.error = "Wait for the OneDrive upload to finish."; return }   // ONEDRIVE-HOOK
-        if c.session.loading { c.error = "Wait for the saved draft to finish loading."; return }
+        if DriveHub.shared.isUploading(for: c) { c.error = L("Wait for the OneDrive upload to finish."); return }   // ONEDRIVE-HOOK
+        if c.session.loading { c.error = L("Wait for the saved draft to finish loading."); return }
         if let b = PurviewPolicy.shared.sendBlock(c, tree: compliance.labelTree(), originalProtected: c.original.map { policy(for: $0, mailbox: store?.mailbox(forFolder: $0.folderId) ?? "me").bodyIsProtected } ?? false) { c.error = b.message; return }   // PURVIEW-HOOK: mandatory / encrypts / justification
         guard let sync else { return }
         detach(c)
@@ -1488,7 +1488,7 @@ final class MailModel {
 
     func editRule(_ r: MailRule?) {
         ruleError = nil; ruleWarnings = []
-        ruleEditor = RuleEditorState(rule: r ?? MailRule(displayName: "New rule", sequence: (rules.map(\.sequence).max() ?? 0) + 1))
+        ruleEditor = RuleEditorState(rule: r ?? MailRule(displayName: L("New rule"), sequence: (rules.map(\.sequence).max() ?? 0) + 1))
     }
 
     /// "Always move messages from X" (reader ⋯ menu): opens the editor prefilled; nothing is saved until confirmed.
@@ -1511,11 +1511,11 @@ final class MailModel {
         } catch let e as RulePolicyError {
             switch e {
             case .externalForwardBlocked(let addrs):
-                ruleError = "Blocked by policy: this rule would forward mail outside your organisation (\(addrs.joined(separator: ", "))). Automatic external forwarding is a data-exfiltration path."
-            case .permanentDeleteNotConfirmed: ruleError = "Permanent delete needs confirmation."
-            case .readOnly: ruleError = "This rule is read-only (created by another client or your admin)."
+                ruleError = L("Blocked by policy: this rule would forward mail outside your organisation (%@). Automatic external forwarding is a data-exfiltration path.", addrs.joined(separator: ", "))
+            case .permanentDeleteNotConfirmed: ruleError = L("Permanent delete needs confirmation.")
+            case .readOnly: ruleError = L("This rule is read-only (created by another client or your admin).")
             }
-        } catch { ruleError = "Couldn't save the rule." }
+        } catch { ruleError = L("Couldn't save the rule.") }
         return false
     }
 
@@ -1558,7 +1558,7 @@ final class MailModel {
         if d.status == .scheduled {
             let start = d.start ?? .now
             let end = d.end ?? Calendar.current.date(byAdding: .day, value: 1, to: start)!
-            guard end > start else { autoRepliesError = "The end must be after the start."; return }
+            guard end > start else { autoRepliesError = L("The end must be after the start."); return }
             d.start = start; d.end = end
         }
         do {
@@ -1566,7 +1566,7 @@ final class MailModel {
             autoReplies = saved; autoRepliesDraft = saved; autoRepliesError = nil
             oofActive = await sync.oofActive
             oofUntil = await sync.oofUntil
-        } catch { autoRepliesError = "Couldn't save automatic replies." }
+        } catch { autoRepliesError = L("Couldn't save automatic replies.") }
     }
 
     func turnOffAutoReplies() async {
@@ -1591,16 +1591,16 @@ final class MailModel {
         }
         for mb in mailboxes {
             for f in folders[mb] ?? [] {
-                items.append(PaletteItem(id: "f:" + f.id, title: "Go to \(f.displayName)", subtitle: MailboxDisplay.title(mb),
+                items.append(PaletteItem(id: "f:" + f.id, title: L("Go to %@", f.displayName), subtitle: MailboxDisplay.title(mb),
                                          symbol: MailboxDisplay.folderSymbol(f), kind: .folder(f)))
             }
         }
-        items.append(PaletteItem(id: "s:calendar", title: "Go to Calendar", subtitle: "⌃⌘2", symbol: "calendar", kind: .section("calendar")))
+        items.append(PaletteItem(id: "s:calendar", title: L("Go to Calendar"), subtitle: "⌃⌘2", symbol: "calendar", kind: .section("calendar")))
         items += MailOrg2.shared.paletteItems(self)   // ORG2-HOOK: quick steps, trays, favourites
         // PEOPLE-HOOK: ⌘K "Ask: …" — local, deterministic knowledge answers (no AI needed), for questions only.
         let pq = paletteQuery.trimmingCharacters(in: .whitespaces)
         let askItem: [PaletteItem] = !pq.isEmpty && KnowledgeQuery.interpret(pq).isKnowledge
-            ? [PaletteItem(id: "ask:knowledge", title: "Ask: \(pq)", subtitle: "people and matters on this Mac", symbol: "person.text.rectangle", kind: .section("ask:knowledge"))] : []
+            ? [PaletteItem(id: "ask:knowledge", title: L("Ask: %@", pq), subtitle: L("people and matters on this Mac"), symbol: "person.text.rectangle", kind: .section("ask:knowledge"))] : []
         // AI-HOOK: Ask / Search / Do entries for the typed text first, then the fixed AI commands.
         if ai.enabled {
             items += AIAssistModel.fixedPalette

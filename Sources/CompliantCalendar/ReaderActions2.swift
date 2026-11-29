@@ -90,10 +90,10 @@ enum InviteResponder {
     static func describe(_ e: Error) -> String {
         if let i = e as? InviteReply.Invalid { return InviteReply.describe(i) }
         switch e as? ServiceError {
-        case .offline?: return "You're offline. Nothing was sent."
-        case .unauthorized?: return "Not allowed: the calendar sign-in doesn't cover this mailbox."
-        case .http(400, _)?: return "Exchange refused the response (the organiser may not allow new time proposals)."
-        default: return "The response couldn't be sent. Nothing was changed."
+        case .offline?: return L("You're offline. Nothing was sent.")
+        case .unauthorized?: return L("Not allowed: the calendar sign-in doesn't cover this mailbox.")
+        case .http(400, _)?: return L("Exchange refused the response (the organiser may not allow new time proposals).")
+        default: return L("The response couldn't be sent. Nothing was changed.")
         }
     }
 }
@@ -157,9 +157,9 @@ final class RSVPState {
     }
 
     static func done(_ r: InviteReply) -> String {
-        let verb = switch r.response { case .accept: "Accepted"; case .tentativelyAccept: "Tentatively accepted"; case .decline: "Declined" }
-        if r.proposedStart != nil { return "\(verb) and proposed a new time" }
-        return r.sendResponse ? "\(verb) — the organiser was told" : "\(verb) without sending a response"
+        let verb = switch r.response { case .accept: L("Accepted"); case .tentativelyAccept: L("Tentatively accepted"); case .decline: L("Declined") }
+        if r.proposedStart != nil { return L("%@ and proposed a new time", verb) }
+        return r.sendResponse ? L("%@ — the organiser was told", verb) : L("%@ without sending a response", verb)
     }
 }
 
@@ -168,31 +168,31 @@ struct RSVPSheet: View {
     @Bindable var state = RSVPState.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(state.proposing ? "Propose a New Time" : "Respond to Invitation").font(.title3.weight(.semibold))
+            Text(state.proposing ? L("Propose a New Time") : L("Respond to Invitation")).font(.title3.weight(.semibold))
             if let t = state.target {
-                Text(t.subject.isEmpty ? "(no subject)" : t.subject).font(.callout.weight(.medium)).lineLimit(2)
+                Text(t.subject.isEmpty ? L("(no subject)") : t.subject).font(.callout.weight(.medium)).lineLimit(2)
                 Text(InviteCard.range(t.start, t.end, allDay: false)).font(.caption).foregroundStyle(.secondary)
             }
-            Picker("Response", selection: $state.response) {
-                ForEach(InviteResponse.allCases.filter { !state.proposing || $0 != .accept }, id: \.self) { Text($0.title).tag($0) }
+            Picker(L("Response"), selection: $state.response) {
+                ForEach(InviteResponse.allCases.filter { !state.proposing || $0 != .accept }, id: \.self) { Text(L($0.title)).tag($0) }
             }
             .pickerStyle(.segmented)
             if state.proposing {
-                DatePicker("Start", selection: $state.proposedStart)
-                DatePicker("End", selection: $state.proposedEnd)
+                DatePicker(L("Start"), selection: $state.proposedStart)
+                DatePicker(L("End"), selection: $state.proposedEnd)
                 if let t = state.target, !t.allowProposals {
-                    Text("The organiser doesn't allow new time proposals.").font(.caption).foregroundStyle(.orange)
+                    Text(L("The organiser doesn't allow new time proposals.")).font(.caption).foregroundStyle(.orange)
                 }
             }
-            TextField("Comment (optional)", text: $state.comment, axis: .vertical).lineLimit(2...5)
-            Toggle("Send a response to the organiser", isOn: $state.sendResponse)
+            TextField(L("Comment (optional)"), text: $state.comment, axis: .vertical).lineLimit(2...5)
+            Toggle(L("Send a response to the organiser"), isOn: $state.sendResponse)
                 .disabled(state.proposing)
-                .help(state.proposing ? "A proposed time is always sent to the organiser" : "Off: your calendar changes, the organiser isn't told")
+                .help(state.proposing ? L("A proposed time is always sent to the organiser") : L("Off: your calendar changes, the organiser isn't told"))
             if let e = state.error { Text(e).font(.caption).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button("Cancel") { state.show = false }.keyboardShortcut(.cancelAction)
-                Button(state.sending ? "Sending…" : "Send") { state.send(app) }
+                Button(L("Cancel")) { state.show = false }.keyboardShortcut(.cancelAction)
+                Button(state.sending ? L("Sending…") : L("Send")) { state.send(app) }
                     .keyboardShortcut(.defaultAction).disabled(state.sending)
             }
         }
@@ -208,11 +208,11 @@ struct EventRSVPButtons: View {
         if model.removeMode(for: event) == .decline, !event.isCancelled, let cal = model.calendar(for: event), cal.canEdit, !cal.isGroup {   // CALENDAR: group events have no per-member RSVP path
             let t = RSVPState.Target(eventId: event.id, mailboxPath: cal.mailboxPath, calendarId: cal.id, subject: event.subject,
                                      start: event.start, end: event.end, allowProposals: true, messageId: nil)
-            Button { RSVPState.shared.begin(t, response: .accept) } label: { NLabel("Accept", systemImage: "checkmark.circle") }
+            Button { RSVPState.shared.begin(t, response: .accept) } label: { NLabel(L("Accept"), systemImage: "checkmark.circle") }
                 .modifier(BrandButton())
-            Button { RSVPState.shared.begin(t, response: .tentativelyAccept) } label: { NLabel("Tentative", systemImage: "questionmark.circle") }
+            Button { RSVPState.shared.begin(t, response: .tentativelyAccept) } label: { NLabel(L("Tentative"), systemImage: "questionmark.circle") }
                 .modifier(BrandButton())
-            Button { RSVPState.shared.begin(t, response: .tentativelyAccept, propose: true) } label: { NLabel("Propose New Time", systemImage: "clock.arrow.2.circlepath") }
+            Button { RSVPState.shared.begin(t, response: .tentativelyAccept, propose: true) } label: { NLabel(L("Propose New Time"), systemImage: "clock.arrow.2.circlepath") }
                 .modifier(BrandButton())
                 .sheet(isPresented: Bindable(RSVPState.shared).show) { RSVPSheet().environment(model).skinned(model.skin) }
         }
@@ -241,7 +241,7 @@ struct InviteCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 NSymbol(inv.kind == .cancelled ? "calendar.badge.minus" : "calendar.badge.plus", size: 16)
-                Text(app.skin.caps(inv.kind == .cancelled ? "Meeting cancelled" : "Meeting invitation"))
+                Text(app.skin.caps(inv.kind == .cancelled ? L("Meeting cancelled") : L("Meeting invitation")))
                     .font(brand ? app.skin.mono(NV.Size.labelSm, .medium) : .caption.weight(.semibold))
                 Spacer()
                 if let r = inv.myResponse, let s = Self.responseText(r) { Text(s).font(.caption).foregroundStyle(.secondary) }
@@ -250,27 +250,27 @@ struct InviteCard: View {
                 Text(Self.range(s, e, allDay: inv.isAllDay)).font(brand ? app.skin.sans(NV.Size.body, .medium) : .callout.weight(.medium))
             }
             if let l = inv.location { Label(l, systemImage: "mappin.and.ellipse").font(.caption) }
-            if let o = inv.organizer { Label("Organiser: \(o.display)", systemImage: "person.crop.circle").font(.caption) }
-            if inv.isOutOfDate { Text("A newer update to this meeting has arrived.").font(.caption).foregroundStyle(.orange) }
+            if let o = inv.organizer { Label(L("Organiser: %@", o.display), systemImage: "person.crop.circle").font(.caption) }
+            if inv.isOutOfDate { Text(L("A newer update to this meeting has arrived.")).font(.caption).foregroundStyle(.orange) }
             if inv.kind == .request { conflicts(inv) }
             HStack(spacing: 8) {
                 if inv.canRespond, let t = target(inv) {
-                    Button { RSVPState.shared.begin(t, response: .accept) } label: { NLabel("Accept", systemImage: "checkmark.circle") }
+                    Button { RSVPState.shared.begin(t, response: .accept) } label: { NLabel(L("Accept"), systemImage: "checkmark.circle") }
                         .modifier(BrandButton(kind: .primary))
-                    Button { RSVPState.shared.begin(t, response: .tentativelyAccept) } label: { NLabel("Tentative", systemImage: "questionmark.circle") }
+                    Button { RSVPState.shared.begin(t, response: .tentativelyAccept) } label: { NLabel(L("Tentative"), systemImage: "questionmark.circle") }
                         .modifier(BrandButton())
-                    Button { RSVPState.shared.begin(t, response: .decline) } label: { NLabel("Decline", systemImage: "xmark.circle") }
+                    Button { RSVPState.shared.begin(t, response: .decline) } label: { NLabel(L("Decline"), systemImage: "xmark.circle") }
                         .modifier(BrandButton(kind: .danger))
-                    Button { RSVPState.shared.begin(t, response: .tentativelyAccept, propose: true) } label: { NLabel("Propose New Time", systemImage: "clock.arrow.2.circlepath") }
+                    Button { RSVPState.shared.begin(t, response: .tentativelyAccept, propose: true) } label: { NLabel(L("Propose New Time"), systemImage: "clock.arrow.2.circlepath") }
                         .modifier(BrandButton())
                         .disabled(!inv.allowNewTimeProposals)
-                        .help(inv.allowNewTimeProposals ? "Tentative or decline with a proposed time" : "The organiser doesn't allow new time proposals")
+                        .help(inv.allowNewTimeProposals ? L("Tentative or decline with a proposed time") : L("The organiser doesn't allow new time proposals"))
                 } else if inv.canRemoveFromCalendar, let ev = inv.eventId {
-                    Button { removeCancelled(ev) } label: { NLabel("Remove from Calendar", systemImage: "trash") }
+                    Button { removeCancelled(ev) } label: { NLabel(L("Remove from Calendar"), systemImage: "trash") }
                         .modifier(BrandButton(kind: .danger))
                         .disabled(ReaderTools.shared.busy.contains(ev))
                 } else if inv.kind == .request, inv.eventId == nil {
-                    Text("This meeting isn't in your calendar any more.").font(.caption).foregroundStyle(.secondary)
+                    Text(L("This meeting isn't in your calendar any more.")).font(.caption).foregroundStyle(.secondary)
                 }
             }
             .controlSize(.small)
@@ -296,14 +296,14 @@ struct InviteCard: View {
             let hits = InviteConflicts.conflicts(start: s, end: e, isAllDay: inv.isAllDay, in: evs, excludingEventId: inv.eventId)
                 .filter { !($0.start == s && $0.end == e && $0.subject == inv.subject) }
             if hits.isEmpty {
-                Label("No conflicts in your calendar", systemImage: "checkmark.seal").font(.caption).foregroundStyle(.secondary)
+                Label(L("No conflicts in your calendar"), systemImage: "checkmark.seal").font(.caption).foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
-                    Label("Conflicts with \(hits.count) item\(hits.count == 1 ? "" : "s")", systemImage: "exclamationmark.triangle")
+                    Label(L("Conflicts with %lld items", hits.count), systemImage: "exclamationmark.triangle")
                         .font(.caption.weight(.medium)).foregroundStyle(.orange)
                     ForEach(hits.prefix(3), id: \.id) { h in
                         let p = app.policy(for: h)
-                        Text("· \(p.redactDetails ? "Private appointment" : h.subject) (\(h.start.formatted(date: .omitted, time: .shortened))–\(h.end.formatted(date: .omitted, time: .shortened)))")
+                        Text(verbatim: "· \(p.redactDetails ? L("Private appointment") : h.subject) (\(A11yPrefs.shared.regional.shortTime(h.start))–\(A11yPrefs.shared.regional.shortTime(h.end)))")
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
@@ -321,7 +321,7 @@ struct InviteCard: View {
             do {
                 try await responder.removeEvent(mailboxPath: mbPath, calendarId: nil, eventId: eventId)
                 x.dropInvite(id)
-                app.mail.toast(MailToast(text: "Removed from your calendar", symbol: "calendar.badge.minus"))
+                app.mail.toast(MailToast(text: L("Removed from your calendar"), symbol: "calendar.badge.minus"))
                 await app.syncNow()
             } catch {
                 app.mail.toast(MailToast(text: InviteResponder.describe(error), symbol: "exclamationmark.triangle", isError: true))
@@ -331,19 +331,19 @@ struct InviteCard: View {
 
     static func responseText(_ r: String) -> String? {
         switch r {
-        case "accepted": "You accepted"
-        case "tentativelyAccepted": "You replied tentative"
-        case "declined": "You declined"
-        case "organizer": "You're the organiser"
+        case "accepted": L("You accepted")
+        case "tentativelyAccepted": L("You replied tentative")
+        case "declined": L("You declined")
+        case "organizer": L("You're the organiser")
         default: nil
         }
     }
 
     static func range(_ s: Date, _ e: Date, allDay: Bool) -> String {
-        if allDay { return s.formatted(date: .complete, time: .omitted) + " · all day" }
+        if allDay { return MailRegionalFormat(nil).template(s, "EEEEdMMMMyyyy") + L(" · all day") }
         let sameDay = Calendar.current.isDate(s, inSameDayAs: e)
-        return s.formatted(date: .complete, time: .shortened) + " – "
-            + (sameDay ? e.formatted(date: .omitted, time: .shortened) : e.formatted(date: .abbreviated, time: .shortened))
+        return (MailRegionalFormat(nil).template(s, "EEEEdMMMMyyyy") + " " + MailRegionalFormat(nil).shortTime(s)) + " – "
+            + (sameDay ? MailRegionalFormat(nil).shortTime(e) : MailRegionalFormat(nil).dateTime(e))
     }
 }
 
@@ -357,18 +357,18 @@ struct UnsubscribeBar: View {
         if let u = x.unsubscribe(reader.header.id), !reader.policy.redactDetails, !x.unsubscribed.contains(reader.header.id) {
             HStack(spacing: 8) {
                 NSymbol("envelope.badge", size: 13).foregroundStyle(.secondary)
-                Text("This message is from a mailing list.").foregroundStyle(.secondary)
+                Text(L("This message is from a mailing list.")).foregroundStyle(.secondary)
                 Spacer()
-                Button("Unsubscribe…") { ReaderUnsubscribe.start(u, reader: reader, app: app) }
-                    .help(u.oneClickURL.map { "Asks first, then tells \($0.host ?? "the sender") you're unsubscribing" } ?? "Opens a draft unsubscribe email for you to send")
+                Button(L("Unsubscribe…")) { ReaderUnsubscribe.start(u, reader: reader, app: app) }
+                    .help(u.oneClickURL.map { L("Asks first, then tells %@ you're unsubscribing", $0.host ?? L("the sender")) } ?? L("Opens a draft unsubscribe email for you to send"))
             }
             .font(.caption).padding(.horizontal, 18).padding(.vertical, 5)
             .background(app.theme.brand ? AnyShapeStyle(app.skin.soft) : AnyShapeStyle(.quaternary.opacity(0.3)))
-            .alert("Unsubscribe?", isPresented: Bindable(x).showUnsubscribeConfirm) {
-                Button("Unsubscribe", role: .destructive) { ReaderUnsubscribe.confirmOneClick(reader: reader, app: app) }
-                Button("Cancel", role: .cancel) { x.unsubscribeConfirm = nil }
+            .alert(L("Unsubscribe?"), isPresented: Bindable(x).showUnsubscribeConfirm) {
+                Button(L("Unsubscribe"), role: .destructive) { ReaderUnsubscribe.confirmOneClick(reader: reader, app: app) }
+                Button(L("Cancel"), role: .cancel) { x.unsubscribeConfirm = nil }
             } message: {
-                Text("niivo will send an unsubscribe request to \(x.unsubscribeConfirm?.host ?? "the sender"). This tells the sender that your address is active. Nothing else is sent.")
+                Text(L("niivo will send an unsubscribe request to %@. This tells the sender that your address is active. Nothing else is sent.", x.unsubscribeConfirm?.host ?? L("the sender")))
             }
         }
     }
@@ -388,7 +388,7 @@ enum ReaderUnsubscribe {
                 c.subject = d.subject
                 c.body = d.body
             }
-            app.mail.toast(MailToast(text: "Unsubscribe email drafted — review and send it", symbol: "envelope"))
+            app.mail.toast(MailToast(text: L("Unsubscribe email drafted — review and send it"), symbol: "envelope"))
         } else if let url = u.https.first {
             NSWorkspace.shared.open(url)   // no one-click support: the sender's page opens; the user acts there
         }
@@ -401,16 +401,16 @@ enum ReaderUnsubscribe {
         let id = reader.header.id
         if app.mail.isFixtures {   // fixtures never leave the Mac
             x.unsubscribed.insert(id)
-            app.mail.toast(MailToast(text: "Unsubscribed (fixture — nothing sent)", symbol: "checkmark"))
+            app.mail.toast(MailToast(text: L("Unsubscribed (fixture — nothing sent)"), symbol: "checkmark"))
             return
         }
         Task { @MainActor in
             do {
                 try await Unsubscriber.oneClick(url, confirmedHost: host)
                 x.unsubscribed.insert(id)
-                app.mail.toast(MailToast(text: "Unsubscribe request sent to \(host)", symbol: "checkmark"))
+                app.mail.toast(MailToast(text: L("Unsubscribe request sent to %@", host), symbol: "checkmark"))
             } catch {
-                app.mail.toast(MailToast(text: "\(host) didn't accept the unsubscribe request", symbol: "exclamationmark.triangle", isError: true))
+                app.mail.toast(MailToast(text: L("%@ didn't accept the unsubscribe request", host), symbol: "exclamationmark.triangle", isError: true))
             }
         }
     }
@@ -431,7 +431,7 @@ enum ReaderJunk {
             Task { _ = try? await svc.report(action, messageId: id, mailbox: mb, move: false) }
         }
         if let d = dest {
-            let text = switch action { case .junk: "Reported as junk"; case .phish: "Reported as phishing"; case .notJunk: "Marked as not junk" }
+            let text = switch action { case .junk: L("Reported as junk"); case .phish: L("Reported as phishing"); case .notJunk: L("Marked as not junk") }
             app.mail.triage(.move(toFolderId: d.id), id: id, text: text)
         }
     }
@@ -441,10 +441,10 @@ enum ReaderJunk {
               let rule = BlockSender.rule(for: addr, junkFolderId: junk.id) else { return }
         Task { @MainActor in
             if await app.mail.saveRule(rule) {
-                app.mail.toast(MailToast(text: "Blocked \(addr): an inbox rule now moves their mail to Junk", symbol: "hand.raised"))
+                app.mail.toast(MailToast(text: L("Blocked %@: an inbox rule now moves their mail to Junk", addr), symbol: "hand.raised"))
                 report(.junk, reader: reader, app: app)
             } else {
-                app.mail.toast(MailToast(text: app.mail.ruleError ?? "Couldn't create the block rule", symbol: "exclamationmark.triangle", isError: true))
+                app.mail.toast(MailToast(text: app.mail.ruleError ?? L("Couldn't create the block rule"), symbol: "exclamationmark.triangle", isError: true))
             }
         }
     }
@@ -461,28 +461,28 @@ struct ReaderMoreItems: View {
         let sourceWhy = ReaderGates.source(p)
         let inJunk = ReaderJunk.junkFolder(app, reader.mailbox).map { $0.id == reader.header.folderId } ?? false
         Divider()
-        Button("Print…") { ReaderPrint.print(reader, app: app) }.disabled(printWhy != nil || app.mail.rendered(reader) == nil)
-        Button("Find in Message…") { ReaderFind.open() }.disabled(ReaderTools.shared.webView == nil)
-        Button("View Source…") { ReaderSource.open(reader, app: app) }.disabled(sourceWhy != nil)
-        Button("Save as .eml…") { ReaderSource.saveEML(reader, app: app) }
+        Button(L("Print…")) { ReaderPrint.print(reader, app: app) }.disabled(printWhy != nil || app.mail.rendered(reader) == nil)
+        Button(L("Find in Message…")) { ReaderFind.open() }.disabled(ReaderTools.shared.webView == nil)
+        Button(L("View Source…")) { ReaderSource.open(reader, app: app) }.disabled(sourceWhy != nil)
+        Button(L("Save as .eml…")) { ReaderSource.saveEML(reader, app: app) }
             .disabled(ReaderGates.saveEML(p, deviceCopyOut: trust.allowCopyOut) != nil)
-        Button("Export as PDF…") { Reader02Export.exportPDF(reader, app: app) }   // READER02-HOOK
+        Button(L("Export as PDF…")) { Reader02Export.exportPDF(reader, app: app) }   // READER02-HOOK
             .disabled(ReaderGates.exportPDF(p, devicePrint: trust.allowPrint, deviceCopyOut: trust.allowCopyOut) != nil || app.mail.rendered(reader) == nil)
-        Button("Forward as Attachment") { Reader02Forward.start(reader, app: app) }   // READER02-HOOK
+        Button(L("Forward as Attachment")) { Reader02Forward.start(reader, app: app) }   // READER02-HOOK
             .disabled(ForwardAsAttachment.refusal(reader.header, policy: p) != nil)
         if let why = printWhy ?? sourceWhy { Text(why) }
         Divider()
         if inJunk {
-            Button("Not Junk") { ReaderJunk.report(.notJunk, reader: reader, app: app) }
+            Button(L("Not Junk")) { ReaderJunk.report(.notJunk, reader: reader, app: app) }
         } else {
-            Button("Report Junk") { ReaderJunk.report(.junk, reader: reader, app: app) }
-            Button("Report Phishing") { ReaderJunk.report(.phish, reader: reader, app: app) }
+            Button(L("Report Junk")) { ReaderJunk.report(.junk, reader: reader, app: app) }
+            Button(L("Report Phishing")) { ReaderJunk.report(.phish, reader: reader, app: app) }
         }
-        Button("Block \(p.redactDetails ? "Sender" : (reader.header.from?.address ?? "Sender"))") { ReaderJunk.block(reader: reader, app: app) }
+        Button(L("Block %@", p.redactDetails ? L("Sender") : (reader.header.from?.address ?? L("Sender")))) { ReaderJunk.block(reader: reader, app: app) }
             .disabled(reader.mailbox != "me" || reader.header.from == nil || ReaderJunk.junkFolder(app, "me") == nil)
-            .help("Graph has no blocked-senders list: this creates an inbox rule that moves their mail to Junk")
+            .help(L("Graph has no blocked-senders list: this creates an inbox rule that moves their mail to Junk"))
         if let u = ReaderTools.shared.unsubscribe(reader.header.id) {
-            Button("Unsubscribe…") { ReaderUnsubscribe.start(u, reader: reader, app: app) }
+            Button(L("Unsubscribe…")) { ReaderUnsubscribe.start(u, reader: reader, app: app) }
         }
     }
 }

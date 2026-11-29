@@ -18,7 +18,7 @@ struct CommandPaletteView: View {
                 else { Image(systemName: "command").foregroundStyle(.secondary) }
                 Button("") { app.mail.showPalette = false; app.mail.focusListToken += 1 }
                     .keyboardShortcut(.cancelAction).frame(width: 0).opacity(0)
-                TextField("Type a command or folder…", text: $m.paletteQuery)
+                TextField(L("Type a command or folder…"), text: $m.paletteQuery)
                     .textFieldStyle(.plain).font(skin.brand ? skin.sans(NV.Size.bodyLg) : .title3)
                     .focused($focused)
                     .onSubmit { if items.indices.contains(sel) { pick(items[sel]) } }
@@ -73,14 +73,14 @@ struct CheatSheetView: View {
             HStack(alignment: .firstTextBaseline) {
                 if skin.brand {
                     VStack(alignment: .leading, spacing: 6) {
-                        MonoLabel("⌘/ — Shortcuts", bracket: true)
-                        Text("Every key, one place.").font(skin.sans(NV.Size.title)).tracking(skin.titleTrack(NV.Size.title))
+                        MonoLabel(L("⌘/ — Shortcuts"), bracket: true)
+                        Text(L("Every key, one place.")).font(skin.sans(NV.Size.title)).tracking(skin.titleTrack(NV.Size.title))
                     }
                 } else {
-                    Text("Keyboard Shortcuts").font(.title2.weight(.semibold))
+                    Text(L("Keyboard Shortcuts")).font(.title2.weight(.semibold))
                 }
                 Spacer()
-                Button("Done") { app.mail.showCheatSheet = false }.keyboardShortcut(.cancelAction).nvButton(skin, .ghost)
+                Button(L("Done")) { app.mail.showCheatSheet = false }.keyboardShortcut(.cancelAction).nvButton(skin, .ghost)
             }
             HStack(alignment: .top, spacing: 28) {
                 ForEach(Array(MailKeymap.groups.enumerated()), id: \.element.title) { gi, g in
@@ -113,10 +113,10 @@ struct CheatSheetView: View {
             }
             if app.mail.ai.enabled { AICheatSheetSection() }   // AI-HOOK
             if MailListUI.shared.keymap == .gmail {   // THREAD-HOOK: Gmail shortcuts
-                Text("Gmail shortcuts: J / K conversations · N / P messages in the conversation · O or ↩ expand · X select · U back to the list · E archive · # delete · R / A / F reply, reply all, forward")
+                Text(L("Gmail shortcuts: J / K conversations · N / P messages in the conversation · O or ↩ expand · X select · U back to the list · E archive · # delete · R / A / F reply, reply all, forward"))
                     .font(skin.brand ? skin.sans(NV.Size.bodySm) : .callout)
             }
-            Text("Mail ⌃⌘1 · Calendar ⌃⌘2 · New message ⌘N · Send ⌘↩ · Find ⌘F. Letter keys work when the message list or reader has focus.")
+            Text(L("Mail ⌃⌘1 · Calendar ⌃⌘2 · New message ⌘N · Send ⌘↩ · Find ⌘F. Letter keys work when the message list or reader has focus."))
                 .font(skin.brand ? skin.sans(NV.Size.bodySm) : .caption).foregroundStyle(.secondary)
         }
         .padding(24)
@@ -130,22 +130,22 @@ struct SnoozePickerView: View {
         let mail = app.mail
         @Bindable var m = mail
         VStack(alignment: .leading, spacing: 10) {
-            if app.theme.brand { MonoLabel("Snooze until", color: app.skin.ink, bracket: true) } else { Text("Snooze until…").font(.headline) }
+            if app.theme.brand { MonoLabel(L("Snooze until"), color: app.skin.ink, bracket: true) } else { Text(L("Snooze until…")).font(.headline) }
             ForEach(TimePreset.snooze) { p in
                 Button { mail.snooze(until: p.date()) } label: {
-                    HStack { Text(p.title); Spacer(); Text(p.date().formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary) }
+                    HStack { Text(p.title); Spacer(); Text(A11yPrefs.shared.regional.dateTime(p.date())).foregroundStyle(.secondary) }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).padding(.vertical, 4)
             }
             Divider()
-            DatePicker("Custom", selection: $m.snoozeCustom, in: Date()...)
+            DatePicker(L("Custom"), selection: $m.snoozeCustom, in: Date()...)
             HStack {
-                Text("Snooze is client-side: it comes back while Mail is open on this Mac (or the next time it is opened).")
+                Text(L("Snooze is client-side: it comes back while Mail is open on this Mac (or the next time it is opened)."))
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Cancel") { mail.showSnooze = false; mail.focusListToken += 1 }.keyboardShortcut(.cancelAction)
-                Button("Snooze") { mail.snooze(until: mail.snoozeCustom) }.keyboardShortcut(.defaultAction).nvButton(app.skin, .primary)
+                Button(L("Cancel")) { mail.showSnooze = false; mail.focusListToken += 1 }.keyboardShortcut(.cancelAction)
+                Button(L("Snooze")) { mail.snooze(until: mail.snoozeCustom) }.keyboardShortcut(.defaultAction).nvButton(app.skin, .primary)
             }
         }
         .padding(20).frame(width: 440)
@@ -163,9 +163,9 @@ struct CategoryPickerView: View {
         let current: Set<String> = bulk ? Set(mail.knownCategories.filter { c in msgs.allSatisfy { $0.categories.contains(c) } })
                                         : Set(mail.selectedRow?.message.categories ?? [])
         VStack(alignment: .leading, spacing: 8) {
-            if app.theme.brand { MonoLabel(bulk ? "Categories · \(ids.count) messages" : "Categories", color: app.skin.ink, bracket: true) }
-            else { Text(bulk ? "Categories (\(ids.count) messages)" : "Categories").font(.headline) }
-            Text("Sensitivity labels on received mail are set by the sender and can't be changed here.")
+            if app.theme.brand { MonoLabel(bulk ? L("Categories · %lld messages", ids.count) : L("Categories"), color: app.skin.ink, bracket: true) }
+            else { Text(bulk ? L("Categories (%lld messages)", ids.count) : L("Categories")).font(.headline) }
+            Text(L("Sensitivity labels on received mail are set by the sender and can't be changed here."))
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(mail.knownCategories, id: \.self) { cat in
                 Button {
@@ -176,7 +176,7 @@ struct CategoryPickerView: View {
                 } label: {
                     HStack {
                         NSymbol(current.contains(cat) ? "checkmark.circle.fill" : "circle", size: 13,
-                                label: current.contains(cat) ? "Selected" : "Not selected")
+                                label: current.contains(cat) ? L("Selected") : L("Not selected"))
                         Circle().fill(CategoryDots.color(cat)).frame(width: 9, height: 9)
                         Text(cat)
                         Spacer()
@@ -185,7 +185,7 @@ struct CategoryPickerView: View {
                 }
                 .buttonStyle(.plain).padding(.vertical, 2)
             }
-            HStack { Spacer(); Button("Done") { mail.showCategories = false; mail.focusListToken += 1 }.keyboardShortcut(.defaultAction) }
+            HStack { Spacer(); Button(L("Done")) { mail.showCategories = false; mail.focusListToken += 1 }.keyboardShortcut(.defaultAction) }
         }
         .padding(20).frame(width: 340)
     }

@@ -70,9 +70,27 @@ enum Loc {
 /// (folder, label, category names, senders, subjects) through this.
 func L(_ key: String) -> String { Loc.catalog.string(key, language: Loc.language) }
 
-/// Format key (`%@`, `%lld`), e.g. `L("%lld selected", n)`.
+/// Format key (`%@`, `%lld`), e.g. `L("%lld selected", n)`. Keys with two or more arguments are positional
+/// (`%1$@ … %2$lld`). A key with plural variations picks its form by the first integer argument.
 func L(_ key: String, _ args: CVarArg...) -> String {
-    String(format: Loc.catalog.string(key, language: Loc.language), locale: Loc.locale, arguments: args)
+    let cat = Loc.catalog
+    let format: String
+    if cat.isPlural(key), let n = args.lazy.compactMap(pluralCount).first {
+        format = cat.string(key, language: Loc.language, count: n)
+    } else {
+        format = cat.string(key, language: Loc.language)
+    }
+    return String(format: format, locale: Loc.locale, arguments: args)
+}
+
+private func pluralCount(_ a: CVarArg) -> Int? {
+    switch a {
+    case let i as Int: i
+    case let i as Int64: Int(i)
+    case let i as Int32: Int(i)
+    case let i as UInt: Int(i)
+    default: nil
+    }
 }
 
 // MARK: - Motion / transparency

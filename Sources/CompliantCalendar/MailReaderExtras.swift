@@ -110,7 +110,7 @@ final class InlineImageStore {
     /// (offline): checked again next time.
     nonisolated private static func checkSMIME(_ a: AttachmentInfo, messageId: String, mailbox: String, from: String?, date: Date,
                                                fetcher: any MailAttachmentFetching) async -> SMIME.Result? {
-        guard a.size <= SMIME.maxBytes else { return SMIME.Result(status: .unreadable("The signed message is too large to check")) }
+        guard a.size <= SMIME.maxBytes else { return SMIME.Result(status: .unreadable(L("The signed message is too large to check"))) }
         guard let data = try? await fetcher.attachmentBytes(messageId: messageId, attachmentId: a.id, mailbox: mailbox) else { return nil }
         let ct = a.contentType
         return await Task.detached(priority: .userInitiated) { SMIME.analyse(data, from: from, contentType: ct, at: date) }.value
@@ -180,7 +180,7 @@ extension MailModel {
     func setAlwaysLoadImages(_ on: Bool, for r: ReaderState) {
         guard let a = r.header.from?.address.lowercased(), !a.isEmpty else { return }
         guard !on || r.policy.labelState == .unlabeled else {
-            toast(MailToast(text: "Remote images stay blocked for labelled mail", symbol: "photo.badge.exclamationmark"))
+            toast(MailToast(text: L("Remote images stay blocked for labelled mail"), symbol: "photo.badge.exclamationmark"))
             return
         }
         Task {
@@ -189,7 +189,7 @@ extension MailModel {
                 if on { set.insert(a) } else { set.remove(a) }
                 s.remoteImageSenders = set.isEmpty ? nil : set.sorted()
             }
-            toast(MailToast(text: on ? "Remote images from \(a) will load" : "Remote images from \(a) blocked again", symbol: "photo"))
+            toast(MailToast(text: on ? L("Remote images from %@ will load", a) : L("Remote images from %@ blocked again", a), symbol: "photo"))
         }
     }
 
@@ -276,12 +276,12 @@ final class AttachmentController: NSObject, NSWindowDelegate {
     }
 
     private func fetch(_ a: AttachmentInfo, _ r: ReaderState, _ app: AppModel) async -> Data? {
-        guard let f = app.mail.sync?.attachments else { fail(app, "Attachments aren't available offline"); return nil }
+        guard let f = app.mail.sync?.attachments else { fail(app, L("Attachments aren't available offline")); return nil }
         busy.insert(a.id)
         defer { busy.remove(a.id) }
         do { return try await f.attachmentBytes(messageId: r.header.id, attachmentId: a.id, mailbox: r.mailbox) }
         catch {
-            fail(app, (error as? MailServiceError) == .offline ? "Offline: the attachment isn't on this Mac" : "Couldn't download the attachment")
+            fail(app, (error as? MailServiceError) == .offline ? L("Offline: the attachment isn't on this Mac") : L("Couldn't download the attachment"))
             return nil
         }
     }
@@ -336,7 +336,7 @@ final class AttachmentController: NSObject, NSWindowDelegate {
                 panels[w] = url
                 w.center()
                 w.makeKeyAndOrderFront(nil)
-            } catch { fail(app, "Couldn't prepare the preview") }
+            } catch { fail(app, L("Couldn't prepare the preview")) }
         }
     }
 
@@ -358,7 +358,7 @@ final class AttachmentController: NSObject, NSWindowDelegate {
         Task {
             guard let data = await fetch(a, r, app) else { return }
             do { try data.write(to: dest, options: .atomic); Self.quarantine(dest) }
-            catch { fail(app, "Couldn't save the attachment") }
+            catch { fail(app, L("Couldn't save the attachment")) }
         }
     }
 
@@ -369,7 +369,7 @@ final class AttachmentController: NSObject, NSWindowDelegate {
         guard !files.isEmpty, !denied(.save, r, app) else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
-        panel.prompt = "Save \(files.count) Attachments"
+        panel.prompt = L("Save %lld Attachments", files.count)
         guard panel.runModal() == .OK, let dir = panel.url else { return }
         let existing = Set((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
         let names = AttachmentFiles.uniqueNames(files.map(\.name), existing: existing)
@@ -379,9 +379,9 @@ final class AttachmentController: NSObject, NSWindowDelegate {
                 guard let data = await fetch(a, r, app) else { continue }
                 let dest = dir.appending(path: name)
                 do { try data.write(to: dest, options: [.withoutOverwriting]); Self.quarantine(dest); saved += 1 }
-                catch { fail(app, "Couldn't save \(name)") }
+                catch { fail(app, L("Couldn't save %@", name)) }
             }
-            if saved > 0 { app.mail.toast(MailToast(text: "Saved \(saved) of \(files.count) attachments", symbol: "square.and.arrow.down")) }
+            if saved > 0 { app.mail.toast(MailToast(text: L("Saved %1$lld of %2$lld attachments", saved, files.count), symbol: "square.and.arrow.down")) }
         }
     }
 
@@ -395,7 +395,7 @@ final class AttachmentController: NSObject, NSWindowDelegate {
                 guard data.count < 5_000_000, let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return nil }
                 return ICSParser.parse(text)
             }.value
-            guard let parsed else { fail(app, "That calendar file couldn't be read"); return }
+            guard let parsed else { fail(app, L("That calendar file couldn't be read")); return }
             app.section = .calendar
             CalendarExtras.shared.loadParsed(parsed, name: AttachmentFiles.safeName(a.name), app)
         }
@@ -413,7 +413,7 @@ final class AttachmentController: NSObject, NSWindowDelegate {
                 let cfg = NSWorkspace.OpenConfiguration()
                 cfg.promptsUserIfNeeded = false
                 _ = try await NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: cfg)
-            } catch { fail(app, "Couldn't open the attachment") }
+            } catch { fail(app, L("Couldn't open the attachment")) }
         }
     }
 
@@ -478,7 +478,7 @@ struct AttachmentChips: View {
         .opacity(previewReason == nil ? 1 : 0.65)
         .contentShape(Rectangle())
         .onTapGesture { ctl.preview(a, reader, app) }
-        .help(previewReason ?? "Quick Look (click) · more in the menu\(dragReason == nil ? " · drag to Finder" : "")")
+        .help(previewReason ?? L("Quick Look (click) · more in the menu") + (dragReason == nil ? L(" · drag to Finder") : ""))
         .contextMenu { menu(a, previewReason: previewReason, saveReason: saveReason, device: device, policy: p) }
         if dragReason == nil, let f = app.mail.sync?.attachments {
             base.draggable(AttachmentDragItem(messageId: reader.header.id, attachmentId: a.id, mailbox: reader.mailbox, name: a.name, fetcher: f))
@@ -490,10 +490,10 @@ struct AttachmentChips: View {
     @ViewBuilder private func menu(_ a: AttachmentInfo, previewReason: String?, saveReason: String?,
                                    device: AttachmentDeviceRules, policy p: ContentPolicy) -> some View {
         let ctl = AttachmentController.shared
-        Button("Quick Look") { ctl.preview(a, reader, app) }.disabled(previewReason != nil)
+        Button(L("Quick Look")) { ctl.preview(a, reader, app) }.disabled(previewReason != nil)
         let apps = AttachmentController.approvedApps(app)
-        Menu("Open With") {
-            if apps.isEmpty { Text("No approved apps on this Mac") }
+        Menu(L("Open With")) {
+            if apps.isEmpty { Text(L("No approved apps on this Mac")) }
             ForEach(apps, id: \.id) { x in
                 let reason = AttachmentRights.check(.openIn(bundleId: x.id), policy: p, device: device)
                 Button(x.name) { ctl.open(a, reader, with: x.id, app) }.disabled(reason != nil)
@@ -501,12 +501,12 @@ struct AttachmentChips: View {
         }
         .disabled(apps.isEmpty)
         if ICSAttachment.isICS(name: a.name, contentType: a.contentType) {   // CAL02-HOOK
-            Button("Add to Calendar…") { ctl.addToCalendar(a, reader, app) }
+            Button(L("Add to Calendar…")) { ctl.addToCalendar(a, reader, app) }
                 .disabled(ICSAttachment.refusal(p, device: device) != nil || app.writableCalendars.isEmpty)
         }
-        Button("Save As…") { ctl.save(a, reader, app) }.disabled(saveReason != nil)
+        Button(L("Save As…")) { ctl.save(a, reader, app) }.disabled(saveReason != nil)
         if reader.fileAttachments.count > 1 {   // COMPOSE2
-            Button("Save All Attachments…") { ctl.saveAll(reader, app) }.disabled(saveReason != nil)
+            Button(L("Save All Attachments…")) { ctl.saveAll(reader, app) }.disabled(saveReason != nil)
         }
         if let why = saveReason ?? previewReason {
             Divider()

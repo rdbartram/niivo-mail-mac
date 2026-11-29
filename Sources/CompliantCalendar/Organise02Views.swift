@@ -26,9 +26,9 @@ struct Org02SidebarSection: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let o = Organise02.shared
-        Section("Views") {
+        Section(L("Views")) {
             ForEach(Org02Sidebar.views(o), id: \.self) { l in
-                Label(l.title, systemImage: l.symbol).tag(Optional(Org02Sidebar.id(l)))
+                Label(L(l.title), systemImage: l.symbol).tag(Optional(Org02Sidebar.id(l)))
             }
         }
         Section {
@@ -41,10 +41,10 @@ struct Org02SidebarSection: View {
             if let e = o.searchFolderError { Text(e).font(.caption).foregroundStyle(.secondary) }
         } header: {
             HStack {
-                Text("Search Folders")
+                Text(L("Search Folders"))
                 Spacer()
                 Button { o.editingSearchFolder = SearchFolderEditorState(defaultSource: app.mail.inboxId) } label: { Image(systemName: "plus") }
-                    .buttonStyle(.borderless).help("New search folder").accessibilityLabel("New search folder")
+                    .buttonStyle(.borderless).help(L("New search folder")).accessibilityLabel(L("New search folder"))
             }
         }
         .onChange(of: app.mail.selectedFolderId) { _, id in Org02Sidebar.selectionChanged(id, o) }
@@ -57,14 +57,14 @@ struct Org02SidebarBlock: View {
     @Environment(\.skin) private var skin
     var body: some View {
         let o = Organise02.shared, mail = app.mail
-        MonoLabel("Views", color: skin.ink, wide: true, weight: .medium)
+        MonoLabel(L("Views"), color: skin.ink, wide: true, weight: .medium)
             .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
-        ForEach(Org02Sidebar.views(o), id: \.self) { l in row(l.title, l.symbol, id: Org02Sidebar.id(l), mail: mail) { mail.openVirtual(.list(.org02(l))) } }
+        ForEach(Org02Sidebar.views(o), id: \.self) { l in row(L(l.title), l.symbol, id: Org02Sidebar.id(l), mail: mail) { mail.openVirtual(.list(.org02(l))) } }
         HStack {
-            MonoLabel("Search Folders", color: skin.ink, wide: true, weight: .medium).accessibilityAddTraits(.isHeader)
+            MonoLabel(L("Search Folders"), color: skin.ink, wide: true, weight: .medium).accessibilityAddTraits(.isHeader)
             Spacer()
-            Button { o.editingSearchFolder = SearchFolderEditorState(defaultSource: mail.inboxId) } label: { NSymbol("plus", size: 11, label: "New search folder") }
-                .buttonStyle(.plain).foregroundStyle(skin.muted).help("New search folder")
+            Button { o.editingSearchFolder = SearchFolderEditorState(defaultSource: mail.inboxId) } label: { NSymbol("plus", size: 11, label: L("New search folder")) }
+                .buttonStyle(.plain).foregroundStyle(skin.muted).help(L("New search folder"))
         }
         .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 6)
         ForEach(o.searchFolders) { f in
@@ -96,10 +96,10 @@ struct Org02SearchFolderMenu: View {
     var folder: SearchFolderSpec
     var body: some View {
         let o = Organise02.shared
-        Button("Open") { o.open(searchFolder: folder) }
-        Button("Edit…") { o.editingSearchFolder = SearchFolderEditorState(folder, defaultSource: app.mail.inboxId) }
+        Button(L("Open Search Folder")) { o.open(searchFolder: folder) }
+        Button(L("Edit…")) { o.editingSearchFolder = SearchFolderEditorState(folder, defaultSource: app.mail.inboxId) }
         Divider()
-        Button("Delete Search Folder", role: .destructive) { Task { await o.delete(searchFolder: folder) } }
+        Button(L("Delete Search Folder"), role: .destructive) { Task { await o.delete(searchFolder: folder) } }
     }
 }
 
@@ -116,13 +116,13 @@ struct Org02RowMenu: View {
     var body: some View {
         let o = Organise02.shared
         Divider()
-        Button(o.isPinned(row.message) ? "Unpin" : "Pin to Top") { o.togglePin(row) }
-        Button(o.noteIds.contains(row.id) ? "Edit Private Note…" : "Add Private Note…") { o.openNote(row) }
+        Button(o.isPinned(row.message) ? L("Unpin") : L("Pin to Top")) { o.togglePin(row) }
+        Button(o.noteIds.contains(row.id) ? L("Edit Private Note…") : L("Add Private Note…")) { o.openNote(row) }
         if o.screenerOn, !row.policy.redactDetails, let a = row.message.from?.address, !a.isEmpty {
-            Menu("Screener") {
-                Button("Allow \(a)") { o.decide(a, .allow) }
-                Button("Block \(a) (hide on this Mac)") { o.decide(a, .block) }
-                Button("Clear Decision") { o.decide(a, nil) }
+            Menu(L("Screener")) {
+                Button(L("Allow %@", a)) { o.decide(a, .allow) }
+                Button(L("Block %@ (hide on this Mac)", a)) { o.decide(a, .block) }
+                Button(L("Clear Decision")) { o.decide(a, nil) }
             }
         }
     }
@@ -138,13 +138,13 @@ struct Org02RowHeader: View {
                     Image(systemName: b.expanded ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold))
                     Text(b.title).font(.caption.weight(.semibold)).lineLimit(1)
                     Text("\(b.count)").font(.caption2).foregroundStyle(.secondary)
-                    if b.unread > 0 { Text("\(b.unread) unread").font(.caption2).foregroundStyle(.secondary) }
+                    if b.unread > 0 { Text(L("%lld unread", b.unread)).font(.caption2).foregroundStyle(.secondary) }
                     Spacer()
                 }
                 .padding(.horizontal, 10).padding(.top, 4).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(b.expanded ? "Collapse" : "Expand") bundle \(b.title), \(b.count) messages")
+            .accessibilityLabel((b.expanded ? L("Collapse bundle %@", b.title) : L("Expand bundle %@", b.title)) + ", " + L("%lld messages", b.count))
         }
     }
 }
@@ -154,8 +154,8 @@ struct Org02RowMarks: View {
     var body: some View {
         let o = Organise02.shared
         HStack(spacing: 3) {
-            if row.org02?.pinned == true { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
-            if o.noteIds.contains(row.id) { Image(systemName: "note.text").accessibilityLabel("Has a private note") }
+            if row.org02?.pinned == true { Image(systemName: "pin.fill").accessibilityLabel(L("Pinned")) }
+            if o.noteIds.contains(row.id) { Image(systemName: "note.text").accessibilityLabel(L("Has a private note")) }
         }
         .font(.system(size: 9)).foregroundStyle(.secondary).padding(.trailing, 6).padding(.top, 3)
     }
@@ -173,9 +173,9 @@ struct Org02ReaderNoteBar: View {
                 Image(systemName: "note.text").foregroundStyle(.secondary)
                 if let text = o.readerNote?.id == r.header.id ? o.readerNote?.text : nil, !text.isEmpty { Text(text).font(.caption).lineLimit(2).foregroundStyle(.secondary) }
                 Spacer()
-                Button(o.noteIds.contains(r.header.id) ? "Edit Note" : "Add Private Note") { o.openNote(row) }
+                Button(o.noteIds.contains(r.header.id) ? L("Edit Note") : L("Add Private Note")) { o.openNote(row) }
                     .buttonStyle(.borderless).font(.caption)
-                    .help("A note only you see. Stays on this Mac, sealed; never synced, never sent to AI.")
+                    .help(L("A note only you see. Stays on this Mac, sealed; never synced, never sent to AI."))
             }
             .padding(.horizontal, 12).padding(.vertical, 5)
             .background(.bar)
@@ -206,33 +206,33 @@ struct SearchFolderEditor: View {
     var body: some View {
         let folders = (app.mail.folders["me"] ?? []).sorted { MailboxDisplay.sortKey($0) < MailboxDisplay.sortKey($1) }
         VStack(alignment: .leading, spacing: 10) {
-            Text(state.id == nil ? "New Search Folder" : "Edit Search Folder").font(.headline)
-            TextField("Name", text: $state.name)
+            Text(state.id == nil ? L("New Search Folder") : L("Edit Search Folder")).font(.headline)
+            TextField(L("Name"), text: $state.name)
             if state.advanced != nil {
-                Text("Filter (OData)").font(.caption).foregroundStyle(.secondary)
-                TextField("Filter", text: Binding(get: { state.advanced ?? "" }, set: { state.advanced = $0 }))
+                Text(L("Filter (OData)")).font(.caption).foregroundStyle(.secondary)
+                TextField(L("Filter"), text: Binding(get: { state.advanced ?? "" }, set: { state.advanced = $0 }))
                     .font(.system(.body, design: .monospaced))
             } else {
-                TextField("Subject contains", text: $state.criteria.subjectContains)
-                TextField("From (address)", text: $state.criteria.fromAddress)
-                Toggle("Unread only", isOn: $state.criteria.unreadOnly)
-                Toggle("Flagged only", isOn: $state.criteria.flaggedOnly)
-                Toggle("Has attachments", isOn: $state.criteria.hasAttachments)
-                Toggle("High importance", isOn: $state.criteria.importantOnly)
+                TextField(L("Subject contains"), text: $state.criteria.subjectContains)
+                TextField(L("From (address)"), text: $state.criteria.fromAddress)
+                Toggle(L("Unread only"), isOn: $state.criteria.unreadOnly)
+                Toggle(L("Flagged only"), isOn: $state.criteria.flaggedOnly)
+                Toggle(L("Has attachments"), isOn: $state.criteria.hasAttachments)
+                Toggle(L("High importance"), isOn: $state.criteria.importantOnly)
             }
-            Text("Search in").font(.caption).foregroundStyle(.secondary)
+            Text(L("Search in")).font(.caption).foregroundStyle(.secondary)
             List(folders) { f in
                 Toggle(f.displayName, isOn: Binding(get: { state.sources.contains(f.id) },
                                                     set: { if $0 { state.sources.insert(f.id) } else { state.sources.remove(f.id) } }))
             }
             .frame(minHeight: 140)
-            Toggle("Include sub-folders", isOn: $state.nested)
-            Text("Synced with Outlook. Exchange removes search folders that aren't used for 45 days.").font(.caption).foregroundStyle(.secondary)
+            Toggle(L("Include sub-folders"), isOn: $state.nested)
+            Text(L("Synced with Outlook. Exchange removes search folders that aren't used for 45 days.")).font(.caption).foregroundStyle(.secondary)
             if let e = state.error { Text(e).font(.caption).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button("Cancel") { Organise02.shared.editingSearchFolder = nil }.keyboardShortcut(.cancelAction)
-                Button("Save") {
+                Button(L("Cancel")) { Organise02.shared.editingSearchFolder = nil }.keyboardShortcut(.cancelAction)
+                Button(L("Save")) {
                     state.saving = true
                     Task { _ = await Organise02.shared.save(state); state.saving = false }
                 }
@@ -248,28 +248,28 @@ struct RunRulesSheet: View {
     var body: some View {
         let o = Organise02.shared
         VStack(alignment: .leading, spacing: 10) {
-            Text("Run Rules on “\(state.folderName)”").font(.headline)
+            Text(L("Run Rules on “%@”", state.folderName)).font(.headline)
             if state.loading || state.plan == nil {
-                ProgressView("Checking cached messages…").controlSize(.small)
+                ProgressView(L("Checking cached messages…")).controlSize(.small)
             } else if let p = state.plan {
-                Text(p.isEmpty ? "No rule would change anything here."
-                     : "\(p.affected) message\(p.affected == 1 ? "" : "s") would change (\(p.moveSteps.count) moved or deleted).")
-                Text("Checks the \(p.examined) messages cached on this Mac, in rule order.\(p.withheld > 0 ? " \(p.withheld) private or unknown-label messages are not checked." : "")")
+                Text(p.isEmpty ? L("No rule would change anything here.")
+                     : L("%lld messages would change", p.affected) + " " + L("(%lld moved or deleted).", p.moveSteps.count))
+                Text(L("Checks the %lld messages cached on this Mac, in rule order.", p.examined) + (p.withheld > 0 ? " " + L("%lld private or unknown-label messages are not checked.", p.withheld) : ""))
                     .font(.caption).foregroundStyle(.secondary)
                 List(p.outcomes, id: \.name) { r in
                     HStack(alignment: .firstTextBaseline) {
                         Text(r.name)
                         Spacer()
-                        if let s = r.skipped { Text("Skipped: \(s.text)").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
-                        else { Text("\(r.matched) match\(r.matched == 1 ? "" : "es")").font(.caption) }
+                        if let s = r.skipped { Text(L("Skipped: %@", s.text)).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
+                        else { Text(L("%lld matches", r.matched)).font(.caption) }
                     }
                 }
                 .frame(minHeight: 160)
             }
             HStack {
                 Spacer()
-                Button("Cancel") { o.runRules = nil }.keyboardShortcut(.cancelAction)
-                Button("Run") { o.confirmRunRules(state) }.keyboardShortcut(.defaultAction).disabled(state.plan?.isEmpty ?? true)
+                Button(L("Cancel")) { o.runRules = nil }.keyboardShortcut(.cancelAction)
+                Button(L("Run")) { o.confirmRunRules(state) }.keyboardShortcut(.defaultAction).disabled(state.plan?.isEmpty ?? true)
             }
         }
         .padding(18).frame(width: 460, height: 420)
@@ -280,17 +280,17 @@ struct NoteEditor: View {
     @Bindable var state: NoteEditorState
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Private Note").font(.headline)
+            Text(L("Private Note")).font(.headline)
             Text(state.subject).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             TextEditor(text: $state.text).font(.body).frame(minHeight: 140)
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(.separator))
-            Text("Only on this Mac, sealed with the mail cache. Never synced, never sent to AI, not searched unless you turn that on.")
+            Text(L("Only on this Mac, sealed with the mail cache. Never synced, never sent to AI, not searched unless you turn that on."))
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
-                if state.existed { Button("Delete Note", role: .destructive) { state.text = ""; Organise02.shared.saveNote(state) } }
+                if state.existed { Button(L("Delete Note"), role: .destructive) { state.text = ""; Organise02.shared.saveNote(state) } }
                 Spacer()
-                Button("Cancel") { Organise02.shared.editingNote = nil }.keyboardShortcut(.cancelAction)
-                Button("Save") { Organise02.shared.saveNote(state) }.keyboardShortcut(.defaultAction)
+                Button(L("Cancel")) { Organise02.shared.editingNote = nil }.keyboardShortcut(.cancelAction)
+                Button(L("Save")) { Organise02.shared.saveNote(state) }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(18).frame(width: 420, height: 320)
@@ -304,16 +304,16 @@ struct Organise02ViewCommands: View {
     var body: some View {
         let o = Organise02.shared, mail = model.mail
         Divider()
-        Picker("Bundles", selection: Binding(get: { o.bundleBy }, set: { o.bundleBy = $0 })) {
-            Text("Off").tag(BundleKey.off)
-            Text("By Sender").tag(BundleKey.sender)
-            Text("By List / Domain").tag(BundleKey.list)
+        Picker(L("Bundles"), selection: Binding(get: { o.bundleBy }, set: { o.bundleBy = $0 })) {
+            Text(L("Off")).tag(BundleKey.off)
+            Text(L("By Sender")).tag(BundleKey.sender)
+            Text(L("By List / Domain")).tag(BundleKey.list)
         }
-        Toggle("Screener for First-Time Senders", isOn: Binding(get: { o.screenerOn }, set: { o.screenerOn = $0 }))
-        Toggle("Hide Feed from Inbox", isOn: Binding(get: { o.hideFeed }, set: { o.hideFeed = $0 }))
-        Toggle("Hide Paper Trail from Inbox", isOn: Binding(get: { o.hidePaperTrail }, set: { o.hidePaperTrail = $0 }))
-        Toggle("Search Private Notes", isOn: Binding(get: { o.searchNotes }, set: { o.searchNotes = $0 }))
-        Button("Run Rules on This Folder…") { if let id = mail.selectedFolderId { o.startRunRules(folderId: id) } }
+        Toggle(L("Screener for First-Time Senders"), isOn: Binding(get: { o.screenerOn }, set: { o.screenerOn = $0 }))
+        Toggle(L("Hide Feed from Inbox"), isOn: Binding(get: { o.hideFeed }, set: { o.hideFeed = $0 }))
+        Toggle(L("Hide Paper Trail from Inbox"), isOn: Binding(get: { o.hidePaperTrail }, set: { o.hidePaperTrail = $0 }))
+        Toggle(L("Search Private Notes"), isOn: Binding(get: { o.searchNotes }, set: { o.searchNotes = $0 }))
+        Button(L("Run Rules on This Folder…")) { if let id = mail.selectedFolderId { o.startRunRules(folderId: id) } }
             .disabled(mail.selectedFolder == nil || mail.selectedFolder?.mailbox != "me")
         Divider()
     }

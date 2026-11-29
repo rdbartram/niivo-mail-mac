@@ -60,53 +60,53 @@ struct CalendarHeaderBar: View {
         HStack(spacing: 10) {
             if !deskTile.inTile {   // DESK-HOOK: a Desk tile has no traffic lights and no section tabs (the rail switches)
             Color.clear.frame(width: 64)   // traffic lights
-            NTabs(title: "Section", items: AppModel.AppSection.allCases, selection: $m.section,
+            NTabs(title: L("Section"), items: AppModel.AppSection.allCases, selection: $m.section,
                   label: { $0.title }, count: { _ in 0 }, divider: false, horizontalPadding: 0)
-                .fixedSize().help("Mail (⌃⌘1) · Calendar (⌃⌘2)")
+                .fixedSize().help(L("Mail (⌃⌘1) · Calendar (⌃⌘2)"))
             DeskToggleButton()   // DESK-HOOK: back to the Desk (⇧⌘D)
             }
             NIconButton("person.2", label: L("People"), help: L("People directory (⌃⌘5)")) { KnowledgeHub.shared.openDirectory(openWindow: openWindow) }   // PEOPLE2-HOOK
-            NIconButton("sidebar.left", label: "Show or hide calendars", isOn: chrome.sidebarVisible ? nil : false) { chrome.sidebarVisible.toggle() }
+            NIconButton("sidebar.left", label: L("Show or hide calendars"), isOn: chrome.sidebarVisible ? nil : false) { chrome.sidebarVisible.toggle() }
             HStack(spacing: 2) {
-                NIconButton("chevron.left", label: "Previous", help: "Previous (⌘←)") { model.shiftWeek(-1) }
-                NButton("Today", kind: .ghost) { model.goToday() }.fixedSize().help("Today (⌘T)")
-                NIconButton("chevron.right", label: "Next", help: "Next (⌘→)") { model.shiftWeek(1) }
+                NIconButton("chevron.left", label: L("Previous"), help: L("Previous (⌘←)")) { model.shiftWeek(-1) }
+                NButton(L("Today"), kind: .ghost) { model.goToday() }.fixedSize().help(L("Today (⌘T)"))
+                NIconButton("chevron.right", label: L("Next"), help: L("Next (⌘→)")) { model.shiftWeek(1) }
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(A11yPrefs.shared.regional.template(model.viewMode.isTimeGrid ? model.weekStart : model.anchorDate, "MMMMyyyy")).font(skin.sans(15)).tracking(skin.titleTrack(15)).foregroundStyle(skin.ink).lineLimit(1)
-                MonoLabel(model.viewMode == .month ? "Month" : model.viewMode == .agenda ? "Next \(AppModel.agendaDays) days"
-                          : model.dayCount >= 5 ? "Week \(Calendar.current.component(.weekOfYear, from: model.weekStart))"
+                MonoLabel(model.viewMode == .month ? L("Month") : model.viewMode == .agenda ? L("Next %lld days", AppModel.agendaDays)
+                          : model.dayCount >= 5 ? L("Week %lld", Calendar.current.component(.weekOfYear, from: model.weekStart))
                                               : A11yPrefs.shared.regional.template(model.weekStart, "EEEEd"), size: NV.Size.labelSm)   // CAL02: regional
             }
             .fixedSize()
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 10)
-            NTabs(title: "Days", items: [1, 3, 5, 7], selection: $m.dayCount,
-                  label: { $0 == 1 ? "Day" : $0 == 5 ? "Work wk" : $0 == 7 ? "Week" : "3 days" }, count: { _ in 0 }, divider: false, horizontalPadding: 0)
+            NTabs(title: L("Days"), items: [1, 3, 5, 7], selection: $m.dayCount,
+                  label: { $0 == 1 ? L("Day") : $0 == 5 ? L("Work wk") : $0 == 7 ? L("Week") : L("3 days") }, count: { _ in 0 }, divider: false, horizontalPadding: 0)
                 .fixedSize().help("⌘1 / ⌘3 / ⌘5 / ⌘7")
-                .accessibilityLabel("Days shown")
-            NTabs(title: "View", items: AppModel.ViewMode.allCases, selection: $m.viewMode,
+                .accessibilityLabel(L("Days shown"))
+            NTabs(title: L("View"), items: AppModel.ViewMode.allCases, selection: $m.viewMode,
                   label: { $0.title }, count: { _ in 0 }, divider: false, horizontalPadding: 0)
-                .fixedSize().help("Calendar grid, schedule, month or agenda (⌥⌘1 – ⌥⌘4)")
-            NField("Search meetings, people, rooms", text: $m.searchText, style: .bordered, symbol: "magnifyingglass", focus: $searchFocused)
+                .fixedSize().help(L("Calendar grid, schedule, month or agenda (⌥⌘1 – ⌥⌘4)"))
+            NField(L("Search meetings, people, rooms"), text: $m.searchText, style: .bordered, symbol: "magnifyingglass", focus: $searchFocused)
                 .frame(minWidth: 110, idealWidth: 200, maxWidth: 220)
                 .layoutPriority(-1)
                 .onChange(of: model.focusSearchToken) { searchFocused = true }
                 .onExitCommand { model.searchText = "" }
-            SyncBadge().font(skin.mono(NV.Size.labelSm)).foregroundStyle(skin.muted).lineLimit(1).frame(maxWidth: 130).help("Calendar sync")
+            SyncBadge().font(skin.mono(NV.Size.labelSm)).foregroundStyle(skin.muted).lineLimit(1).frame(maxWidth: 130).help(L("Calendar sync"))
             HStack(spacing: 2) {
-                NIconButton("square.stack", label: "Overlap calendars", help: model.overlap ? "Calendars overlap — click for side by side (⌥⌘L)" : "Side by side — click to overlap (⌥⌘L)",
+                NIconButton("square.stack", label: L("Overlap calendars"), help: model.overlap ? L("Calendars overlap — click for side by side (⌥⌘L)") : L("Side by side — click to overlap (⌥⌘L)"),
                             isOn: model.overlap) { model.overlap.toggle() }
                     .disabled(model.viewMode != .grid)
                 if model.isFixtureMode {
-                    NIconButton("wifi.slash", label: "Simulate offline", help: "Fixture mode: simulate losing the network", isOn: model.simulateOffline) { model.simulateOffline.toggle() }
+                    NIconButton("wifi.slash", label: L("Simulate offline"), help: L("Fixture mode: simulate losing the network"), isOn: model.simulateOffline) { model.simulateOffline.toggle() }
                 }
-                NIconButton("arrow.triangle.2.circlepath", label: "Sync now", help: "Sync now (⌘R)") { Task { await model.syncNow() } }
-                NIconButton("gearshape", label: "Settings", help: "Settings (⌘,)") { model.mail.showSettings = true }
-                NIconButton("lock", label: "Lock now", help: "Lock now (⌃⌘L)") { model.trust.lockNow() }
+                NIconButton("arrow.triangle.2.circlepath", label: L("Sync now"), help: L("Sync now (⌘R)")) { Task { await model.syncNow() } }
+                NIconButton("gearshape", label: L("Settings"), help: L("Settings (⌘,)")) { model.mail.showSettings = true }
+                NIconButton("lock", label: L("Lock now"), help: L("Lock now (⌃⌘L)")) { model.trust.lockNow() }
             }
-            NButton("New event", systemImage: "plus") { model.newEvent() }.fixedSize()
-                .disabled(model.writableCalendars.isEmpty).help("New event (⌘N) — or drag on an empty slot")
+            NButton(L("New event"), systemImage: "plus") { model.newEvent() }.fixedSize()
+                .disabled(model.writableCalendars.isEmpty).help(L("New event (⌘N) — or drag on an empty slot"))
         }
         .padding(.horizontal, 12)
         .frame(height: 50)
@@ -123,32 +123,32 @@ struct NiivoCalendarSidebar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            NTabs(title: "Mode", items: AppModel.Persona.allCases, selection: Bindable(model).persona,
+            NTabs(title: L("Mode"), items: AppModel.Persona.allCases, selection: Bindable(model).persona,
                   label: { $0.title }, count: { _ in 0 })
-                .help("My Calendar: your time + teammates' availability. Assistant: everyone you look after, side by side.")
+                .help(L("My Calendar: your time + teammates' availability. Assistant: everyone you look after, side by side."))
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     var n = 0
                     let next: () -> Int = { n += 1; return n }
                     if model.persona == .assistant {
                         if !model.principals.isEmpty {
-                            header("People I support", next())
+                            header(L("People I support"), next())
                             ForEach(model.principals) { c in calendarRow(c, principal: true) }
                         }
-                        calSection("My calendars", .own, next)
+                        calSection(L("My calendars"), .own, next)
                     } else {
-                        calSection("My calendars", .own, next)
-                        header("Teammates", next())
+                        calSection(L("My calendars"), .own, next)
+                        header(L("Teammates"), next())
                         ForEach(model.teammates) { t in teammateRow(t) }
                         AddTeammateField().padding(.horizontal, 14).padding(.vertical, 6)
-                        calSection("Shared with me", .shared, next)
-                        calSection("Delegate access", .delegated, next)
+                        calSection(L("Shared with me"), .shared, next)
+                        calSection(L("Delegate access"), .delegated, next)
                     }
                     AddedCalendarsSection().padding(.horizontal, 16).padding(.top, 8)   // CALENDAR-HOOK
-                    header("Sensitivity labels", next())
+                    header(L("Sensitivity labels"), next())
                     if model.compliance.availableLabels().isEmpty {
-                        Label(model.labelSyncIssue == nil ? "Policy not synced — labelled items locked"
-                                                          : "Label policy unavailable — labelled items locked",
+                        Label(model.labelSyncIssue == nil ? L("Policy not synced — labelled items locked")
+                                                          : L("Label policy unavailable — labelled items locked"),
                               systemImage: "lock.trianglebadge.exclamationmark")
                             .font(skin.sans(NV.Size.bodySm)).foregroundStyle(.orange).padding(.horizontal, 16).padding(.vertical, 4)
                             .help(model.labelSyncIssue ?? "")
@@ -158,7 +158,7 @@ struct NiivoCalendarSidebar: View {
                             Rectangle().fill(Color(hex: l.hexColor, fallback: .gray)).frame(width: 2, height: 12)
                             Text(l.name).font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.ink).lineLimit(1)
                             Spacer(minLength: 4)
-                            if l.hasProtection { NSymbol("lock.fill", size: 8).font(.system(size: 8)).foregroundStyle(skin.muted).accessibilityLabel("Encrypted") }
+                            if l.hasProtection { NSymbol("lock.fill", size: 8).font(.system(size: 8)).foregroundStyle(skin.muted).accessibilityLabel(L("Encrypted")) }
                         }
                         .padding(.horizontal, 16).padding(.vertical, 4)
                         .help(l.tooltip ?? l.name)
@@ -169,7 +169,7 @@ struct NiivoCalendarSidebar: View {
             footer
         }
         .background(skin.ground)
-        .accessibilityLabel("Calendars")
+        .accessibilityLabel(L("Calendars"))
     }
 
     @ViewBuilder private func calSection(_ title: String, _ access: CalendarAccess, _ next: () -> Int) -> some View {
@@ -206,35 +206,35 @@ struct NiivoCalendarSidebar: View {
                     if principal {
                         let n = model.meetingsToday(c)
                         if let nx = model.nextUp(c) {
-                            Text("Next \(A11yPrefs.shared.regional.shortTime(nx.start)) · \(nx.title)").font(skin.sans(11)).foregroundStyle(skin.muted).lineLimit(1)
+                            Text(L("Next %1$@ · %2$@", A11yPrefs.shared.regional.shortTime(nx.start), nx.title)).font(skin.sans(11)).foregroundStyle(skin.muted).lineLimit(1)
                         }
-                        MonoLabel(n == 0 ? "No meetings today" : "\(n) today · \(c.canEdit ? "can edit" : "view only")", size: NV.Size.labelSm)
+                        MonoLabel(n == 0 ? L("No meetings today") : L("%1$lld today · %2$@", n, c.canEdit ? L("can edit") : L("view only")), size: NV.Size.labelSm)
                     } else if c.access != .own && model.persona == .personal {
-                        MonoLabel((c.name != c.ownerDisplay && c.name != "Calendar" ? c.name + " · " : "") + (c.canEdit ? "Can edit" : "View only"), size: NV.Size.labelSm).lineLimit(1)
+                        MonoLabel((c.name != c.ownerDisplay && c.name != "Calendar" ? c.name + " · " : "") + (c.canEdit ? L("Can edit") : L("View only")), size: NV.Size.labelSm).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 4)
-                if !c.canEdit { NSymbol("eye", size: 10).font(.system(size: 10, weight: .light)).foregroundStyle(skin.muted).accessibilityLabel("View only") }
+                if !c.canEdit { NSymbol("eye", size: 10).font(.system(size: 10, weight: .light)).foregroundStyle(skin.muted).accessibilityLabel(L("View only")) }
             }
             .padding(.leading, 16).padding(.trailing, 14).padding(.vertical, 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .nRow(selected: false, hoverKey: AnyHashable("cal:" + c.id), divider: false, skin: skin)
-        .accessibilityLabel("\(c.access == .own ? c.name : c.ownerDisplay), \(on ? "shown" : "hidden")")
+        .accessibilityLabel(on ? L("%@, shown", c.access == .own ? c.name : c.ownerDisplay) : L("%@, hidden", c.access == .own ? c.name : c.ownerDisplay))
         .accessibilityAddTraits(on ? .isSelected : [])
         .contextMenu {   // native NSMenu (same decision as mail)
-            Menu("Colour") {
+            Menu(L("Colour")) {
                 ForEach(CalendarPalette.swatches, id: \.hex) { sw in
                     Button { model.setColor(sw.hex, for: c) } label: {
                         Label { Text(sw.name) } icon: { NSymbol("circle.fill").foregroundStyle(Color(hex: sw.hex)) }
                     }
                 }
                 Divider()
-                Button("Use Outlook Colour") { model.setColor(nil, for: c) }
+                Button(L("Use Outlook Colour")) { model.setColor(nil, for: c) }
             }
-            Toggle("Meeting Alerts", isOn: Binding(get: { model.alertsOn(c) }, set: { model.setAlerts($0, for: c) }))
-            Button(model.enabledCalendars == [c.id] ? "Show All Calendars" : "Show Only This Calendar") {
+            Toggle(L("Meeting Alerts"), isOn: Binding(get: { model.alertsOn(c) }, set: { model.setAlerts($0, for: c) }))
+            Button(model.enabledCalendars == [c.id] ? L("Show All Calendars") : L("Show Only This Calendar")) {
                 model.showOnly(model.enabledCalendars == [c.id] ? nil : c)
             }
         }
@@ -250,13 +250,13 @@ struct NiivoCalendarSidebar: View {
                         Rectangle().fill(a.busy ? skin.danger : Color.green).frame(width: 6, height: 6)
                         MonoLabel(a.text, size: NV.Size.labelSm)
                     }
-                } else { MonoLabel("Availability loading", size: NV.Size.labelSm) }
+                } else { MonoLabel(L("Availability loading"), size: NV.Size.labelSm) }
             }
             Spacer()
         }
         .padding(.leading, 16).padding(.trailing, 14).padding(.vertical, 5)
-        .help("\(t.address) — free/busy only (no meeting details)")
-        .contextMenu { Button("Remove Teammate") { model.removeTeammate(t) } }
+        .help(L("%@ — free/busy only (no meeting details)", t.address))
+        .contextMenu { Button(L("Remove Teammate")) { model.removeTeammate(t) } }
     }
 
     private var footer: some View {
@@ -264,10 +264,10 @@ struct NiivoCalendarSidebar: View {
             HStack(spacing: 8) {
                 NiivoWordmark(size: 15, blinks: false, color: skin.ink).accessibilityHidden(true)
                 Spacer()
-                MonoLabel(model.isFixtureMode ? "Fixtures" : "Microsoft 365", size: NV.Size.labelSm)
+                MonoLabel(model.isFixtureMode ? L("Fixtures") : "Microsoft 365", size: NV.Size.labelSm)
             }
-            MonoLabel(String(format: "Cache %.1f ms · %d events", model.queryMillis, model.weekEvents.count), size: NV.Size.labelSm)
-            if model.conflictCount > 0 { MonoLabel("\(model.conflictCount) edit(s) superseded by organiser", size: NV.Size.labelSm, color: .orange) }
+            MonoLabel(L("Cache %1$@ ms · %2$lld events", model.queryMillis.formatted(.number.precision(.fractionLength(1)).locale(A11yPrefs.shared.regional.locale)), model.weekEvents.count), size: NV.Size.labelSm)
+            if model.conflictCount > 0 { MonoLabel(L("%lld edits superseded by organiser", model.conflictCount), size: NV.Size.labelSm, color: .orange) }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)

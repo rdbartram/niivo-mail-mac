@@ -29,9 +29,9 @@ final class MailNotifier {
     static let messageCategory = "mail-message"
     static var categories: [UNNotificationCategory] {
         [UNNotificationCategory(identifier: messageCategory, actions: [
-            UNNotificationAction(identifier: "mail.archive", title: "Archive", options: [.authenticationRequired]),
-            UNNotificationAction(identifier: "mail.markRead", title: "Mark as Read", options: [.authenticationRequired]),
-            UNNotificationAction(identifier: "mail.reply", title: "Reply", options: [.foreground, .authenticationRequired]),
+            UNNotificationAction(identifier: "mail.archive", title: L("Archive"), options: [.authenticationRequired]),
+            UNNotificationAction(identifier: "mail.markRead", title: L("Mark as Read"), options: [.authenticationRequired]),
+            UNNotificationAction(identifier: "mail.reply", title: L("Reply"), options: [.foreground, .authenticationRequired]),
         ], intentIdentifiers: [], options: [])]
     }
 
@@ -255,14 +255,14 @@ final class MailNotifier {
         case "mail.archive":
             let mb = store.mailbox(forFolder: m.folderId)
             guard let arch = try? store.folder(wellKnown: .archive, mailbox: mb), arch.id != m.folderId else { return }
-            mail.triage(.move(toFolderId: arch.id), id: messageId, text: "Archived")
+            mail.triage(.move(toFolderId: arch.id), id: messageId, text: L("Archived"))
         case "mail.markRead":
             if !m.isRead { mail.triage(.markRead(true), id: messageId) }
         case "mail.reply":
             app.openMailMessage(messageId, raise: false)
             AppLifecycle.shared.ensureMainWindow()
             if mail.composer == nil { mail.reply(.reply, to: messageId) }   // rights-gated; never replaces an open draft
-            else { mail.toast(MailToast(text: "Close the open message to reply", symbol: "arrowshape.turn.up.left")) }
+            else { mail.toast(MailToast(text: L("Close the open message to reply"), symbol: "arrowshape.turn.up.left")) }
         default: break
         }
         scheduleBadge()
@@ -299,16 +299,16 @@ struct MailNotificationSettingsSection: View {
     var body: some View {
         let mail = app.mail
         let s = MailNotifier.shared.settings(mail)
-        Section("Notifications") {
-            Toggle("Notify me about new mail in the Inbox", isOn: bind(\.enabled))
+        Section(L("Notifications")) {
+            Toggle(L("Notify me about new mail in the Inbox"), isOn: bind(\.enabled))
             if s.enabled {
-                Toggle("Focused Inbox only", isOn: bind(\.focusedOnly))
+                Toggle(L("Focused Inbox only"), isOn: bind(\.focusedOnly))
                 if mail.ai.usesConversationTriage {   // TODAY-HOOK: calm notifications
                     Toggle(L("Notify only for Needs you"), isOn: bind(\.needsYouOnly))
                         .help(L("Only new mail that needs your answer (medium confidence or better), or from VIPs"))
                 }
                 if MailNotifier.shared.vipLookup != nil {   // LIFECYCLE-HOOK
-                    Toggle("Only from VIPs", isOn: bind(\.vipOnly))
+                    Toggle(L("Only from VIPs"), isOn: bind(\.vipOnly))
                 }
             }
             ForEach(mail.mailboxes, id: \.self) { mb in
@@ -324,14 +324,14 @@ struct MailNotificationSettingsSection: View {
             }
             if s.enabled { NotificationFolderPicker() }   // LIFECYCLE-HOOK
             if s.enabled { NotificationSoundSettings() }   // PLATFORM02-HOOK
-            Toggle("Show the unread Inbox count on the Dock icon", isOn: bind(\.dockBadge))
-            Toggle("Show the unread Inbox count in the menu bar", isOn: bind(\.menuBarCount))   // LIFECYCLE-HOOK
-            Text("Labelled, private and encrypted mail shows only \u{201C}New confidential message\u{201D}, without sender or subject. "
-                 + "Mail that arrives in a burst is summarised. Nothing is shown for the first sync or older mail. "
-                 + "Archive, Mark as Read and Reply work from the notification; Reply opens the composer and never sends.")
+            Toggle(L("Show the unread Inbox count on the Dock icon"), isOn: bind(\.dockBadge))
+            Toggle(L("Show the unread Inbox count in the menu bar"), isOn: bind(\.menuBarCount))   // LIFECYCLE-HOOK
+            Text(L("Labelled, private and encrypted mail shows only \u{201C}New confidential message\u{201D}, without sender or subject. ")
+                 + L("Mail that arrives in a burst is summarised. Nothing is shown for the first sync or older mail. ")
+                 + L("Archive, Mark as Read and Reply work from the notification; Reply opens the composer and never sends."))
                 .font(.caption).foregroundStyle(.secondary)
             if !MailNotifier.systemEnabled {
-                Text("System notifications need the signed app bundle; this build can't post them.").font(.caption).foregroundStyle(.secondary)
+                Text(L("System notifications need the signed app bundle; this build can't post them.")).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -361,16 +361,16 @@ struct NotificationSoundSettings: View {
         // In-memory folder lists only (no store reads in the view).
         let inboxes = s.mailboxes.sorted().compactMap { mb in (mail.folders[mb] ?? []).first { $0.wellKnown == .inbox } }
         let extra = s.mailboxes.sorted().flatMap { mb in (mail.folders[mb] ?? []).filter { s.folderIds.contains($0.id) } }
-        picker("Sound", get: { s.sound }, set: { v in save { $0.sound = v } })
+        picker(L("Sound"), get: { s.sound }, set: { v in save { $0.sound = v } })
         if MailNotifier.shared.vipLookup != nil {
-            optionalPicker("Sound for VIPs", get: { s.vipSound }, set: { v in save { $0.vipSound = v } })
+            optionalPicker(L("Sound for VIPs"), get: { s.vipSound }, set: { v in save { $0.vipSound = v } })
         }
         ForEach(inboxes + extra) { f in
-            optionalPicker(f.mailbox == "me" ? "Sound for \(f.displayName)" : "Sound for \(f.displayName) — \(MailboxDisplay.title(f.mailbox))",
+            optionalPicker(f.mailbox == "me" ? L("Sound for %@", f.displayName) : L("Sound for %1$@ — %2$@", f.displayName, MailboxDisplay.title(f.mailbox)),
                            get: { s.folderSounds[f.id] }, set: { v in save { $0.folderSounds[f.id] = v } })
                 .padding(.leading, 12)
         }
-        Text("Sounds play with the notification, so Focus and the macOS notification settings for niivo mail decide whether you hear them. A silenced folder stays silent; the VIP sound is never used for labelled, private or locked notifications.")
+        Text(L("Sounds play with the notification, so Focus and the macOS notification settings for niivo mail decide whether you hear them. A silenced folder stays silent; the VIP sound is never used for labelled, private or locked notifications."))
             .font(.caption).foregroundStyle(.secondary)
     }
 
@@ -384,7 +384,7 @@ struct NotificationSoundSettings: View {
     private func optionalPicker(_ title: String, get: @escaping () -> MailNotificationSound?,
                                 set: @escaping (MailNotificationSound?) -> Void) -> some View {
         Picker(title, selection: Binding(get: get, set: set)) {
-            Text("Same as above").tag(MailNotificationSound?.none)
+            Text(L("Same as above")).tag(MailNotificationSound?.none)
             ForEach(MailNotificationSound.allCases) { Text($0.title).tag(Optional($0)) }
         }
     }

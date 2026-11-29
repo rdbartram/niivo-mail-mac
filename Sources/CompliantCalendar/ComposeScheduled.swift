@@ -24,11 +24,11 @@ extension MailModel {
         Task {
             do {
                 let local = try await sync.cancelScheduledSend(id: id)
-                toast(MailToast(text: local ? "Scheduled send cancelled — the draft is in Drafts"
-                                            : "Moved back to Drafts — it won't be sent", symbol: "clock.badge.xmark"))
+                toast(MailToast(text: local ? L("Scheduled send cancelled — the draft is in Drafts")
+                                            : L("Moved back to Drafts — it won't be sent"), symbol: "clock.badge.xmark"))
                 refreshFolders(); reloadList()
             } catch {
-                toast(MailToast(text: "Exchange wouldn't release the scheduled message. Delete it from Outbox in Outlook to stop it.",
+                toast(MailToast(text: L("Exchange wouldn't release the scheduled message. Delete it from Outbox in Outlook to stop it."),
                                 symbol: "exclamationmark.triangle", isError: true))
             }
         }

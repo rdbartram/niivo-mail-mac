@@ -453,7 +453,7 @@ struct TodayFlowView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 MonoLabel(L("Flow"), color: skin.ink, wide: true, weight: .medium)
-                if let f, !f.finished { MonoLabel(L("%lld of %lld", f.position.0, f.position.1), size: NV.Size.labelSm) }
+                if let f, !f.finished { MonoLabel(L("%1$lld of %2$lld", f.position.0, f.position.1), size: NV.Size.labelSm) }
                 Spacer()
                 Text(L("R reply · S schedule · D delegate · E done · Z snooze · J/K next/previous · esc exit"))
                     .font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.muted).lineLimit(1)
@@ -464,7 +464,7 @@ struct TodayFlowView: View {
             if let f, f.finished {
                 VStack(alignment: .leading, spacing: 10) {
                     BrandEmptyState(symbol: "checkmark.circle", eyebrow: L("Flow"), title: L("You're clear."))
-                    Text(L("%lld handled, %lld left for later.", f.summary.handled, f.summary.skipped))
+                    Text(L("%1$lld handled, %2$lld left for later.", f.summary.handled, f.summary.skipped))
                         .font(skin.sans(NV.Size.body)).foregroundStyle(skin.muted)
                     NButton(L("Back to Today"), kind: .quiet) { t.exitFlow() }
                 }

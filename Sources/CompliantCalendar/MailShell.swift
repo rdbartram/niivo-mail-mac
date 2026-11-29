@@ -207,7 +207,7 @@ struct MailHeaderBar: View {
             NIconButton("person.2", label: L("People"), help: L("People directory (⌃⌘5)")) { KnowledgeHub.shared.openDirectory(openWindow: openWindowPeople) }   // PEOPLE2-HOOK
             NIconButton("sidebar.left", label: L("Show or hide mailboxes"), isOn: chrome.sidebarVisible ? nil : false) { chrome.sidebarVisible.toggle() }
             VStack(alignment: .leading, spacing: 0) {
-                Text(mail.selectedFolder?.displayName ?? "Mail").font(skin.sans(15)).tracking(skin.titleTrack(15)).foregroundStyle(skin.ink).lineLimit(1)
+                Text(mail.selectedFolder?.displayName ?? L("Mail")).font(skin.sans(15)).tracking(skin.titleTrack(15)).foregroundStyle(skin.ink).lineLimit(1)
                 MonoLabel(MailboxDisplay.title(mail.selectedMailbox), size: NV.Size.labelSm).lineLimit(1)
             }
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
@@ -317,8 +317,8 @@ struct NiivoSidebar: View {
             HStack(spacing: 8) {
                 NiivoWordmark(size: 15, blinks: false, color: skin.ink).accessibilityHidden(true)
                 Spacer()
-                MonoLabel(app.trust.policy.profile == .byod ? "BYOD" : "Managed", size: NV.Size.labelSm)
-                    .help(app.trust.policy.profile == .byod ? "Personal Mac (BYOD) policy" : "Managed Mac policy")
+                MonoLabel(app.trust.policy.profile == .byod ? "BYOD" : L("Managed"), size: NV.Size.labelSm)
+                    .help(app.trust.policy.profile == .byod ? L("Personal Mac (BYOD) policy") : L("Managed Mac policy"))
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .hairline(skin, edge: .top)
@@ -345,7 +345,7 @@ struct NiivoSidebar: View {
             MonoLabel(MailboxDisplay.title(mb), color: skin.ink, wide: true, weight: .medium).lineLimit(1)
                 .contentShape(Rectangle()).onTapGesture { mail.mailboxManager.toggleCollapsed(mb) }
             if let mode = mail.settings.identities.first(where: { $0.mailbox == mb && mb != "me" })?.mode {
-                MonoLabel(mode == .sendAs ? "Shared" : "Delegate", size: NV.Size.labelSm)
+                MonoLabel(mode == .sendAs ? L("Shared") : L("Delegate"), size: NV.Size.labelSm)
             }
             Spacer(minLength: 0)
             if mb != "me" {
@@ -353,8 +353,8 @@ struct NiivoSidebar: View {
                     NSymbol(pinned ? "pin.fill" : "pin", size: 10).font(.system(size: 10, weight: .light)).foregroundStyle(pinned ? skin.ink : skin.muted)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(pinned ? "Unpin mailbox" : "Pin mailbox")
-                .help(pinned ? "Pinned: syncs in the background. Click to unpin." : "Pin to sync in the background")
+                .accessibilityLabel(pinned ? L("Unpin mailbox") : L("Pin mailbox"))
+                .help(pinned ? L("Pinned: syncs in the background. Click to unpin.") : L("Pin to sync in the background"))
             }
         }
         .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 6)
@@ -398,12 +398,12 @@ struct PostUnlockSync: View {
         if calSyncing || mailOpening {
             HStack(spacing: 5) {
                 NiivoCursor(size: 7, color: skin.muted)
-                MonoLabel(mailOpening ? "Opening mail" : "Syncing", size: NV.Size.labelSm)
+                MonoLabel(mailOpening ? L("Opening mail") : L("Syncing"), size: NV.Size.labelSm)
             }
             .fixedSize()
-            .help(mailOpening ? "Mail is opening in the background — cached content is already usable" : "Calendar syncing in the background")
+            .help(mailOpening ? L("Mail is opening in the background — cached content is already usable") : L("Calendar syncing in the background"))
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(mailOpening ? "Opening mail" : "Syncing")
+            .accessibilityLabel(mailOpening ? L("Opening mail") : L("Syncing"))
         }
     }
 }

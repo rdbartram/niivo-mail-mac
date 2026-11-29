@@ -220,7 +220,7 @@ struct DeskRail: View {
                             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .help(L("%@ (⌘%lld)", L(s.title), s.shortcutDigit))
+                    .help(L("%1$@ (⌘%2$lld)", L(s.title), s.shortcutDigit))
                     .accessibilityLabel(L(s.title))
                     .accessibilityAddTraits(focused ? .isSelected : [])
                 }
@@ -460,17 +460,17 @@ struct CalendarSheets: ViewModifier {
             .sheet(isPresented: Bindable(model).showEditor) { EventEditor() }
             .sheet(item: Bindable(model).removal) { e in RemoveSheet(event: e) }
             .modifier(CalendarExtrasSheets())   // CALENDAR-HOOK
-            .alert("Couldn’t complete that", isPresented: Binding(get: { model.writeError != nil }, set: { if !$0 { model.writeError = nil } })) {
-                Button("OK") { model.writeError = nil }
+            .alert(L("Couldn’t complete that"), isPresented: Binding(get: { model.writeError != nil }, set: { if !$0 { model.writeError = nil } })) {
+                Button(L("OK")) { model.writeError = nil }
             } message: { Text(model.writeError ?? "") }
-            .confirmationDialog(model.calendarMove.map { $0.blocked ? "Meetings can’t move to another calendar" : "Move to \($0.target.ownerDisplay)’s calendar?" } ?? "",
+            .confirmationDialog(model.calendarMove.map { $0.blocked ? L("Meetings can’t move to another calendar") : L("Move to %@’s calendar?", $0.target.ownerDisplay) } ?? "",
                                 isPresented: Binding(get: { model.calendarMove != nil }, set: { if !$0 { model.calendarMove = nil } }),
                                 presenting: model.calendarMove) { mv in
-                if !mv.blocked { Button("Move") { model.confirmCalendarMove() } }
-                Button(mv.blocked ? "OK" : "Cancel", role: .cancel) { model.calendarMove = nil }
+                if !mv.blocked { Button(L("Move")) { model.confirmCalendarMove() } }
+                Button(mv.blocked ? L("OK") : L("Cancel"), role: .cancel) { model.calendarMove = nil }
             } message: { mv in
-                Text(mv.blocked ? "It has attendees: moving it would cancel it for everyone and send a new invitation. Create it in \(mv.target.ownerDisplay)’s calendar instead."
-                                : "It’s created in \(mv.target.ownerDisplay) · \(mv.target.name) and removed from the original calendar.")
+                Text(mv.blocked ? L("It has attendees: moving it would cancel it for everyone and send a new invitation. Create it in %@’s calendar instead.", mv.target.ownerDisplay)
+                                : L("It’s created in %1$@ · %2$@ and removed from the original calendar.", mv.target.ownerDisplay, mv.target.name))
             }
     }
 }

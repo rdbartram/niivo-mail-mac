@@ -183,15 +183,15 @@ enum GroupTokenExpander {
         }
         Task { @MainActor in
             do {
-                guard let id = try await svc.groupId(forMail: a.address) else { c.error = "\(name) isn't a group niivo can expand."; return }
+                guard let id = try await svc.groupId(forMail: a.address) else { c.error = L("%@ isn't a group niivo can expand.", name); return }
                 let page = try await svc.expandMembers(groupId: id, limit: GroupExpansion.hardCap)
                 var outcome = GroupExpansion.plan(group: a, page: page, existing: c.allRecipients)
                 if case .confirm(let n, _) = outcome {
                     let alert = NSAlert()
-                    alert.messageText = "Expand \(name) into \(n) recipients?"
-                    alert.informativeText = "Everyone will see the full list of recipients in To or Cc. Use Bcc to keep it private."
-                    alert.addButton(withTitle: "Expand")
-                    alert.addButton(withTitle: "Cancel")
+                    alert.messageText = L("Expand %1$@ into %2$lld recipients?", name, n)
+                    alert.informativeText = L("Everyone will see the full list of recipients in To or Cc. Use Bcc to keep it private.")
+                    alert.addButton(withTitle: L("Expand"))
+                    alert.addButton(withTitle: L("Cancel"))
                     guard alert.runModal() == .alertFirstButtonReturn else { return }
                     outcome = GroupExpansion.plan(group: a, page: page, existing: c.allRecipients, confirmed: true)
                 }
@@ -204,7 +204,7 @@ enum GroupTokenExpander {
                 case .confirm: break
                 }
             } catch {
-                c.error = "Couldn't expand \(name): the group's members couldn't be read."
+                c.error = L("Couldn't expand %@: the group's members couldn't be read.", name)
             }
         }
     }
@@ -359,7 +359,7 @@ struct ComposerMoreMenu02: View {
         }
         Menu(L("Image Size")) {
             ForEach(ImageSendSize.allCases) { s in
-                Toggle(s.maxPixel.map { "\(L(s.title)) (\($0) px)" } ?? L(s.title),
+                Toggle(s.maxPixel.map { L("%1$@ (%2$lld px)", L(s.title), $0) } ?? L(s.title),
                        isOn: Binding(get: { hub.size(composer) == s }, set: { if $0 { composer.editor.imageSize = s } }))
             }
             Text(L("Location (GPS) data is removed from photos in every size."))
@@ -425,7 +425,7 @@ final class ComposerLibraryTransferModel {
             }.value
             busy = false
             switch result {
-            case .success(let n): status = "Exported \(n) item\(n == 1 ? "" : "s")."; failed = false
+            case .success(let n): status = L("Exported %lld items.", n); failed = false
             case .failure: status = L("The export couldn't be written."); failed = true
             }
         }

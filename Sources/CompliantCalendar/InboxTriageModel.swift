@@ -55,7 +55,7 @@ final class InboxTriageModel {
     func rerun() {
         l3Tried = [:]; lastGen = -1
         engine?.policyChanged()
-        ai?.mail?.toast(MailToast(text: "Re-triaging conversations…", symbol: "sparkles"))
+        ai?.mail?.toast(MailToast(text: L("Re-triaging conversations…"), symbol: "sparkles"))
         Task { await tick() }
     }
 
@@ -214,9 +214,9 @@ final class InboxTriageModel {
             default: break
             }
         }
-        return [Group(tag: .replyNeeded, title: "Reply needed", rows: reply), Group(tag: .waitingOnThem, title: "Follow up?", rows: follow),
-                Group(tag: .waitingOnThem, title: "Waiting", rows: waiting), Group(tag: .fyi, title: "FYI today", rows: fyi),
-                Group(tag: .bulk, title: "Newsletters & notifications today", rows: bulk)].filter { !$0.rows.isEmpty }
+        return [Group(tag: .replyNeeded, title: L("Reply needed"), rows: reply), Group(tag: .waitingOnThem, title: L("Follow up?"), rows: follow),
+                Group(tag: .waitingOnThem, title: L("Waiting"), rows: waiting), Group(tag: .fyi, title: L("FYI today"), rows: fyi),
+                Group(tag: .bulk, title: L("Newsletters & notifications today"), rows: bulk)].filter { !$0.rows.isEmpty }
     }
 
     // MARK: L3 (uncertain band + ask lines), visible rows first
@@ -310,7 +310,7 @@ extension AIAssistModel {
         guard let t = triage(for: row) else { return nil }
         let badge: ListRowBadge? = t.tag == .replyNeeded ? .replyNeeded : t.tag == .waitingOnThem ? .waiting : nil
         let state: ConversationState = t.tag == .replyNeeded ? .needsReply : t.tag == .waitingOnThem ? .waiting : .fyi
-        return TriageDisplay(badge: badge, title: t.tag.title, ask: t.ask, maybe: false, explain: AIRowLine.explain(t), state: state)
+        return TriageDisplay(badge: badge, title: L(t.tag.title), ask: t.ask, maybe: false, explain: AIRowLine.explain(t), state: state)
     }
 
     var usesConversationTriage: Bool { preview == nil && settings.usesConversationTriage }

@@ -37,7 +37,7 @@ extension MailModel {
 final class VoiceEditorModel {
     static let shared = VoiceEditorModel()
     enum Tab: String, CaseIterable, Identifiable { case me, orgs, contacts; var id: String { rawValue }
-        var title: String { switch self { case .me: "Me"; case .orgs: "Organisations"; case .contacts: "Contacts" } } }
+        var title: String { switch self { case .me: L("Me"); case .orgs: L("Organisations"); case .contacts: L("Contacts") } } }
     var tab: Tab = .me
     var meDraft: String?
     var org: VoiceOrg?
@@ -80,12 +80,12 @@ final class VoiceEditorModel {
         guard let a else { return [] }
         let p = mail.voiceProfile
         let review = VoiceLearnModel.shared.review.contains(a.address.lowercased())   // VOICE2-HOOK: stale layer, subtle
-        var out = [NMenuItem(title: "\(review ? "Review voice" : "Edit voice") for \(a.name.isEmpty ? a.address : a.name)", symbol: review ? "clock.arrow.circlepath" : "person") { [weak self] in
+        var out = [NMenuItem(title: review ? L("Review voice for %@", a.name.isEmpty ? a.address : a.name) : L("Edit voice for %@", a.name.isEmpty ? a.address : a.name), symbol: review ? "clock.arrow.circlepath" : "person") { [weak self] in
             self?.editContact(a, in: p); open()
         }]
         if let k = MailDomains.companyKey(for: a.address) {
             let name = p.org(key: k)?.title ?? MailDomains.orgName(fromDisplayName: a.name) ?? MailDomains.name(fromDomain: k)
-            out.append(NMenuItem(title: "Edit voice for \(name)", symbol: "building.2") { [weak self] in
+            out.append(NMenuItem(title: L("Edit voice for %@", name), symbol: "building.2") { [weak self] in
                 self?.editOrg(key: k, name: name, in: p); open()
             })
         }
@@ -119,12 +119,12 @@ struct VoiceOrgFields: View {
     var body: some View {
         if model.org != nil {
             let b = Binding<VoiceOrg>(get: { model.org ?? VoiceOrg(key: "") }, set: { model.org = $0 })
-            TextField("Domain (organisation key)", text: b.key)
-            TextField("Display name", text: b.displayName)
-            Picker("Language", selection: b.language) { ForEach(AILanguage.allCases, id: \.self) { Text($0 == .auto ? "Match the thread" : $0.title).tag($0) } }
-            Picker("Formality", selection: b.formality) { ForEach(VoiceFormality.allCases) { Text($0.title).tag($0) } }
+            TextField(L("Domain (organisation key)"), text: b.key)
+            TextField(L("Display name"), text: b.displayName)
+            Picker(L("Language"), selection: b.language) { ForEach(AILanguage.allCases, id: \.self) { Text($0 == .auto ? L("Match the thread") : $0.title).tag($0) } }
+            Picker(L("Formality"), selection: b.formality) { ForEach(VoiceFormality.allCases) { Text($0.title).tag($0) } }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Relationship notes").font(.caption).foregroundStyle(.secondary)
+                Text(L("Relationship notes")).font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: b.notes).font(.callout).frame(minHeight: 120)
             }
         }
@@ -136,13 +136,13 @@ struct VoiceContactFields: View {
     var body: some View {
         if model.contact != nil {
             let b = Binding<VoiceContact>(get: { model.contact ?? VoiceContact(address: "") }, set: { model.contact = $0 })
-            TextField("Email address", text: b.address)
-            TextField("Name", text: b.displayName)
-            TextField("Address them as (e.g. first name, or Frau Muster)", text: b.addressAs)
-            Picker("Language", selection: b.language) { ForEach(AILanguage.allCases, id: \.self) { Text($0 == .auto ? "Match the thread" : $0.title).tag($0) } }
-            Picker("Formality", selection: b.formality) { ForEach(VoiceFormality.allCases) { Text($0.title).tag($0) } }
+            TextField(L("Email address"), text: b.address)
+            TextField(L("Name"), text: b.displayName)
+            TextField(L("Address them as (e.g. first name, or Frau Muster)"), text: b.addressAs)
+            Picker(L("Language"), selection: b.language) { ForEach(AILanguage.allCases, id: \.self) { Text($0 == .auto ? L("Match the thread") : $0.title).tag($0) } }
+            Picker(L("Formality"), selection: b.formality) { ForEach(VoiceFormality.allCases) { Text($0.title).tag($0) } }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Notes").font(.caption).foregroundStyle(.secondary)
+                Text(L("Notes")).font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: b.notes).font(.callout).frame(minHeight: 100)
             }
         }
@@ -158,61 +158,61 @@ struct VoiceSettingsSections: View {
         let profile = mail.voiceProfile
         let m = VoiceEditorModel.shared
         @Bindable var model = m
-        Section("Voice") {
-            Picker("Layer", selection: $model.tab) { ForEach(VoiceEditorModel.Tab.allCases) { Text($0.title).tag($0) } }
+        Section(L("Voice")) {
+            Picker(L("Layer"), selection: $model.tab) { ForEach(VoiceEditorModel.Tab.allCases) { Text($0.title).tag($0) } }
                 .pickerStyle(.segmented)
-            Text("AI drafts use Me, then the organisation of the person you reply to, then that person. The more specific layer wins. Stored on this Mac, sealed with the mail cache key.")
+            Text(L("AI drafts use Me, then the organisation of the person you reply to, then that person. The more specific layer wins. Stored on this Mac, sealed with the mail cache key."))
                 .font(.caption).foregroundStyle(.secondary)
         }
         switch m.tab {
         case .me:
-            Section("Me: how I write") {
+            Section(L("Me: how I write")) {
                 let draft = Binding<String>(get: { m.meDraft ?? profile.me }, set: { m.meDraft = $0 })
                 TextEditor(text: draft).font(.callout).frame(minHeight: 260)
                 HStack {
-                    Button("Reset to default") { var p = profile; p.resetMe(); mail.saveVoice(p); m.meDraft = nil }
+                    Button(L("Reset to default")) { var p = profile; p.resetMe(); mail.saveVoice(p); m.meDraft = nil }
                         .disabled(profile.meIsDefault && m.meDraft == nil)
                     Spacer()
-                    Button("Save") { var p = profile; p.me = m.meDraft ?? p.me; mail.saveVoice(p); m.meDraft = nil }
+                    Button(L("Save")) { var p = profile; p.me = m.meDraft ?? p.me; mail.saveVoice(p); m.meDraft = nil }
                         .disabled(m.meDraft == nil || m.meDraft == profile.me)
                 }
             }
         case .orgs:
-            Section("Organisations") {
-                if profile.orgs.isEmpty { Text("None yet. Use “Edit voice for …” on a message, or add one here.").foregroundStyle(.secondary) }
+            Section(L("Organisations")) {
+                if profile.orgs.isEmpty { Text(L("None yet. Use “Edit voice for …” on a message, or add one here.")).foregroundStyle(.secondary) }
                 ForEach(profile.orgs) { o in
                     HStack {
                         Image(systemName: "building.2")
                         Text(o.title)
                         Text(o.key).font(.caption.monospaced()).foregroundStyle(.secondary)
                         Spacer()
-                        Button("Edit") { m.begin(org: o) }.buttonStyle(.borderless)
+                        Button(L("Edit")) { m.begin(org: o) }.buttonStyle(.borderless)
                         Button(role: .destructive) { var p = profile; p.removeOrg(key: o.key); mail.saveVoice(p); if m.org?.key == o.key { m.org = nil } } label: {
-                            NSymbol("minus.circle", size: 13, label: "Delete")
+                            NSymbol("minus.circle", size: 13, label: L("Delete"))
                         }.buttonStyle(.borderless)
                     }
                 }
-                Button("Add organisation") { m.begin(org: VoiceOrg(key: "")) }
+                Button(L("Add organisation")) { m.begin(org: VoiceOrg(key: "")) }
             }
-            if m.org != nil { editorSection(mail, title: "Edit organisation") { VoiceOrgFields(model: m) } }
+            if m.org != nil { editorSection(mail, title: L("Edit organisation")) { VoiceOrgFields(model: m) } }
         case .contacts:
-            Section("Contacts") {
-                if profile.contacts.isEmpty { Text("None yet. Use “Edit voice for …” on a message, or add one here.").foregroundStyle(.secondary) }
+            Section(L("Contacts")) {
+                if profile.contacts.isEmpty { Text(L("None yet. Use “Edit voice for …” on a message, or add one here.")).foregroundStyle(.secondary) }
                 ForEach(profile.contacts) { c in
                     HStack {
                         Image(systemName: "person")
                         Text(c.title)
                         Text(c.address).font(.caption.monospaced()).foregroundStyle(.secondary)
                         Spacer()
-                        Button("Edit") { m.begin(contact: c) }.buttonStyle(.borderless)
+                        Button(L("Edit")) { m.begin(contact: c) }.buttonStyle(.borderless)
                         Button(role: .destructive) { var p = profile; p.removeContact(address: c.address); mail.saveVoice(p); if m.contact?.address == c.address { m.contact = nil } } label: {
-                            NSymbol("minus.circle", size: 13, label: "Delete")
+                            NSymbol("minus.circle", size: 13, label: L("Delete"))
                         }.buttonStyle(.borderless)
                     }
                 }
-                Button("Add contact") { m.begin(contact: VoiceContact(address: "")) }
+                Button(L("Add contact")) { m.begin(contact: VoiceContact(address: "")) }
             }
-            if m.contact != nil { editorSection(mail, title: "Edit contact") { VoiceContactFields(model: m) } }
+            if m.contact != nil { editorSection(mail, title: L("Edit contact")) { VoiceContactFields(model: m) } }
         }
     }
 
@@ -221,9 +221,9 @@ struct VoiceSettingsSections: View {
         return Section(title) {
             fields()
             HStack {
-                Button("Cancel") { m.org = nil; m.contact = nil }
+                Button(L("Cancel")) { m.org = nil; m.contact = nil }
                 Spacer()
-                Button("Save") { m.save(mail) }.disabled(!Self.valid(m))
+                Button(L("Save")) { m.save(mail) }.disabled(!Self.valid(m))
             }
         }
     }
@@ -243,18 +243,18 @@ struct VoiceQuickEditor: View {
     var body: some View {
         let m = VoiceEditorModel.shared
         VStack(alignment: .leading, spacing: 8) {
-            if skin.brand { MonoLabel(m.org != nil ? "Organisation voice" : "Contact voice", color: skin.ink, bracket: true) }
-            else { Text(m.org != nil ? "Organisation voice" : "Contact voice").font(.headline) }
+            if skin.brand { MonoLabel(m.org != nil ? L("Organisation voice") : L("Contact voice"), color: skin.ink, bracket: true) }
+            else { Text(m.org != nil ? L("Organisation voice") : L("Contact voice")).font(.headline) }
             Form {
                 VoiceOrgFields(model: m)
                 VoiceContactFields(model: m)
             }
             .formStyle(.grouped)
             HStack {
-                Text("The more specific layer wins: Contact over Organisation over Me.").font(.caption).foregroundStyle(.secondary)
+                Text(L("The more specific layer wins: Contact over Organisation over Me.")).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                NButton("Cancel", kind: .ghost) { m.org = nil; m.contact = nil; onClose() }
-                NButton("Save") { m.save(app.mail); onClose() }.disabled(!VoiceSettingsSections.valid(m)).keyboardShortcut(.defaultAction)
+                NButton(L("Cancel"), kind: .ghost) { m.org = nil; m.contact = nil; onClose() }
+                NButton(L("Save")) { m.save(app.mail); onClose() }.disabled(!VoiceSettingsSections.valid(m)).keyboardShortcut(.defaultAction)
             }
         }
         .padding(14).frame(width: 460, height: 520)
@@ -272,9 +272,9 @@ struct VoiceReaderMenu: View {
         let who = app.mail.voiceCounterpart(original: reader.header, to: [])
         let items = m.items(for: who, mail: app.mail) { m.showReaderEditor = true }
         if !items.isEmpty {
-            NMenuButton(label: "Voice", symbol: "person.wave.2", items: items)
+            NMenuButton(label: L("Voice"), symbol: "person.wave.2", items: items)
                 .fixedSize()   // never wrap "Voice" onto three lines in a crowded reply bar
-                .help("Tell the AI how to write to this person or organisation")
+                .help(L("Tell the AI how to write to this person or organisation"))
                 .background(Color.clear.popover(isPresented: $model.showReaderEditor) {
                     VoiceQuickEditor { m.showReaderEditor = false }
                 })
@@ -299,12 +299,12 @@ struct VoiceComposerBadge: View {
                     Label(v.badge, systemImage: "person.wave.2").lineLimit(1)
                 }
                 .modifier(AIChipButton(skin: skin, quiet: true))
-                .help("Why this draft looks like this")
+                .help(L("Why this draft looks like this"))
                 .popover(isPresented: $s.showWhy) { VoiceWhyView(lines: s.why, plan: nil) }
             }
             let items = m.items(for: who, mail: app.mail) { m.showComposerEditor = true }
             if !items.isEmpty {
-                NMenuButton(label: s.voice == nil ? "Voice" : "Edit voice", symbol: "slider.horizontal.3", items: items)
+                NMenuButton(label: s.voice == nil ? L("Voice") : L("Edit voice"), symbol: "slider.horizontal.3", items: items)
                     .background(Color.clear.popover(isPresented: $model.showComposerEditor) {
                         VoiceQuickEditor { m.showComposerEditor = false }
                     })
@@ -320,13 +320,13 @@ struct VoiceWhyView: View {
     var plan: VoiceSignaturePlan?
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if skin.brand { MonoLabel("Why", color: skin.ink, bracket: true) } else { Text("Why").font(.headline) }
+            if skin.brand { MonoLabel(L("Why"), color: skin.ink, bracket: true) } else { Text(L("Why")).font(.headline) }
             ForEach(Array(lines.enumerated()), id: \.offset) { _, l in Text("• " + l).font(.callout).fixedSize(horizontal: false, vertical: true) }
             if let plan {
-                Text("• Signature: " + (plan == .full ? "your configured signature" : plan == .nameOnly ? "sign-off name only (signature off for this draft)" : "left as it is"))
+                Text(L("• Signature: %@", (plan == .full ? L("your configured signature") : plan == .nameOnly ? L("sign-off name only (signature off for this draft)") : L("left as it is"))))
                     .font(.callout)
             }
-            Text("No message text is shown here or logged.").font(.caption).foregroundStyle(.secondary).padding(.top, 4)
+            Text(L("No message text is shown here or logged.")).font(.caption).foregroundStyle(.secondary).padding(.top, 4)
         }
         .padding(14).frame(width: 380, alignment: .leading)
         .background(skin.brand ? AnyShapeStyle(skin.card) : AnyShapeStyle(.clear))

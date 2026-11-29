@@ -31,7 +31,7 @@ final class DriveHub {
     }
 
     func open(for c: ComposerState) {
-        guard let service else { c.editor.notice = "OneDrive isn't available."; return }
+        guard let service else { c.editor.notice = L("OneDrive isn't available."); return }
         let m = DrivePickerModel(service: service, composer: c)
         picker = m
         Task { await m.load() }
@@ -44,7 +44,7 @@ final class DriveHub {
         guard let service else { return }
         let r = try await service.share(item, type: type, scope: scope)
         guard let doc = CloudLinkChip.doc(name: item.name, link: r.link) else {
-            throw DriveError.blocked("OneDrive returned a link niivo can't insert.")
+            throw DriveError.blocked(L("OneDrive returned a link niivo can't insert."))
         }
         let label = await service.sensitivityLabel(item)
         let e = c.editor
@@ -75,7 +75,7 @@ final class DriveHub {
     /// Returns true when the link is in; the caller removes the local attachment only then.
     @discardableResult
     func uploadAndShare(name: String, data: Data, in c: ComposerState, scope: ShareScope = .organization) async -> Bool {
-        guard let service else { c.editor.notice = "OneDrive isn't available."; return false }
+        guard let service else { c.editor.notice = L("OneDrive isn't available."); return false }
         let id = UUID()
         uploads[id] = (name, 0, c.id)
         AttachmentProgress.shared.observe(id) { [weak self] s, t in
@@ -93,7 +93,7 @@ final class DriveHub {
             try await share(item, in: c, type: .view, scope: scope)
             return true
         } catch {
-            c.editor.notice = Self.message(error, action: "upload \(name) to OneDrive")
+            c.editor.notice = Self.message(error, action: L("upload %@ to OneDrive", name))
             return false
         }
     }
@@ -110,10 +110,10 @@ final class DriveHub {
             if let j = c.editor.cloud.firstIndex(where: { $0.id == id }) {
                 c.editor.cloud[j].link = r.link
                 c.editor.cloud[j].notice = r.notice ?? (old.link.url != r.link.url
-                    ? "The previous link still works until it's removed in OneDrive." : nil)
+                    ? L("The previous link still works until it's removed in OneDrive.") : nil)
             }
         } catch {
-            c.editor.notice = Self.message(error, action: "change the link for \(old.item.name)")
+            c.editor.notice = Self.message(error, action: L("change the link for %@", old.item.name))
         }
     }
 
@@ -130,7 +130,7 @@ final class DriveHub {
         let emails = Array(Set(c.allRecipients.map { $0.address.lowercased() })).sorted()
         for a in c.editor.cloud where a.link.scope == .users && c.editor.linkStillInBody(a.link) {
             do { try await service.invite(a.item, emails: emails, type: a.link.type) }
-            catch { return Self.message(error, action: "give the recipients access to \(a.item.name)") }
+            catch { return Self.message(error, action: L("give the recipients access to %@", a.item.name)) }
         }
         return nil
     }
@@ -138,11 +138,11 @@ final class DriveHub {
     static func message(_ error: Error, action: String) -> String {
         if let d = error as? DriveError { return d.message }
         switch error as? MailServiceError {
-        case .forbidden?: return "Couldn't \(action): permission denied by OneDrive."
-        case .offline?: return "Couldn't \(action): you're offline."
-        case .notFound?: return "Couldn't \(action): the file no longer exists."
-        case .some: return "Couldn't \(action)."
-        case nil: return "Couldn't \(action): OneDrive access hasn't been granted."
+        case .forbidden?: return L("Couldn't %@: permission denied by OneDrive.", action)
+        case .offline?: return L("Couldn't %@: you're offline.", action)
+        case .notFound?: return L("Couldn't %@: the file no longer exists.", action)
+        case .some: return L("Couldn't %@.", action)
+        case nil: return L("Couldn't %@: OneDrive access hasn't been granted.", action)
         }
     }
 }
@@ -192,13 +192,13 @@ final class DrivePickerModel: Identifiable {
             switch error as? MailServiceError {
             case .forbidden?, .http(401, _)?, nil:
                 if tab == .shared, error is MailServiceError {
-                    self.error = "“Shared with me” isn't available (Microsoft is retiring this list)."
+                    self.error = L("“Shared with me” isn't available (Microsoft is retiring this list).")
                 } else {
                     needsConsent = true
-                    self.error = "OneDrive needs the Files.ReadWrite and Files.Read.All permissions. Your organisation's admin may have to consent to it first."
+                    self.error = L("OneDrive needs the Files.ReadWrite and Files.Read.All permissions. Your organisation's admin may have to consent to it first.")
                 }
-            case .offline?: self.error = "You're offline."
-            case .some: self.error = tab == .shared ? "“Shared with me” isn't available (Microsoft is retiring this list)." : "OneDrive couldn't be loaded."
+            case .offline?: self.error = L("You're offline.")
+            case .some: self.error = tab == .shared ? L("“Shared with me” isn't available (Microsoft is retiring this list).") : L("OneDrive couldn't be loaded.")
             }
         }
     }
@@ -206,7 +206,7 @@ final class DrivePickerModel: Identifiable {
     func more() async {
         guard let u = nextLink else { return }
         do { let p = try await service.nextPage(u); items += p.items; nextLink = p.nextLink }
-        catch { nextLink = nil; self.error = "More files couldn't be loaded." }
+        catch { nextLink = nil; self.error = L("More files couldn't be loaded.") }
     }
 
     func open(_ folder: DriveItem) async { tab = .files; path.append(folder); await load() }
@@ -224,18 +224,18 @@ struct DrivePickerSheet: View {
         @Bindable var m = model
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                if app.theme.brand { MonoLabel("Attach from OneDrive", color: app.skin.ink, bracket: true, wide: true, weight: .medium) }
-                else { NLabel("Attach from OneDrive", systemImage: "icloud").font(.headline) }
+                if app.theme.brand { MonoLabel(L("Attach from OneDrive"), color: app.skin.ink, bracket: true, wide: true, weight: .medium) }
+                else { NLabel(L("Attach from OneDrive"), systemImage: "icloud").font(.headline) }
                 Spacer()
                 if m.loading { ProgressView().controlSize(.small) }
             }
             HStack(spacing: 6) {
                 ForEach(DrivePickerModel.Tab.allCases, id: \.self) { t in
-                    NButton(t.rawValue, kind: m.tab == t ? .primary : .quiet) { m.tab = t; if t != .search { Task { await m.load() } } }
+                    NButton(L(t.rawValue), kind: m.tab == t ? .primary : .quiet) { m.tab = t; if t != .search { Task { await m.load() } } }
                 }
             }
             if m.tab == .search {
-                TextField("Search your OneDrive", text: $m.query).textFieldStyle(.roundedBorder)
+                TextField(L("Search your OneDrive"), text: $m.query).textFieldStyle(.roundedBorder)
                     .onSubmit { Task { await m.load() } }
             }
             if m.tab == .files {
@@ -251,20 +251,20 @@ struct DrivePickerSheet: View {
                 HStack {
                     NLabel(e, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                     if m.needsConsent, let grant = DriveHub.shared.grant {
-                        NButton("Grant access…", kind: .ghost) { Task { try? await grant(); await m.load() } }
+                        NButton(L("Grant access…"), kind: .ghost) { Task { try? await grant(); await m.load() } }
                     }
                 }
             }
             List(selection: Binding(get: { m.selected?.id }, set: { id in m.selected = m.items.first { $0.id == id } })) {
                 ForEach(m.items) { i in row(i).tag(i.id) }
-                if m.nextLink != nil { Button("Load more…") { Task { await m.more() } }.buttonStyle(.link) }
+                if m.nextLink != nil { Button(L("Load more…")) { Task { await m.more() } }.buttonStyle(.link) }
             }
             .frame(minHeight: 260)
             if let s = m.selected, !s.isFolder { options(s) }
             HStack {
                 Spacer()
-                NButton("Cancel", kind: .quiet) { DriveHub.shared.picker = nil }.keyboardShortcut(.cancelAction)
-                NButton(m.mode == .link ? "Insert link" : "Attach copy", kind: .primary) { Task { await commit() } }
+                NButton(L("Cancel"), kind: .quiet) { DriveHub.shared.picker = nil }.keyboardShortcut(.cancelAction)
+                NButton(m.mode == .link ? L("Insert link") : L("Attach copy"), kind: .primary) { Task { await commit() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(m.selected == nil || m.selected?.isFolder == true || m.busy)
             }
@@ -283,7 +283,7 @@ struct DrivePickerSheet: View {
             }
             Text(i.name).lineLimit(1).truncationMode(.middle)
             Spacer()
-            if i.isFolder { Text(i.childCount.map { "\($0) items" } ?? "").foregroundStyle(.secondary).font(.caption) }
+            if i.isFolder { Text(i.childCount.map { L("%lld items", $0) } ?? "").foregroundStyle(.secondary).font(.caption) }
             else { Text(AttachmentUpload.formattedSize(i.size)).foregroundStyle(.secondary).font(.caption) }
         }
         .contentShape(Rectangle())
@@ -293,22 +293,22 @@ struct DrivePickerSheet: View {
     @ViewBuilder private func options(_ s: DriveItem) -> some View {
         @Bindable var m = model
         HStack(spacing: 14) {
-            NPicker("", selection: $m.mode, options: DrivePickerModel.Mode.allCases, label: { $0.rawValue })
+            NPicker("", selection: $m.mode, options: DrivePickerModel.Mode.allCases, label: { L($0.rawValue) })
             if m.mode == .link {
-                NPicker("", selection: $m.linkType, options: ShareLinkType.allCases, label: { $0 == .edit ? "Can edit" : "Can view" })
-                NPicker("", selection: $m.scope, options: [ShareScope.organization, .users, .anonymous], label: { $0.title })
+                NPicker("", selection: $m.linkType, options: ShareLinkType.allCases, label: { $0 == .edit ? L("Can edit") : L("Can view") })
+                NPicker("", selection: $m.scope, options: [ShareScope.organization, .users, .anonymous], label: { L($0.title) })
             }
         }
         if m.mode == .copy, s.size > AttachmentUpload.maxSize {
-            NLabel("\(s.name) is larger than 150 MB: share it as a link instead.", systemImage: "exclamationmark.triangle")
+            NLabel(L("%@ is larger than 150 MB: share it as a link instead.", s.name), systemImage: "exclamationmark.triangle")
                 .font(.caption).foregroundStyle(.orange)
         }
         if m.mode == .link, m.scope == .users {
-            Text("The people you send this to get access when you press Send (no extra email from Microsoft).")
+            Text(L("The people you send this to get access when you press Send (no extra email from Microsoft)."))
                 .font(.caption).foregroundStyle(.secondary)
         }
         if m.mode == .link, m.scope == .anonymous {
-            Text("Anyone with the link can open it, without signing in. Your organisation may not allow this.")
+            Text(L("Anyone with the link can open it, without signing in. Your organisation may not allow this."))
                 .font(.caption).foregroundStyle(.orange)
         }
     }
@@ -324,7 +324,7 @@ struct DrivePickerSheet: View {
             }
             DriveHub.shared.picker = nil
         } catch {
-            model.error = DriveHub.message(error, action: model.mode == .link ? "share \(s.name)" : "attach \(s.name)")
+            model.error = DriveHub.message(error, action: model.mode == .link ? L("share %@", s.name) : L("attach %@", s.name))
         }
     }
 }
@@ -366,19 +366,19 @@ struct CloudAttachmentRow: View {
                     if let l = e.cloudCopyLabels[n] { labelWarnings(name: n, label: l, scope: .organization) }
                 }
                 ForEach(big) { a in
-                    offer("\(a.name) is \(AttachmentUpload.formattedSize(a.size)): large attachments are often refused.") {
+                    offer(L("%1$@ is %2$@: large attachments are often refused.", a.name, AttachmentUpload.formattedSize(a.size))) {
                         Task { if await hub.uploadAndShare(name: a.name, data: a.data, in: composer) { e.remove(a.id) } }
                     }
                 }
                 ForEach(e.oversize, id: \.self) { u in
-                    offer("\(u.lastPathComponent) is larger than 150 MB.") {
-                        guard let data = try? Data(contentsOf: u, options: .alwaysMapped) else { e.notice = "Couldn't read \(u.lastPathComponent)."; return }
+                    offer(L("%@ is larger than 150 MB.", u.lastPathComponent)) {
+                        guard let data = try? Data(contentsOf: u, options: .alwaysMapped) else { e.notice = L("Couldn't read %@.", u.lastPathComponent); return }
                         Task { if await hub.uploadAndShare(name: u.lastPathComponent, data: data, in: composer) { e.oversize.removeAll { $0 == u } } }
                     }
                 }
                 ForEach(Array(hub.uploads.keys), id: \.self) { k in
                     if let u = hub.uploads[k] {
-                        HStack { Text("Uploading \(u.name) to OneDrive…").font(.caption); ProgressView(value: u.fraction).frame(width: 120).controlSize(.mini) }
+                        HStack { Text(L("Uploading %@ to OneDrive…", u.name)).font(.caption); ProgressView(value: u.fraction).frame(width: 120).controlSize(.mini) }
                     }
                 }
             }
@@ -388,7 +388,7 @@ struct CloudAttachmentRow: View {
     private func offer(_ text: String, _ action: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             NLabel(text, systemImage: "icloud.and.arrow.up").font(.caption).foregroundStyle(.secondary)
-            NButton("Upload to OneDrive and share", kind: .ghost, action: action)
+            NButton(L("Upload to OneDrive and share"), kind: .ghost, action: action)
         }
     }
 
@@ -398,17 +398,17 @@ struct CloudAttachmentRow: View {
             HStack(spacing: 6) {
                 NSymbol("link")
                 Text(a.item.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220, alignment: .leading)
-                NMenuButton(label: a.link.type == .edit ? "Can edit" : "Can view", symbol: nil, items: ShareLinkType.allCases.map { t in
-                    NMenuItem(title: t == .edit ? "Can edit" : "Can view", checked: a.link.type == t) {
+                NMenuButton(label: a.link.type == .edit ? L("Can edit") : L("Can view"), symbol: nil, items: ShareLinkType.allCases.map { t in
+                    NMenuItem(title: t == .edit ? L("Can edit") : L("Can view"), checked: a.link.type == t) {
                         Task { await hub.change(a.id, in: composer, type: t, scope: a.link.scope) }
                     }
                 })
-                NMenuButton(label: a.link.scope.title, symbol: nil, items: [ShareScope.organization, .users, .anonymous].map { s in
-                    NMenuItem(title: s.title, checked: a.link.scope == s) {
+                NMenuButton(label: L(a.link.scope.title), symbol: nil, items: [ShareScope.organization, .users, .anonymous].map { s in
+                    NMenuItem(title: L(s.title), checked: a.link.scope == s) {
                         Task { await hub.change(a.id, in: composer, type: a.link.type, scope: s) }
                     }
                 })
-                Button { hub.remove(a.id, in: composer) } label: { NSymbol("xmark").font(.caption2) }.buttonStyle(.borderless).help("Remove link")
+                Button { hub.remove(a.id, in: composer) } label: { NSymbol("xmark").font(.caption2) }.buttonStyle(.borderless).help(L("Remove link"))
             }
             .font(.callout)
             .padding(.horizontal, 8).padding(.vertical, 3)
@@ -430,7 +430,7 @@ struct CloudAttachmentRow: View {
         case .raise(let id, let msg):
             HStack(spacing: 8) {
                 NLabel(msg, systemImage: "exclamationmark.shield").font(.caption).foregroundStyle(.orange)
-                NButton("Raise to “\(tree.path(id) ?? "")”", kind: .ghost) { composer.setLabel(id, engine: app.mail.compliance) }
+                NButton(L("Raise to “%@”", tree.path(id) ?? ""), kind: .ghost) { composer.setLabel(id, engine: app.mail.compliance) }
             }
         case .pickHigher(let msg):
             NLabel(msg, systemImage: "exclamationmark.shield").font(.caption).foregroundStyle(.orange)

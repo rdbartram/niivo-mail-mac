@@ -22,15 +22,15 @@ import MailCore
     private func service(_ mail: MailModel) -> GroupManageService? { mail.groups.searchService as? GroupManageService }
 
     private func run(_ mail: MailModel, ok: String?, _ op: @escaping @MainActor (GroupManageService) async throws -> Void) {
-        guard let svc = service(mail) else { notice = "Groups aren't available."; return }
+        guard let svc = service(mail) else { notice = L("Groups aren't available."); return }
         busy = true
         Task { @MainActor in
             defer { busy = false }
             do { try await op(svc); if let ok { mail.toast(MailToast(text: ok, symbol: "checkmark")) } }
-            catch GroupManageError.notAllowed { notice = "Your organisation only lets group owners or admins change membership. Ask an owner to add or remove you." }
-            catch GroupManageError.alreadyMember { notice = "You're already a member." }
-            catch MailServiceError.forbidden { notice = "This needs Group.ReadWrite.All (admin consent)." }
-            catch { notice = "That didn't work: \(GroupsModel.message(for: error))" }
+            catch GroupManageError.notAllowed { notice = L("Your organisation only lets group owners or admins change membership. Ask an owner to add or remove you.") }
+            catch GroupManageError.alreadyMember { notice = L("You're already a member.") }
+            catch MailServiceError.forbidden { notice = L("This needs Group.ReadWrite.All (admin consent).") }
+            catch { notice = L("That didn't work: %@", GroupsModel.message(for: error)) }
         }
     }
 
@@ -46,7 +46,7 @@ import MailCore
         run(mail, ok: nil) { [weak self] svc in self?.members = try await svc.members(groupId: g.id, top: 200) }
     }
     func follow(_ g: M365Group, _ on: Bool, mail: MailModel) {
-        run(mail, ok: on ? "Following \(g.displayName) in your inbox" : "Stopped following \(g.displayName)") { try await $0.setFollowInInbox(groupId: g.id, on) }
+        run(mail, ok: on ? L("Following %@ in your inbox", g.displayName) : L("Stopped following %@", g.displayName)) { try await $0.setFollowInInbox(groupId: g.id, on) }
     }
     /// Local Favourites pin (always) + Outlook's server favourite (best effort, doesn't block the pin).
     func favourite(_ g: M365Group, _ on: Bool, mail: MailModel) {
@@ -54,7 +54,7 @@ import MailCore
         run(mail, ok: nil) { try await $0.setFavourite(groupId: g.id, on) }
     }
     func leave(_ g: M365Group, mail: MailModel) {
-        run(mail, ok: "Left \(g.displayName)") { svc in try await svc.leave(groupId: g.id); await mail.groups.reload() }
+        run(mail, ok: L("Left %@", g.displayName)) { svc in try await svc.leave(groupId: g.id); await mail.groups.reload() }
     }
     func search(mail: MailModel) {
         let q = joinQuery
@@ -64,7 +64,7 @@ import MailCore
         }
     }
     func join(_ g: M365Group, mail: MailModel) {
-        run(mail, ok: "Joined \(g.displayName)") { [weak self] svc in
+        run(mail, ok: L("Joined %@", g.displayName)) { [weak self] svc in
             try await svc.join(groupId: g.id); self?.showJoin = false; await mail.groups.reload()
         }
     }
@@ -78,25 +78,25 @@ struct GroupManageButton: View {
         if let g = mail.groups.selectedGroup {
             let fav = MailOrg2.shared.favourites.contains(.group(id: g.id, name: g.displayName))
             Menu {
-                Button("Files") { gm.openFiles(g, mail: mail) }
-                Button("Members…") { gm.loadMembers(g, mail: mail) }
+                Button(L("Files")) { gm.openFiles(g, mail: mail) }
+                Button(L("Members…")) { gm.loadMembers(g, mail: mail) }
                 Divider()
-                Button("Follow in Inbox") { gm.follow(g, true, mail: mail) }
-                Button("Stop Following in Inbox") { gm.follow(g, false, mail: mail) }
-                Button(fav ? "Remove from Favourites" : "Add to Favourites") { gm.favourite(g, !fav, mail: mail) }
+                Button(L("Follow in Inbox")) { gm.follow(g, true, mail: mail) }
+                Button(L("Stop Following in Inbox")) { gm.follow(g, false, mail: mail) }
+                Button(fav ? L("Remove from Favourites") : L("Add to Favourites")) { gm.favourite(g, !fav, mail: mail) }
                 Divider()
-                Button("Join a Group…") { gm.joinable = []; gm.showJoin = true }
-                Button("Leave \(g.displayName)…", role: .destructive) { gm.confirmLeave = g }
+                Button(L("Join a Group…")) { gm.joinable = []; gm.showJoin = true }
+                Button(L("Leave %@…", g.displayName), role: .destructive) { gm.confirmLeave = g }
             } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).fixedSize()
-            .help("Group: files, members, follow, favourite, join / leave")
-            .accessibilityLabel("Group actions")
+            .help(L("Group: files, members, follow, favourite, join / leave"))
+            .accessibilityLabel(L("Group actions"))
             .sheet(isPresented: Bindable(gm).showMembers) { GroupMembersSheet(title: g.displayName) }
             .sheet(isPresented: Bindable(gm).showJoin) { GroupJoinSheet() }
-            .confirmationDialog("Leave \(gm.confirmLeave?.displayName ?? "this group")?", isPresented: Binding(get: { gm.confirmLeave != nil }, set: { if !$0 { gm.confirmLeave = nil } })) {
-                Button("Leave Group", role: .destructive) { if let l = gm.confirmLeave { gm.leave(l, mail: mail) }; gm.confirmLeave = nil }
-            } message: { Text("You'll stop getting its conversations. Private groups need an owner to add you back.") }
-            .alert(gm.notice ?? "", isPresented: Binding(get: { gm.notice != nil }, set: { if !$0 { gm.notice = nil } })) { Button("OK") {} }
+            .confirmationDialog(L("Leave %@?", gm.confirmLeave?.displayName ?? L("this group")), isPresented: Binding(get: { gm.confirmLeave != nil }, set: { if !$0 { gm.confirmLeave = nil } })) {
+                Button(L("Leave Group"), role: .destructive) { if let l = gm.confirmLeave { gm.leave(l, mail: mail) }; gm.confirmLeave = nil }
+            } message: { Text(L("You'll stop getting its conversations. Private groups need an owner to add you back.")) }
+            .alert(gm.notice ?? "", isPresented: Binding(get: { gm.notice != nil }, set: { if !$0 { gm.notice = nil } })) { Button(L("OK")) {} }
         }
     }
 }
@@ -106,7 +106,7 @@ private struct GroupMembersSheet: View {
     var body: some View {
         let gm = GroupManage.shared
         VStack(alignment: .leading, spacing: 10) {
-            Text("Members of \(title)").font(.title3.weight(.semibold))
+            Text(L("Members of %@", title)).font(.title3.weight(.semibold))
             if gm.busy && gm.members.isEmpty { ProgressView() }
             List(gm.members) { m in
                 VStack(alignment: .leading) {
@@ -115,7 +115,7 @@ private struct GroupMembersSheet: View {
                 }
             }
             .frame(minHeight: 260)
-            HStack { Spacer(); Button("Done") { gm.showMembers = false }.keyboardShortcut(.defaultAction) }
+            HStack { Spacer(); Button(L("Done")) { gm.showMembers = false }.keyboardShortcut(.defaultAction) }
         }
         .padding(20).frame(width: 420)
     }
@@ -126,17 +126,17 @@ private struct GroupJoinSheet: View {
     var body: some View {
         let gm = GroupManage.shared, mail = app.mail
         VStack(alignment: .leading, spacing: 10) {
-            Text("Join a public group").font(.title3.weight(.semibold))
+            Text(L("Join a public group")).font(.title3.weight(.semibold))
             HStack {
-                TextField("Search group names", text: Bindable(gm).joinQuery).onSubmit { gm.search(mail: mail) }
-                Button("Search") { gm.search(mail: mail) }
+                TextField(L("Search group names"), text: Bindable(gm).joinQuery).onSubmit { gm.search(mail: mail) }
+                Button(L("Search")) { gm.search(mail: mail) }
             }
             List(gm.joinable) { g in
-                HStack { Text(g.displayName); Spacer(); Button("Join") { gm.join(g, mail: mail) }.disabled(gm.busy) }
+                HStack { Text(g.displayName); Spacer(); Button(L("Join")) { gm.join(g, mail: mail) }.disabled(gm.busy) }
             }
             .frame(minHeight: 220)
-            Text("Many organisations only let owners add members; you'll see why if it's refused.").font(.caption).foregroundStyle(.secondary)
-            HStack { Spacer(); Button("Close") { gm.showJoin = false }.keyboardShortcut(.cancelAction) }
+            Text(L("Many organisations only let owners add members; you'll see why if it's refused.")).font(.caption).foregroundStyle(.secondary)
+            HStack { Spacer(); Button(L("Close")) { gm.showJoin = false }.keyboardShortcut(.cancelAction) }
         }
         .padding(20).frame(width: 440)
     }

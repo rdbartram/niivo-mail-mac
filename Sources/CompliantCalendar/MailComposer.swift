@@ -116,7 +116,7 @@ struct ComposerHeader: View {
         .padding(.horizontal, 18).padding(.vertical, 8)
     }
     private var title: String {
-        switch composer.kind { case .new: "New Message"; case .reply: "Reply"; case .replyAll: "Reply All"; case .forward: "Forward" }
+        switch composer.kind { case .new: L("New Message"); case .reply: L("Reply"); case .replyAll: L("Reply All"); case .forward: L("Forward") }
     }
     private var icon: String {
         switch composer.kind { case .new: "square.and.pencil"; case .reply: "arrowshape.turn.up.left"; case .replyAll: "arrowshape.turn.up.left.2"; case .forward: "arrowshape.turn.up.right" }
@@ -130,9 +130,9 @@ struct ComposerFromRow: View {
         @Bindable var c = composer
         let ids = app.mail.settings.identities
         HStack {
-            Text(app.skin.caps("From")).font(app.theme.brand ? app.skin.mono(NV.Size.labelSm) : .body).foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
+            Text(app.skin.caps(L("From"))).font(app.theme.brand ? app.skin.mono(NV.Size.labelSm) : .body).foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
             if app.theme.brand {
-                NPicker("", selection: $c.from, options: ids.map { Optional($0) }, label: { $0.map(Self.describe) ?? "Choose" })
+                NPicker("", selection: $c.from, options: ids.map { Optional($0) }, label: { $0.map(Self.describe) ?? L("Choose") })
             } else {
                 Picker(L("From"), selection: $c.from) {
                     ForEach(ids, id: \.self) { i in Text(Self.describe(i)).tag(Optional(i)) }
@@ -141,14 +141,14 @@ struct ComposerFromRow: View {
             }
             if let f = c.from, f.mode != .selfSend { MailboxBadge(mailbox: f.mailbox, size: 16) }
             Spacer()
-            Button(c.showCcBcc ? "Hide Cc/Bcc" : "Cc/Bcc") { c.showCcBcc.toggle() }.nvButton(app.skin, .quiet).font(.caption)
+            Button(c.showCcBcc ? L("Hide Cc/Bcc") : L("Cc/Bcc")) { c.showCcBcc.toggle() }.nvButton(app.skin, .quiet).font(.caption)
         }
     }
     static func describe(_ i: SendIdentity) -> String {
         switch i.mode {
         case .selfSend: return "\(i.name) <\(i.address)>"
-        case .sendAs: return "\(i.name) <\(i.address)> · send as"
-        case .sendOnBehalf: return "You on behalf of \(i.name) <\(i.address)>"
+        case .sendAs: return L("%1$@ <%2$@> · send as", i.name, i.address)
+        case .sendOnBehalf: return L("You on behalf of %1$@ <%2$@>", i.name, i.address)
         }
     }
 }

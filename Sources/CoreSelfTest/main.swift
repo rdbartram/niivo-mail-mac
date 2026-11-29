@@ -247,6 +247,7 @@ await runWorkItemsTests()   // WHEN-HOOK / DEEP-HOOK: work items, slot finder, f
 await runPeopleSurfaceTests()   // PEOPLE2-HOOK: People surface (directory, owes, history, notes)
 runTodayTests()   // TODAY-HOOK: Today, Flow, calm notifications (docs/RETHINK.md §4)
 await runBodyPrefetchTests()   // PREFETCH-HOOK: background body prefetch
+await runL10n02Tests()   // L10N02-HOOK: String Catalog complete for DE / FR / IT
 await runAttachmentTextTests()   // ATTACH-TEXT: attachment text extraction + index
 await runReader02Tests()   // READER02: export, open .eml, attach a message, read receipts
 await runFollowups02Tests()   // FOLLOWUP-0.2: .all body/attachment search, AI attachment text, S/MIME body, paperclip

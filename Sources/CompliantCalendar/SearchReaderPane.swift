@@ -37,16 +37,16 @@ private struct SearchReaderPane: View {
         // No nested SecondaryWindow: the shield is window-level and driven by SearchWindowRoot (blocksCapture).
         Group {
             VStack(spacing: 0) {
-                WindowHeader(eyebrow: r.map { MailboxDisplay.title($0.mailbox) } ?? "Message",
-                             title: r.map { $0.policy.redactDetails ? "Private message" : $0.header.subject } ?? "Message") {
+                WindowHeader(eyebrow: r.map { MailboxDisplay.title($0.mailbox) } ?? L("Message"),
+                             title: r.map { $0.policy.redactDetails ? L("Private message") : $0.header.subject } ?? L("Message")) {
                     HStack(spacing: 2) {
-                        NIconButton("arrow.up.forward.app", label: "Show in Mail", help: "Show in the mail window") {
+                        NIconButton("arrow.up.forward.app", label: L("Show in Mail"), help: L("Show in the mail window")) {
                             model.openMailMessage(messageId, raise: true)
                         }
-                        NIconButton("macwindow", label: "Open in its own window", help: "Open in its own window (double-click)") {
+                        NIconButton("macwindow", label: L("Open in its own window"), help: L("Open in its own window (double-click)")) {
                             openWindow(id: "message", value: messageId)
                         }
-                        NIconButton("xmark", label: "Close reader", help: "Close (esc)") { SearchReaderState.shared.opened = nil }
+                        NIconButton("xmark", label: L("Close reader"), help: L("Close (esc)")) { SearchReaderState.shared.opened = nil }
                             .keyboardShortcut(.cancelAction)
                     }
                 }

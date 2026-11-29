@@ -7,7 +7,7 @@ struct FavouriteToggle: View {
     var item: FavouriteItem
     var body: some View {
         let org = MailOrg2.shared, on = org.favourites.contains(item)
-        Button(on ? "Remove from Favourites" : "Add to Favourites") { org.toggle(item) }
+        Button(on ? L("Remove from Favourites") : L("Add to Favourites")) { org.toggle(item) }
     }
 }
 
@@ -20,18 +20,18 @@ struct Org2RowMenu: View {
         Divider()
         ForEach(MailTray.allCases) { t in
             let on = t.holds(row.message)
-            Button(on ? "Remove from \(t.title)" : t.title) { org.setTray(t, on: !on, rows: [row], mail: mail) }
+            Button(on ? L("Remove from %@", t.title) : t.title) { org.setTray(t, on: !on, rows: [row], mail: mail) }
         }
-        if org.isIgnored(row) { Button("Stop Ignoring Conversation") { org.stopIgnoring(row, mail: mail) } }
-        else { Button("Ignore Conversation") { org.ignore(row, mail: mail) } }
+        if org.isIgnored(row) { Button(L("Stop Ignoring Conversation")) { org.stopIgnoring(row, mail: mail) } }
+        else { Button(L("Ignore Conversation")) { org.ignore(row, mail: mail) } }
         if !row.policy.redactDetails, let from = row.message.from, !from.address.isEmpty {
             let vip = org.isVIP(from.address)
-            Button(vip ? "Remove Sender from VIPs" : "Add Sender to VIPs") { org.setVIP(from.address, !vip) }
-            Button("Show Mail with This Person") { mail.openVirtual(.list(.person(address: from.address, mailbox: row.mailbox))) }
+            Button(vip ? L("Remove Sender from VIPs") : L("Add Sender to VIPs")) { org.setVIP(from.address, !vip) }
+            Button(L("Show Mail with This Person")) { mail.openVirtual(.list(.person(address: from.address, mailbox: row.mailbox))) }
             FavouriteToggle(item: .person(address: from.address, name: from.name))
         }
         if !org.quickSteps.steps.isEmpty {
-            Menu("Quick Steps") {
+            Menu(L("Quick Steps")) {
                 ForEach(org.quickSteps.steps) { s in
                     Button(s.shortcut.map { "\(s.name)  ⌃⇧\($0)" } ?? s.name) { org.run(s, rows: [row], mail: mail) }
                 }
@@ -110,10 +110,10 @@ private struct FavouriteRow: View {
         .buttonStyle(.plain)
         .nRow(selected: selected, hoverKey: AnyHashable("fav:" + item.id), divider: false, skin: skin)
         .overlay(alignment: .top) { if org.dropBefore == item.id { Rectangle().fill(skin.accentFill).frame(height: 2) } }
-        .accessibilityLabel(unread > 0 ? "\(title), \(unread) unread" : title)
+        .accessibilityLabel(unread > 0 ? L("%@, %lld unread", title, unread) : title)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityAction(named: "Move up") { FavouriteRows.move(item, by: -1) }
-        .accessibilityAction(named: "Move down") { FavouriteRows.move(item, by: 1) }
+        .accessibilityAction(named: L("Move up")) { FavouriteRows.move(item, by: -1) }
+        .accessibilityAction(named: L("Move down")) { FavouriteRows.move(item, by: 1) }
         .draggable(MailOrg2.dragPrefix + item.id)
         .dropDestination(for: String.self) { items, _ in
             if let r = org.handleDrop(items, before: item.id) { return r }
@@ -123,10 +123,10 @@ private struct FavouriteRow: View {
             if t { org.dropBefore = item.id } else if org.dropBefore == item.id { org.dropBefore = nil }
         }
         .contextMenu {
-            Button("Move Up") { FavouriteRows.move(item, by: -1) }
-            Button("Move Down") { FavouriteRows.move(item, by: 1) }
+            Button(L("Move Up")) { FavouriteRows.move(item, by: -1) }
+            Button(L("Move Down")) { FavouriteRows.move(item, by: 1) }
             Divider()
-            if let f = folder { FolderContextMenu(folder: f) } else { Button("Remove from Favourites") { org.favourites.remove(item) } }
+            if let f = folder { FolderContextMenu(folder: f) } else { Button(L("Remove from Favourites")) { org.favourites.remove(item) } }
         }
     }
 }
@@ -146,9 +146,9 @@ struct FavouritesSidebarSection: View {
                         else { label.onTapGesture { org.open(item, mail: mail) } }
                     }
                     .contextMenu {
-                        Button("Move Up") { FavouriteRows.move(item, by: -1) }
-                        Button("Move Down") { FavouriteRows.move(item, by: 1) }
-                        Button("Remove from Favourites") { org.favourites.remove(item) }
+                        Button(L("Move Up")) { FavouriteRows.move(item, by: -1) }
+                        Button(L("Move Down")) { FavouriteRows.move(item, by: 1) }
+                        Button(L("Remove from Favourites")) { org.favourites.remove(item) }
                     }
                 }
                 .onMove { from, to in
@@ -166,12 +166,12 @@ struct FavouritesSidebarSection: View {
 struct FavouritePickerMenu: View {
     var body: some View {
         let ui = MailListUI.shared
-        Menu("Add to Favourites") {
+        Menu(L("Add to Favourites")) {
             FavouriteToggle(item: .vip)
             ForEach(MailTray.allCases) { t in Toggle(t.title, isOn: favBinding(.tray(t))) }
-            ForEach(SmartView.allCases) { s in Toggle(s.title, isOn: favBinding(.smart(s))) }
+            ForEach(SmartView.allCases) { s in Toggle(L(s.title), isOn: favBinding(.smart(s))) }
             if !ui.categories.isEmpty {
-                Menu("Category") { ForEach(ui.categories) { c in Toggle(c.displayName, isOn: favBinding(.category(c.displayName))) } }
+                Menu(L("Category")) { ForEach(ui.categories) { c in Toggle(c.displayName, isOn: favBinding(.category(c.displayName))) } }
             }
         }
     }
@@ -185,18 +185,18 @@ struct FavouritePickerMenu: View {
 struct Org2SettingsSections: View {
     var body: some View {
         let org = MailOrg2.shared
-        Section("Message list") {
-            Toggle("Show sender pictures (initials, or the directory photo when available)", isOn: Bindable(org).showAvatars)
-            Text("Photos are kept in memory only, never on disk.").font(.caption).foregroundStyle(.secondary)
+        Section(L("Message list")) {
+            Toggle(L("Show sender pictures (initials, or the directory photo when available)"), isOn: Bindable(org).showAvatars)
+            Text(L("Photos are kept in memory only, never on disk.")).font(.caption).foregroundStyle(.secondary)
         }
-        Section("VIPs") {
+        Section(L("VIPs")) {
             let _ = org.vipVersion
             let all = org.vips.all
-            if all.isEmpty { Text("No VIPs yet. Add one from a message's menu or the contact card (⇧V on a selected message).").foregroundStyle(.secondary) }
-            ForEach(all, id: \.self) { a in HStack { Text(a); Spacer(); Button("Remove") { org.setVIP(a, false) } } }
+            if all.isEmpty { Text(L("No VIPs yet. Add one from a message's menu or the contact card (⇧V on a selected message).")).foregroundStyle(.secondary) }
+            ForEach(all, id: \.self) { a in HStack { Text(a); Spacer(); Button(L("Remove")) { org.setVIP(a, false) } } }
             FavouriteToggle(item: .vip)
         }
-        Section("Quick Steps") {
+        Section(L("Quick Steps")) {
             ForEach(org.quickSteps.steps) { s in
                 HStack {
                     VStack(alignment: .leading) {
@@ -205,12 +205,12 @@ struct Org2SettingsSections: View {
                     }
                     Spacer()
                     if let n = s.shortcut { Text("⌃⇧\(n)").font(.caption.monospaced()).foregroundStyle(.secondary) }
-                    Button("Edit") { org.editingStep = s }
-                    Button("Delete", role: .destructive) { org.quickSteps.remove(s.id) }
+                    Button(L("Edit")) { org.editingStep = s }
+                    Button(L("Delete"), role: .destructive) { org.quickSteps.remove(s.id) }
                 }
             }
-            Button("New Quick Step…") { org.editingStep = QuickStep(name: "", actions: []) }
-            Text("Quick Steps run on this Mac only; they don't sync with Outlook.").font(.caption).foregroundStyle(.secondary)
+            Button(L("New Quick Step…")) { org.editingStep = QuickStep(name: "", actions: []) }
+            Text(L("Quick Steps run on this Mac only; they don't sync with Outlook.")).font(.caption).foregroundStyle(.secondary)
         }
         .sheet(item: Bindable(org).editingStep) { s in QuickStepEditor(model: QuickStepEditorModel(s)) }
     }
@@ -230,29 +230,29 @@ struct QuickStepEditor: View {
         let problems = org.quickSteps.problems(model.step)
         let templates = mail.store.flatMap { $0.sealed(TemplateLibrary.self, for: TemplateLibrary.storeKey) }?.templates ?? []
         VStack(alignment: .leading, spacing: 12) {
-            Text(model.step.name.isEmpty ? "New Quick Step" : model.step.name).font(.title3.weight(.semibold))
-            TextField("Name", text: $model.step.name)
-            Picker("Shortcut", selection: $model.step.shortcut) {
-                Text("None").tag(Int?.none)
+            Text(model.step.name.isEmpty ? L("New Quick Step") : model.step.name).font(.title3.weight(.semibold))
+            TextField(L("Name"), text: $model.step.name)
+            Picker(L("Shortcut"), selection: $model.step.shortcut) {
+                Text(L("None")).tag(Int?.none)
                 ForEach(1...9, id: \.self) { n in Text("⌃⇧\(n)").tag(Int?.some(n)) }
             }
-            Text("Actions (Move, Archive or Delete always runs last)").font(.headline)
+            Text(L("Actions (Move, Archive or Delete always runs last)")).font(.headline)
             ForEach(Array(model.step.actions.enumerated()), id: \.offset) { i, a in
-                HStack { Text(a.title); Spacer(); Button("Remove") { model.step.actions.remove(at: i) } }
+                HStack { Text(a.title); Spacer(); Button(L("Remove")) { model.step.actions.remove(at: i) } }
             }
             HStack {
-                Menu("Add Action") {
-                    Button("Mark as read") { model.step.actions.append(.markRead(true)) }
-                    Button("Mark as unread") { model.step.actions.append(.markRead(false)) }
-                    Button("Flag") { model.step.actions.append(.flag(true)) }
-                    Button("Clear flag") { model.step.actions.append(.flag(false)) }
+                Menu(L("Add Action")) {
+                    Button(L("Mark as read")) { model.step.actions.append(.markRead(true)) }
+                    Button(L("Mark as unread")) { model.step.actions.append(.markRead(false)) }
+                    Button(L("Flag")) { model.step.actions.append(.flag(true)) }
+                    Button(L("Clear flag")) { model.step.actions.append(.flag(false)) }
                     ForEach(MailTray.allCases) { t in Button(t.title) { model.step.actions.append(.tray(t)) } }
-                    Menu("Categorise") {
+                    Menu(L("Categorise")) {
                         ForEach(MailListUI.shared.categories) { c in Button(c.displayName) { model.step.actions.append(.categorise(c.displayName)) } }
                     }
-                    Button("Archive") { model.step.actions.append(.archive) }
-                    Button("Delete") { model.step.actions.append(.delete) }
-                    Menu("Move to folder") {
+                    Button(L("Archive")) { model.step.actions.append(.archive) }
+                    Button(L("Delete")) { model.step.actions.append(.delete) }
+                    Menu(L("Move to folder")) {
                         ForEach(mail.mailboxes, id: \.self) { mb in
                             Menu(MailboxDisplay.title(mb)) {
                                 ForEach(mail.folders[mb] ?? []) { f in
@@ -261,13 +261,13 @@ struct QuickStepEditor: View {
                             }
                         }
                     }
-                    Menu("Reply with template") {
+                    Menu(L("Reply with template")) {
                         ForEach(templates) { t in Button(t.name) { model.step.actions.append(.replyWithTemplate(templateId: t.id, name: t.name)) } }
                     }
                 }
                 .fixedSize()
-                TextField("Category name", text: $model.category).frame(width: 160)
-                Button("Add Category") {
+                TextField(L("Category name"), text: $model.category).frame(width: 160)
+                Button(L("Add Category")) {
                     let c = model.category.trimmingCharacters(in: .whitespaces)
                     if !c.isEmpty { model.step.actions.append(.categorise(c)); model.category = "" }
                 }
@@ -275,8 +275,8 @@ struct QuickStepEditor: View {
             ForEach(problems, id: \.self) { p in Text(p).font(.caption).foregroundStyle(.orange) }
             HStack {
                 Spacer()
-                Button("Cancel") { org.editingStep = nil }.keyboardShortcut(.cancelAction)
-                Button("Save") { org.quickSteps.upsert(model.step); org.editingStep = nil }
+                Button(L("Cancel")) { org.editingStep = nil }.keyboardShortcut(.cancelAction)
+                Button(L("Save")) { org.quickSteps.upsert(model.step); org.editingStep = nil }
                     .keyboardShortcut(.defaultAction).disabled(!problems.isEmpty)
             }
         }

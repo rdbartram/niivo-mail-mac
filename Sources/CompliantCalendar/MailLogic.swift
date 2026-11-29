@@ -16,27 +16,27 @@ enum MailCommand: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .next: "Next message"
-        case .previous: "Previous message"
-        case .open: "Open message"
-        case .archive: "Archive"
-        case .delete: "Delete"
-        case .reply: "Reply"
-        case .replyAll: "Reply all"
-        case .forward: "Forward"
-        case .compose: "New message"
-        case .flag: "Flag / unflag"
-        case .toggleRead: "Mark read / unread"
-        case .snooze: "Snooze…"
-        case .categorize: "Categorise…"
-        case .palette: "Command palette"
-        case .search: "Search mail"
-        case .undo: "Undo last action"
-        case .cheatSheet: "Keyboard shortcuts"
-        case .loadImages: "Load remote images (this message)"
-        case .settings: "Mail settings…"
-        case .sync: "Sync mail now"
-        case .toggleConversations: "Group by conversation"
+        case .next: L("Next message")
+        case .previous: L("Previous message")
+        case .open: L("Open message")
+        case .archive: L("Archive")
+        case .delete: L("Delete")
+        case .reply: L("Reply")
+        case .replyAll: L("Reply all")
+        case .forward: L("Forward")
+        case .compose: L("New message")
+        case .flag: L("Flag / unflag")
+        case .toggleRead: L("Mark read / unread")
+        case .snooze: L("Snooze…")
+        case .categorize: L("Categorise…")
+        case .palette: L("Command palette")
+        case .search: L("Search mail")
+        case .undo: L("Undo last action")
+        case .cheatSheet: L("Keyboard shortcuts")
+        case .loadImages: L("Load remote images (this message)")
+        case .settings: L("Mail settings…")
+        case .sync: L("Sync mail now")
+        case .toggleConversations: L("Group by conversation")
         }
     }
 
@@ -141,10 +141,10 @@ enum MailKeymap {
 
     /// Cheat-sheet layout.
     static let groups: [(title: String, commands: [MailCommand])] = [
-        ("Move", [.next, .previous, .open, .search, .palette]),
-        ("Triage", [.archive, .delete, .flag, .toggleRead, .snooze, .categorize, .undo]),
-        ("Write", [.compose, .reply, .replyAll, .forward]),
-        ("View", [.toggleConversations, .loadImages, .sync, .settings, .cheatSheet]),
+        (L("Navigate"), [.next, .previous, .open, .search, .palette]),
+        (L("Triage"), [.archive, .delete, .flag, .toggleRead, .snooze, .categorize, .undo]),
+        (L("Write"), [.compose, .reply, .replyAll, .forward]),
+        (L("View"), [.toggleConversations, .loadImages, .sync, .settings, .cheatSheet]),
     ]
 }
 
@@ -201,9 +201,9 @@ enum RecipientCheck {
             switch self {
             case .none: return nil
             case .external(let n, let d):
-                return "\(n) recipient\(n == 1 ? " is" : "s are") outside your organisation (\(d.joined(separator: ", ")))."
+                return L("%1$lld recipients are outside your organisation (%2$@).", n, d.joined(separator: ", "))
             case .externalSensitive(let n, let d, let l):
-                return "This message is labelled \(l) and \(n) recipient\(n == 1 ? " is" : "s are") outside your organisation (\(d.joined(separator: ", "))). Check they're allowed to receive it."
+                return L("This message is labelled %1$@ and %2$lld recipients are outside your organisation (%3$@). Check they're allowed to receive it.", l, n, d.joined(separator: ", "))
             }
         }
         var isStrong: Bool { if case .externalSensitive = self { true } else { false } }
@@ -248,15 +248,15 @@ enum LabelFloorExplainer {
         let r = requested?.lowercased(), e = enforced?.lowercased()
         guard r != e, let e else { return nil }
         let tree = LabelTree(labels)
-        let floorName = tree.path(e) ?? "the original message's label"
+        let floorName = tree.path(e) ?? L("the original message's label")
         if let r, tree.isHeader(r), let req = tree.path(r) {
-            return "“\(req)” is a group, not a label. Choose one of its sub-labels; the original's label “\(floorName)” is kept."
+            return L("“%1$@” is a group, not a label. Choose one of its sub-labels; the original's label “%2$@” is kept.", req, floorName)
         }
         if let r, let req = tree.path(r) {
-            return "A reply can't be labelled lower than the message it answers. “\(req)” is below “\(floorName)”, so “\(floorName)” is kept."
+            return L("A reply can't be labelled lower than the message it answers. “%1$@” is below “%2$@”, so “%2$@” is kept.", req, floorName)
         }
-        if r == nil { return "Replies keep the original message's label: “\(floorName)”." }
-        return "That label isn't in your synced policy, so the original's label “\(floorName)” is kept."
+        if r == nil { return L("Replies keep the original message's label: “%@”.", floorName) }
+        return L("That label isn't in your synced policy, so the original's label “%@” is kept.", floorName)
     }
 
     /// Labels a reply may pick: rank ≥ the original's (all of them for new mail / unlabelled originals).
@@ -274,10 +274,10 @@ enum TimePreset: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .laterToday: "Later today"
-        case .tomorrowMorning: "Tomorrow 8:00"
-        case .nextWeek: "Next week (Mon 8:00)"
-        case .inOneHour: "In 1 hour"
+        case .laterToday: L("Later today")
+        case .tomorrowMorning: L("Tomorrow 8:00")
+        case .nextWeek: L("Next week (Mon 8:00)")
+        case .inOneHour: L("In 1 hour")
         }
     }
 
@@ -351,13 +351,13 @@ enum TriageUndo {
 
     static func describe(_ action: MailAction) -> String {
         switch action {
-        case .markRead(let r): r ? "Marked read" : "Marked unread"
-        case .flag(let f): f.status == .flagged ? "Flagged" : "Flag cleared"
-        case .categorize: "Categories updated"
-        case .move: "Moved"
-        case .delete: "Deleted"
-        case .snooze(let d): "Snoozed until \(d.formatted(date: .abbreviated, time: .shortened))"
-        case .unsnooze: "Unsnoozed"
+        case .markRead(let r): r ? L("Marked read") : L("Marked unread")
+        case .flag(let f): f.status == .flagged ? L("Flagged") : L("Flag cleared")
+        case .categorize: L("Categories updated")
+        case .move: L("Moved")
+        case .delete: L("Deleted")
+        case .snooze(let d): L("Snoozed until %@", MailRegionalFormat(nil).dateTime(d))
+        case .unsnooze: L("Unsnoozed")
         }
     }
 }
@@ -366,13 +366,13 @@ enum TriageUndo {
 
 enum MailboxDisplay {
     static func title(_ mailbox: String) -> String {
-        if mailbox == "me" { return "My Mailbox" }
+        if mailbox == "me" { return L("My Mailbox") }
         let local = mailbox.split(separator: "@").first.map(String.init) ?? mailbox
         return local.split(separator: ".").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 
     static func initials(_ mailbox: String) -> String {
-        if mailbox == "me" { return "Me" }
+        if mailbox == "me" { return L("Me") }
         let parts = title(mailbox).split(separator: " ").prefix(2)
         let s = parts.compactMap(\.first).map(String.init).joined().uppercased()
         return s.count == 1 ? String(title(mailbox).prefix(2)).uppercased() : s

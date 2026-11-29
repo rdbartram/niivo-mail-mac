@@ -229,7 +229,7 @@ struct ComposerMoreMenu: View {
                                                            set: { ReadReceiptModel.shared.toggle(c, $0) }))
             Menu(L("Send Later")) {
                 ForEach(TimePreset.sendLater, id: \.title) { p in
-                    Button("\(p.title) — \(p.date().formatted(date: .abbreviated, time: .shortened))") { mail.send(c, at: p.date()) }
+                    Button("\(p.title) — \(A11yPrefs.shared.regional.dateTime(p.date()))") { mail.send(c, at: p.date()) }
                 }
                 Button(L("Custom…")) { c.showSendLater = true }
             }

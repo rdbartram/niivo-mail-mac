@@ -12,7 +12,7 @@ extension AppModel {
         let mb = store.mailbox(forFolder: m.folderId)
         let p = mail.policy(for: m, mailbox: mb)
         guard MailActionRights.allows(.replyAll, policy: p) else {
-            mail.toast(MailToast(text: MailActionRights.deniedReason, symbol: "lock.fill")); return
+            mail.toast(MailToast(text: L(MailActionRights.deniedReason), symbol: "lock.fill")); return
         }
         newEvent()   // next half hour, default calendar; opens the editor
         guard showEditor else { return }

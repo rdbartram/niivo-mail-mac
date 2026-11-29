@@ -217,7 +217,7 @@ final class Auth {
     /// "Not this tenant (yet)" errors become `AddAccountError` (no retry, no workaround).
     func addAccount(clientId: String) async throws -> MSALAccount {
         guard let vc = NSApp.keyWindow?.contentViewController ?? NSApp.windows.first?.contentViewController else {
-            throw NSError(domain: "Auth", code: 1, userInfo: [NSLocalizedDescriptionKey: "No window to present sign-in"])
+            throw NSError(domain: "Auth", code: 1, userInfo: [NSLocalizedDescriptionKey: L("No window to present sign-in")])
         }
         let params = MSALInteractiveTokenParameters(scopes: Self.calendarScopes,
                                                     webviewParameters: MSALWebviewParameters(authPresentationViewController: vc))
@@ -245,7 +245,7 @@ final class Auth {
 
     func signIn() async throws {
         guard let vc = NSApp.keyWindow?.contentViewController ?? NSApp.windows.first?.contentViewController else {
-            throw NSError(domain: "Auth", code: 1, userInfo: [NSLocalizedDescriptionKey: "No window to present sign-in"])
+            throw NSError(domain: "Auth", code: 1, userInfo: [NSLocalizedDescriptionKey: L("No window to present sign-in")])
         }
         // Incremental consent: sign-in asks for calendar scopes only; Mail asks for its scopes when first opened.
         let params = MSALInteractiveTokenParameters(scopes: Self.calendarScopes,
@@ -272,10 +272,10 @@ final class Auth {
     /// Silent first (MSAL skips its access-token cache when claims are given, so the refresh token is redeemed with
     /// the claims); `interactive` then falls back to the sign-in sheet. Only ever interactive on a user click.
     func reauthenticateMail(claims: String?, interactive: Bool) async throws {
-        guard let account else { throw NSError(domain: "Auth", code: 2, userInfo: [NSLocalizedDescriptionKey: "Not signed in"]) }
+        guard let account else { throw NSError(domain: "Auth", code: 2, userInfo: [NSLocalizedDescriptionKey: L("Not signed in")]) }
         var claimsError: NSError?
         let request = claims.flatMap { MSALClaimsRequest(jsonString: $0, error: &claimsError) }
-        if claims != nil, request == nil { throw claimsError ?? NSError(domain: "Auth", code: 3, userInfo: [NSLocalizedDescriptionKey: "Unreadable claims challenge"]) }
+        if claims != nil, request == nil { throw claimsError ?? NSError(domain: "Auth", code: 3, userInfo: [NSLocalizedDescriptionKey: L("Unreadable claims challenge")]) }
         let id = account.homeAccountId?.identifier
         do {
             let p = MSALSilentTokenParameters(scopes: Self.mailScopes, account: account)
@@ -290,7 +290,7 @@ final class Auth {
             let main = NSApp.windows.first { ($0.identifier?.rawValue ?? "").hasPrefix("main") && $0.isVisible }
             guard let vc = main?.contentViewController ?? NSApp.windows.first(where: { $0.canBecomeMain && $0.isVisible })?.contentViewController
                     ?? NSApp.keyWindow?.contentViewController else {
-                throw NSError(domain: "Auth", code: 1, userInfo: [NSLocalizedDescriptionKey: "No window to present sign-in"])
+                throw NSError(domain: "Auth", code: 1, userInfo: [NSLocalizedDescriptionKey: L("No window to present sign-in")])
             }
             let params = MSALInteractiveTokenParameters(scopes: Self.mailScopes,
                                                         webviewParameters: MSALWebviewParameters(authPresentationViewController: vc))
@@ -310,7 +310,7 @@ final class Auth {
     /// Interactive consent for the mail scopes, asked the first time Mail is opened (not at calendar sign-in).
     func grantMailAccess() async throws {
         guard let vc = NSApp.keyWindow?.contentViewController ?? NSApp.windows.first?.contentViewController else {
-            throw NSError(domain: "Auth", code: 1, userInfo: [NSLocalizedDescriptionKey: "No window to present sign-in"])
+            throw NSError(domain: "Auth", code: 1, userInfo: [NSLocalizedDescriptionKey: L("No window to present sign-in")])
         }
         let params = MSALInteractiveTokenParameters(scopes: Self.mailScopes,
                                                     webviewParameters: MSALWebviewParameters(authPresentationViewController: vc))
@@ -343,7 +343,7 @@ final class Auth {
 
     func grantAccess(scopes: [String]) async throws {
         guard let vc = NSApp.keyWindow?.contentViewController ?? NSApp.windows.first?.contentViewController else {
-            throw NSError(domain: "Auth", code: 1, userInfo: [NSLocalizedDescriptionKey: "No window to present sign-in"])
+            throw NSError(domain: "Auth", code: 1, userInfo: [NSLocalizedDescriptionKey: L("No window to present sign-in")])
         }
         let params = MSALInteractiveTokenParameters(scopes: scopes,
                                                     webviewParameters: MSALWebviewParameters(authPresentationViewController: vc))
@@ -366,7 +366,7 @@ final class Auth {
     /// RMS token fails (interaction required, consent missing, MFA step-up). Same account; tenant unchanged.
     func grantProtectionAccess() async throws {
         guard let vc = NSApp.keyWindow?.contentViewController ?? NSApp.windows.first?.contentViewController else {
-            throw NSError(domain: "Auth", code: 1, userInfo: [NSLocalizedDescriptionKey: "No window to present sign-in"])
+            throw NSError(domain: "Auth", code: 1, userInfo: [NSLocalizedDescriptionKey: L("No window to present sign-in")])
         }
         let params = MSALInteractiveTokenParameters(scopes: Self.rmsScopes,
                                                     webviewParameters: MSALWebviewParameters(authPresentationViewController: vc))
@@ -379,7 +379,7 @@ final class Auth {
     var username: String? { account?.username }
 
     private func token(scopes: [String]) async throws -> String {
-        guard let account else { throw NSError(domain: "Auth", code: 2, userInfo: [NSLocalizedDescriptionKey: "Not signed in"]) }
+        guard let account else { throw NSError(domain: "Auth", code: 2, userInfo: [NSLocalizedDescriptionKey: L("Not signed in")]) }
         let p = MSALSilentTokenParameters(scopes: scopes, account: account)
         p.authority = accountAuthority   // ACCOUNTS-HOOK: the account's own tenant
         // TRUST-WIRING: only the calendar and mail sets feed the session enforcer.

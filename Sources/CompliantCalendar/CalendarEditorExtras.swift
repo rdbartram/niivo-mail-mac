@@ -10,9 +10,9 @@ struct EditorCategoryRow: View {
         let chosen = model.editorDraft.categories
         let known = x.categories.map(\.name)
         let all = known + chosen.filter { c in !known.contains { $0.caseInsensitiveCompare(c) == .orderedSame } }
-        LabeledContent("Categories") {
+        LabeledContent(L("Categories")) {
             Menu {
-                if all.isEmpty { Text("No categories in your Outlook list") }
+                if all.isEmpty { Text(L("No categories in your Outlook list")) }
                 ForEach(all, id: \.self) { name in
                     Toggle(name, isOn: Binding(
                         get: { chosen.contains { $0.caseInsensitiveCompare(name) == .orderedSame } },
@@ -23,7 +23,7 @@ struct EditorCategoryRow: View {
                         }))
                 }
             } label: {
-                Text(chosen.isEmpty ? "None" : chosen.joined(separator: ", ")).lineLimit(1)
+                Text(chosen.isEmpty ? L("None") : chosen.joined(separator: ", ")).lineLimit(1)
             }
             .fixedSize()
         }
@@ -35,10 +35,10 @@ struct EditorRoomRow: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         let x = CalendarExtras.shared
-        LabeledContent("Room") {
+        LabeledContent(L("Room")) {
             HStack {
                 if !model.editorDraft.locationEmail.isEmpty { Text(model.editorDraft.location).lineLimit(1) }
-                Button(model.editorDraft.locationEmail.isEmpty ? "Find a Room…" : "Change…") { x.openRooms(model) }
+                Button(model.editorDraft.locationEmail.isEmpty ? L("Find a Room…") : L("Change…")) { x.openRooms(model) }
             }
         }
         .sheet(isPresented: Bindable(x).showRooms) { RoomFinderSheet() }
@@ -52,18 +52,18 @@ struct RoomFinderSheet: View {
         let x = CalendarExtras.shared
         let d = model.editorDraft
         VStack(alignment: .leading, spacing: 12) {
-            Text("Find a room").font(skin.sans(NV.Size.title)).foregroundStyle(skin.ink)
-            MonoLabel("\(d.start.formatted(date: .abbreviated, time: .shortened)) – \(d.end.formatted(date: .omitted, time: .shortened))", size: NV.Size.labelSm)
+            Text(L("Find a room")).font(skin.sans(NV.Size.title)).foregroundStyle(skin.ink)
+            MonoLabel("\(A11yPrefs.shared.regional.dateTime(d.start)) – \(A11yPrefs.shared.regional.shortTime(d.end))", size: NV.Size.labelSm)
             if !x.roomLists.isEmpty {
-                Picker("Building / list", selection: Binding(get: { x.roomList ?? "" }, set: { x.selectList($0.isEmpty ? nil : $0, model) })) {
-                    Text("All rooms").tag("")
+                Picker(L("Building / list"), selection: Binding(get: { x.roomList ?? "" }, set: { x.selectList($0.isEmpty ? nil : $0, model) })) {
+                    Text(L("All rooms")).tag("")
                     ForEach(x.roomLists) { l in Text(l.name).tag(l.emailAddress) }
                 }
             }
             if x.loadingRooms { ProgressView().controlSize(.small) }
             if let e = x.roomsError {
                 Text(e).font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.danger).fixedSize(horizontal: false, vertical: true)
-                NButton("Grant access…", kind: .ghost) { x.grant(Auth.placeScopes, model) { x.openRooms(model) } }
+                NButton(L("Grant access…"), kind: .ghost) { x.grant(Auth.placeScopes, model) { x.openRooms(model) } }
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -71,9 +71,9 @@ struct RoomFinderSheet: View {
                 }
             }
             .frame(minHeight: 180, maxHeight: 320)
-            Text("The room is invited as a resource and set as the location; Exchange books it and the room answers.")
+            Text(L("The room is invited as a resource and set as the location; Exchange books it and the room answers."))
                 .font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
-            HStack { Spacer(); Button("Cancel") { x.showRooms = false }.modifier(BrandButton()).keyboardShortcut(.cancelAction) }
+            HStack { Spacer(); Button(L("Cancel")) { x.showRooms = false }.modifier(BrandButton()).keyboardShortcut(.cancelAction) }
         }
         .padding(22)
         .frame(width: 420)
@@ -81,7 +81,7 @@ struct RoomFinderSheet: View {
     }
 
     private func roomRow(_ r: Room, busy: Bool?, pick: @escaping () -> Void) -> some View {
-        let detail = [r.capacity.map { "\($0) seats" }, r.building, r.floor.map { "Floor \($0)" }].compactMap { $0 }.joined(separator: " · ")
+        let detail = [r.capacity.map { L("%lld seats", $0) }, r.building, r.floor.map { L("Floor %@", $0) }].compactMap { $0 }.joined(separator: " · ")
         return Button(action: pick) {
             HStack(spacing: 10) {
                 NSymbol("building.2", size: 12).foregroundStyle(skin.muted)
@@ -91,14 +91,14 @@ struct RoomFinderSheet: View {
                 }
                 Spacer()
                 if let busy {
-                    NLabel(busy ? "Busy" : "Free", systemImage: busy ? "xmark.circle" : "checkmark.circle", size: 10)
+                    NLabel(busy ? L("Busy") : L("Free"), systemImage: busy ? "xmark.circle" : "checkmark.circle", size: 10)
                         .font(.caption).foregroundStyle(busy ? .orange : .green)
                 }
             }
             .padding(.vertical, 6).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(r.name + (busy == true ? ", busy" : busy == false ? ", free" : ""))
+        .accessibilityLabel(r.name + (busy == true ? L(", busy") : busy == false ? L(", free") : ""))
     }
 }
 
@@ -111,10 +111,10 @@ struct ICSImportSheet: View {
         let count = min(x.importEvents.count, 200)
         let invited = x.importEvents.reduce(0) { $0 + $1.attendeeCount }
         VStack(alignment: .leading, spacing: 12) {
-            Text("Import \(x.importFileName)").font(skin.sans(NV.Size.title)).foregroundStyle(skin.ink).lineLimit(1)
+            Text(L("Import %@", x.importFileName)).font(skin.sans(NV.Size.title)).foregroundStyle(skin.ink).lineLimit(1)
             if let e = x.importError { Text(e).font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.danger) }
             if !x.importEvents.isEmpty {
-                Picker("Into", selection: $b.importCalendarId) {
+                Picker(L("Into"), selection: $b.importCalendarId) {
                     ForEach(model.writableCalendars) { c in Text("\(c.ownerDisplay) · \(c.name)").tag(c.id) }
                 }
                 ScrollView {
@@ -123,15 +123,15 @@ struct ICSImportSheet: View {
                     }
                 }
                 .frame(minHeight: 120, maxHeight: 300)
-                Text("Created as new events through the normal sync queue."
-                     + (invited > 0 ? " Attendees in the file aren’t added, so nobody is sent an invitation." : "")
-                     + (x.importEvents.count > 200 ? " Only the first 200 events are imported." : ""))
+                Text(L("Created as new events through the normal sync queue.")
+                     + (invited > 0 ? L(" Attendees in the file aren’t added, so nobody is sent an invitation.") : "")
+                     + (x.importEvents.count > 200 ? L(" Only the first 200 events are imported.") : ""))
                     .font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Button("Cancel") { x.showImport = false }.modifier(BrandButton()).keyboardShortcut(.cancelAction)
+                Button(L("Cancel")) { x.showImport = false }.modifier(BrandButton()).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(count == 1 ? "Import Event" : "Import \(count) Events") { x.confirmImport(model) }
+                Button(count == 1 ? L("Import Event") : L("Import %lld Events", count)) { x.confirmImport(model) }
                     .modifier(BrandButton(kind: .primary, prominent: true)).keyboardShortcut(.defaultAction)
                     .disabled(x.importEvents.isEmpty || x.importCalendarId.isEmpty)
             }
@@ -142,14 +142,14 @@ struct ICSImportSheet: View {
     }
 
     private func row(_ e: ICSEvent) -> some View {
-        let when = e.isAllDay ? e.start.formatted(date: .abbreviated, time: .omitted) + " · all day"
-            : "\(e.start.formatted(date: .abbreviated, time: .shortened)) – \(e.end.formatted(date: .omitted, time: .shortened))"
+        let when = e.isAllDay ? L("%@ · all day", A11yPrefs.shared.regional.shortDate(e.start))
+            : "\(A11yPrefs.shared.regional.dateTime(e.start)) – \(A11yPrefs.shared.regional.shortTime(e.end))"
         return VStack(alignment: .leading, spacing: 1) {
-            Text(e.summary.isEmpty ? "Imported event" : e.summary).font(skin.sans(NV.Size.body, .medium)).foregroundStyle(skin.ink)
+            Text(e.summary.isEmpty ? L("Imported event") : e.summary).font(skin.sans(NV.Size.body, .medium)).foregroundStyle(skin.ink)
             MonoLabel(when, size: NV.Size.labelSm)
-            if e.recurrenceDropped { MonoLabel("Repeats — only the first occurrence is imported", size: NV.Size.labelSm, color: .orange) }
-            else if e.repeats != .never { MonoLabel("Repeats: \(e.repeats.title)", size: NV.Size.labelSm) }
-            if let z = e.unknownZone { MonoLabel("Time zone “\(z)” not recognised — read as this Mac’s time", size: NV.Size.labelSm, color: .orange) }
+            if e.recurrenceDropped { MonoLabel(L("Repeats — only the first occurrence is imported"), size: NV.Size.labelSm, color: .orange) }
+            else if e.repeats != .never { MonoLabel(L("Repeats: %@", L(e.repeats.title)), size: NV.Size.labelSm) }
+            if let z = e.unknownZone { MonoLabel(L("Time zone «%@» not recognised — read as this Mac’s time", z), size: NV.Size.labelSm, color: .orange) }
         }
     }
 }

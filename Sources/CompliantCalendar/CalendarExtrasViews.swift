@@ -11,9 +11,9 @@ struct AddCalendarSheet: View {
         let x = CalendarExtras.shared
         @Bindable var b = x
         VStack(alignment: .leading, spacing: 14) {
-            if skin.brand { MonoLabel("Calendar", bracket: true) }
-            Text(skin.brand ? "Add a calendar." : "Add Calendar").font(skin.sans(NV.Size.title)).foregroundStyle(skin.ink)
-            NTabs(title: "Kind", items: CalendarExtras.AddTab.allCases, selection: $b.addTab, label: { $0.rawValue }, count: { _ in 0 },
+            if skin.brand { MonoLabel(L("Calendar"), bracket: true) }
+            Text(skin.brand ? L("Add a calendar.") : L("Add Calendar")).font(skin.sans(NV.Size.title)).foregroundStyle(skin.ink)
+            NTabs(title: L("Kind"), items: CalendarExtras.AddTab.allCases, selection: $b.addTab, label: { L($0.rawValue) }, count: { _ in 0 },
                   divider: false, horizontalPadding: 0)
                 .fixedSize()
                 .onChange(of: x.addTab) { if x.addTab == .group { x.loadGroups(model) } }
@@ -23,20 +23,20 @@ struct AddCalendarSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !x.sources.isEmpty {
-                MonoLabel("Added", size: NV.Size.labelSm)
+                MonoLabel(L("Added"), size: NV.Size.labelSm)
                 ForEach(x.sources) { s in
                     HStack {
                         NSymbol(Self.symbol(s), size: 11).foregroundStyle(skin.muted)
                         Text(s.displayName).font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.ink).lineLimit(1)
                         if let p = x.problem(s, model) { NSymbol("exclamationmark.triangle.fill", size: 10, label: p).foregroundStyle(.orange).help(p) }
                         Spacer()
-                        NIconButton("minus.circle", label: "Remove \(s.displayName)", size: 22) { x.remove(s, model) }
+                        NIconButton("minus.circle", label: L("Remove %@", s.displayName), size: 22) { x.remove(s, model) }
                     }
                 }
             }
             HStack {
                 Spacer()
-                NButton("Done", kind: .ghost) { x.showAddCalendar = false }.keyboardShortcut(.cancelAction)
+                NButton(L("Done"), kind: .ghost) { x.showAddCalendar = false }.keyboardShortcut(.cancelAction)
             }
         }
         .padding(22)
@@ -45,25 +45,25 @@ struct AddCalendarSheet: View {
     }
 
     @ViewBuilder private func personPane(_ x: CalendarExtras, _ text: Binding<String>) -> some View {
-        Text("Someone else’s calendar, a shared mailbox or a resource. It shows if its owner has shared it with you.")
+        Text(L("Someone else’s calendar, a shared mailbox or a resource. It shows if its owner has shared it with you."))
             .font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
         NField("name@company.com", text: text, style: .bordered, symbol: "person.crop.circle.badge.plus", onSubmit: { x.addPerson(model) })
         HStack {
             Spacer()
-            NButton(x.adding ? "Checking…" : "Add", kind: .primary) { x.addPerson(model) }
+            NButton(x.adding ? L("Checking…") : L("Add"), kind: .primary) { x.addPerson(model) }
                 .disabled(x.adding || x.addressDraft.trimmingCharacters(in: .whitespaces).isEmpty)
                 .keyboardShortcut(.defaultAction)
         }
     }
 
     @ViewBuilder private func groupPane(_ x: CalendarExtras) -> some View {
-        Text("Microsoft 365 groups you belong to. The group calendar shows alongside yours; members can add events.")
+        Text(L("Microsoft 365 groups you belong to. The group calendar shows alongside yours; members can add events."))
             .font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
         if x.loadingGroups { ProgressView().controlSize(.small) }
         if let e = x.groupsError {
             Text(e.message).font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.danger)
             if e == .needsConsent || e == .noAccess {
-                NButton("Grant access…", kind: .ghost) { x.grant(Auth.groupReadScopes + Auth.groupCalendarScopes, model) { x.loadGroups(model) } }
+                NButton(L("Grant access…"), kind: .ghost) { x.grant(Auth.groupReadScopes + Auth.groupCalendarScopes, model) { x.loadGroups(model) } }
             }
         }
         ScrollView {
@@ -77,8 +77,8 @@ struct AddCalendarSheet: View {
                             if let m = g.mail { MonoLabel(m, size: NV.Size.labelSm).lineLimit(1) }
                         }
                         Spacer()
-                        if added { MonoLabel("Added", size: NV.Size.labelSm) }
-                        else { NButton("Add", kind: .ghost) { x.addGroup(g, model) }.disabled(x.adding) }
+                        if added { MonoLabel(L("Added"), size: NV.Size.labelSm) }
+                        else { NButton(L("Add"), kind: .ghost) { x.addGroup(g, model) }.disabled(x.adding) }
                     }
                     .padding(.vertical, 5)
                 }
@@ -106,14 +106,14 @@ struct AddedCalendarsSection: View {
                         Text(s.displayName).font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.ink).lineLimit(1)
                     }
                     .help(p)
-                    .contextMenu { Button("Remove Calendar") { x.remove(s, model) } }
+                    .contextMenu { Button(L("Remove Calendar")) { x.remove(s, model) } }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(s.displayName): \(p)")
                 }
             }
-            Button { x.beginAdd(model) } label: { NLabel("Add calendar…", systemImage: "plus", size: 11) }
+            Button { x.beginAdd(model) } label: { NLabel(L("Add calendar…"), systemImage: "plus", size: 11) }
                 .buttonStyle(.plain).font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.accentInk)
-                .help("Add someone’s calendar by address, or a Microsoft 365 group calendar")
+                .help(L("Add someone’s calendar by address, or a Microsoft 365 group calendar"))
         }
     }
 }

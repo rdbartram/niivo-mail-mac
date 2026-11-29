@@ -43,7 +43,7 @@ final class ComposeHub {
 @MainActor
 enum RecipientFieldKind: String, CaseIterable {
     case to, cc, bcc
-    var title: String { switch self { case .to: "To"; case .cc: "Cc"; case .bcc: "Bcc" } }
+    var title: String { switch self { case .to: L("To"); case .cc: L("Cc"); case .bcc: L("Bcc") } }
     var tokens: ReferenceWritableKeyPath<ComposerState, [EmailAddress]> { switch self { case .to: \.to; case .cc: \.cc; case .bcc: \.bcc } }
     var text: ReferenceWritableKeyPath<ComposerState, String> { switch self { case .to: \.toText; case .cc: \.ccText; case .bcc: \.bccText } }
 }
@@ -126,13 +126,13 @@ struct RecipientField: View {
                 .font(.callout)
                 .background(app.theme.brand ? AnyShapeStyle(app.skin.card) : AnyShapeStyle(.quaternary.opacity(0.4)), in: app.skin.rounded)
                 .padding(.leading, 50)
-                .help("↑ ↓ to choose, ↩ or Tab to add, Esc to close")
+                .help(L("↑ ↓ to choose, ↩ or Tab to add, Esc to close"))
             }
         }
     }
 
     private func input(_ auto: RecipientAutocomplete) -> some View {
-        TextField(composer[keyPath: field.tokens].isEmpty ? "Name or address" : "", text: Binding(
+        TextField(composer[keyPath: field.tokens].isEmpty ? L("Name or address") : "", text: Binding(
             get: { composer[keyPath: field.text] }, set: { composer[keyPath: field.text] = $0 }))
             .textFieldStyle(.plain).frame(minWidth: 180)
             .focused($inputFocused)
@@ -165,7 +165,7 @@ struct RecipientField: View {
             NSymbol(s.isGroup ? "person.3" : s.source == .recent ? "clock" : "person").font(.caption).foregroundStyle(.secondary).frame(width: 16)
             Text(s.name.isEmpty ? s.address : s.name).lineLimit(1)
             if !s.name.isEmpty { Text(s.address).foregroundStyle(.secondary).lineLimit(1) }
-            if external { NSymbol("globe").font(.caption2).foregroundStyle(.orange).help("Outside your organisation") }
+            if external { NSymbol("globe").font(.caption2).foregroundStyle(.orange).help(L("Outside your organisation")) }
             Spacer()
             Text(sourceTitle(s)).font(.caption2).foregroundStyle(.tertiary)
         }
@@ -175,8 +175,8 @@ struct RecipientField: View {
     }
 
     private func sourceTitle(_ s: RecipientSuggestion) -> String {
-        if s.isGroup { return "Group" }
-        switch s.source { case .recent: return "Recent"; case .people: return "People"; case .directory: return "Directory"; case .group: return "Group" }
+        if s.isGroup { return L("Group") }
+        switch s.source { case .recent: return L("Recent"); case .people: return L("People"); case .directory: return L("Directory"); case .group: return L("Group") }
     }
 
     private func token(_ a: EmailAddress, external: Bool, group: Bool) -> some View {
@@ -197,7 +197,7 @@ struct RecipientField: View {
                 Capsule().fill((external ? Color.orange : Color.accentColor).opacity(0.14))
             }
         }
-        .help((external ? "\(a.address) — outside your organisation" : a.address) + (group ? " (group)" : "") + " · drag to another field")
+        .help((external ? L("%@ — outside your organisation", a.address) : a.address) + (group ? " " + L("(group)") : "") + " · " + L("drag to another field"))
         .onDrag {
             ComposeHub.shared.dragging = (composer.id, a)
             return NSItemProvider(object: (a.name.isEmpty ? a.address : "\"\(a.name)\" <\(a.address)>") as NSString)

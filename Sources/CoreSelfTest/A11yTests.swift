@@ -89,8 +89,8 @@ private func a11yCatalogTests() {
     let sharpS = cat.table.filter { $0.value["de"]?.contains("ß") == true }.map(\.key)
     check(sharpS.isEmpty, "Swiss German orthography: no ß in DE values \(sharpS.prefix(3))")
     func placeholders(_ s: String) -> [String] {
-        let re = try! NSRegularExpression(pattern: "%(lld|@|d)")
-        return re.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { (s as NSString).substring(with: $0.range) }.sorted()
+        let re = try! NSRegularExpression(pattern: "%(?:[0-9]+\\$)?(lld|@|d)")
+        return re.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { (s as NSString).substring(with: $0.range(at: 1)) }.sorted()
     }
     let bad = cat.table.filter { k, v in v.values.contains { placeholders($0) != placeholders(k) } }.map(\.key)
     check(bad.isEmpty, "format placeholders match the source in every language \(bad.prefix(3))")

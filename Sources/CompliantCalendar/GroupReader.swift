@@ -14,7 +14,7 @@ struct GroupReaderView: View {
             GroupThreadContent(thread: t)
                 .captureShield(t.merged.preventScreenCapture) { $0.environment(app).skinned(app.skin) }
         } else {
-            BrandEmptyState(symbol: "bubble.left.and.bubble.right", eyebrow: "Group", title: "No conversation selected.")
+            BrandEmptyState(symbol: "bubble.left.and.bubble.right", eyebrow: L("Group"), title: L("No conversation selected."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(app.theme.brand ? app.skin.card : Color.clear)
         }
     }
@@ -34,20 +34,20 @@ struct GroupThreadContent: View {
             if let h = Self.marking(p) { HeaderMarking(text: h) }   // unreadable labels keep the restricted marking; a foreign id doesn't
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(thread.conversation.topic.isEmpty ? "(no subject)" : thread.conversation.topic)
+                    Text(thread.conversation.topic.isEmpty ? L("(no subject)") : thread.conversation.topic)
                         .font(skin.brand ? skin.sans(20) : .title3.weight(.semibold)).foregroundStyle(skin.ink)
-                    MonoLabel("\(thread.posts.count) post\(thread.posts.count == 1 ? "" : "s") · \(g.selectedGroup?.displayName ?? "")", size: NV.Size.labelSm)
+                    MonoLabel(L("%1$lld posts · %2$@", thread.posts.count, g.selectedGroup?.displayName ?? ""), size: NV.Size.labelSm)
                 }
                 Spacer()
-                NButton("Reply", systemImage: "arrowshape.turn.up.left", kind: .quiet) { g.startReply() }
+                NButton(L("Reply"), systemImage: "arrowshape.turn.up.left", kind: .quiet) { g.startReply() }
                     .disabled(thread.replyRefusal != nil || thread.loading || g.pendingPost != nil)
-                    .help(thread.replyRefusal ?? "Reply to this conversation")
+                    .help(thread.replyRefusal ?? L("Reply to this conversation"))
             }
             .padding(.horizontal, 18).padding(.vertical, 12)
             .hairline(skin)
             if let pending = g.pendingPost { GroupPendingBar(text: pending.text, deadline: pending.deadline) }
             if let n = g.notice {
-                HStack { NSymbol("checkmark.circle", size: 11); Text(n); Spacer(); Button("OK") { g.clearNotice() }.buttonStyle(.plain) }
+                HStack { NSymbol("checkmark.circle", size: 11); Text(n); Spacer(); Button(L("OK")) { g.clearNotice() }.buttonStyle(.plain) }
                     .font(.caption).padding(.horizontal, 18).padding(.vertical, 6)
             }
             if thread.loading {
@@ -87,19 +87,19 @@ enum GroupThreadHTML {
 
     /// Why a post's content stays hidden, or nil when it may be shown (same order as ReaderBody).
     static func gate(_ p: ContentPolicy) -> String? {
-        if p.redactDetails { return "Marked private. Details are hidden." }
-        if p.bodyIsProtected { return "This post is protected by its sensitivity label. Open it in Outlook on the web." }
-        if case .unknown = p.labelState { return "This post's label isn't in your synced policy, or couldn't be read. Content stays hidden." }
+        if p.redactDetails { return L("Marked private. Details are hidden.") }
+        if p.bodyIsProtected { return L("This post is protected by its sensitivity label. Open it in Outlook on the web.") }
+        if case .unknown = p.labelState { return L("This post's label isn't in your synced policy, or couldn't be read. Content stays hidden.") }
         return nil
     }
 
     static func render(_ t: GroupThreadState) -> String {
         t.posts.map { post in
-            let who = escape(post.from?.display ?? post.sender?.display ?? "Unknown sender")
-            let when = post.received.map { escape($0.formatted(date: .abbreviated, time: .shortened)) } ?? ""
+            let who = escape(post.from?.display ?? post.sender?.display ?? L("Unknown sender"))
+            let when = post.received.map { escape(MailRegionalFormat(nil).dateTime($0)) } ?? ""
             var onBehalf = ""
-            if let s = post.sender, let f = post.from, s.address.lowercased() != f.address.lowercased() { onBehalf = " (sent by \(escape(s.display)))" }
-            let att = post.hasAttachments ? " · attachments in Outlook on the web" : ""
+            if let s = post.sender, let f = post.from, s.address.lowercased() != f.address.lowercased() { onBehalf = L(" (sent by %@)", escape(s.display)) }
+            let att = post.hasAttachments ? L(" · attachments in Outlook on the web") : ""
             let header = "<div style=\"font-size:12px;opacity:.7;margin:0 0 6px\"><b>\(who)</b>\(onBehalf) · \(when)\(att)</div>"
             let content: String
             if let notice = gate(t.policies[post.id] ?? GroupThreadHTML.missingPolicy) { content = "<p><i>\(escape(notice))</i></p>" }
@@ -129,7 +129,7 @@ struct GroupPendingBar: View {
                 Text("\(text) \(max(0, Int(deadline.timeIntervalSince(ctx.date).rounded(.up)))) s")
             }
             Spacer()
-            Button("Undo") { app.mail.groups.undoPending() }.nvButton(skin, .quiet)
+            Button(L("Undo")) { app.mail.groups.undoPending() }.nvButton(skin, .quiet)
         }
         .font(.caption).padding(.horizontal, 18).padding(.vertical, 6)
         .background(skin.brand ? AnyShapeStyle(skin.soft) : AnyShapeStyle(.quaternary.opacity(0.35)))
@@ -146,11 +146,11 @@ struct GroupComposerSheet: View {
         @Bindable var c = composer
         let g = app.mail.groups
         VStack(alignment: .leading, spacing: 12) {
-            let title = c.kind == .new ? "New conversation" : "Reply to conversation"
+            let title = c.kind == .new ? L("New conversation") : L("Reply to conversation")
             if skin.brand { MonoLabel(title, bracket: true) } else { Text(title).font(.title3.weight(.semibold)) }
-            Text("To: \(g.selectedGroup?.displayName ?? "group"). Every member can read this.")
+            Text(L("To: %@. Every member can read this.", g.selectedGroup?.displayName ?? L("group")))
                 .font(skin.brand ? skin.sans(NV.Size.body) : .callout).foregroundStyle(skin.muted)
-            if c.kind == .new { NField("Topic", text: $c.topic, label: "Topic", style: .bordered) }
+            if c.kind == .new { NField(L("Topic"), text: $c.topic, label: L("Topic"), style: .bordered) }
             TextEditor(text: $c.body)
                 .font(skin.brand ? skin.sans(NV.Size.body) : .body)
                 .frame(minHeight: 180)
@@ -161,14 +161,14 @@ struct GroupComposerSheet: View {
                     Text(e).font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
                 if g.needsWriteConsent && g.grant != nil {
-                    Button("Allow posting…") { Task { await g.grantWrite() } }.nvButton(skin, .quiet).font(.caption)
+                    Button(L("Allow posting…")) { Task { await g.grantWrite() } }.nvButton(skin, .quiet).font(.caption)
                 }
             }
             HStack {
-                Text("Sent after \(GroupsModel.undoSeconds) s. You can undo until then.").font(.caption).foregroundStyle(skin.muted)
+                Text(L("Sent after %lld s. You can undo until then.", GroupsModel.undoSeconds)).font(.caption).foregroundStyle(skin.muted)
                 Spacer()
-                NButton("Cancel", kind: .quiet) { g.composer = nil }.keyboardShortcut(.cancelAction)
-                NButton("Send") { g.send(c) }.keyboardShortcut(.return, modifiers: .command).disabled(!c.canSend)
+                NButton(L("Cancel"), kind: .quiet) { g.composer = nil }.keyboardShortcut(.cancelAction)
+                NButton(L("Send")) { g.send(c) }.keyboardShortcut(.return, modifiers: .command).disabled(!c.canSend)
             }
         }
         .padding(22)

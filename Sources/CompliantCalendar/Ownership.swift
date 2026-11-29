@@ -5,9 +5,9 @@ import CalendarCore
 /// calendars, so we resolve: user override → Graph colour if present and unique → stable palette slot.
 enum CalendarPalette {
     static let swatches: [(name: String, hex: String)] = [
-        ("Blue", "#3A7DFF"), ("Teal", "#14A3A3"), ("Purple", "#9B5CFF"), ("Orange", "#FF7A2F"),
-        ("Pink", "#E5457B"), ("Green", "#2FA84F"), ("Indigo", "#5856D6"), ("Gold", "#D9A400"),
-        ("Red", "#E0383E"), ("Graphite", "#7D8794"),
+        (L("Blue"), "#3A7DFF"), (L("Teal"), "#14A3A3"), (L("Purple"), "#9B5CFF"), (L("Orange"), "#FF7A2F"),
+        (L("Pink"), "#E5457B"), (L("Green"), "#2FA84F"), (L("Indigo"), "#5856D6"), (L("Gold"), "#D9A400"),
+        (L("Red"), "#E0383E"), (L("Graphite"), "#7D8794"),
     ]
 
     static func resolve(_ cals: [CalendarInfo], overrides: [String: String]) -> [String: Color] {
@@ -35,9 +35,9 @@ enum CalendarPalette {
 
 extension CalendarInfo {
     /// The person (or resource) the calendar belongs to, for "whose is this?" everywhere.
-    var ownerDisplay: String { access == .own ? "You" : (ownerName.isEmpty ? name : ownerName) }
+    var ownerDisplay: String { access == .own ? L("You") : (ownerName.isEmpty ? name : ownerName) }
     var initials: String {
-        if access == .own { return "Me" }
+        if access == .own { return L("Me") }
         let parts = ownerDisplay.split(whereSeparator: { $0 == " " || $0 == "(" }).prefix(2)
         return parts.compactMap(\.first).map(String.init).joined().uppercased()
     }
