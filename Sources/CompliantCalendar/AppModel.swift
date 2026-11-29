@@ -488,6 +488,7 @@ final class AppModel {
     /// lock screen hides the content.
     func suspendForLock() {
         AttachmentPreviewStore.shared.clear()   // PREVIEW-HOOK: preview bytes + scratch files, fixtures too
+        ListThumbnailStore.shared.clear()   // UI02: list attachment thumbnails, fixtures too
         OverlayCalendarsModel.shared.clear()   // CAL02-HOOK: subscriptions / feeds / birthdays leave memory on lock
         guard mode == .live else { return }
         resetProtectedContent()   // decrypted bodies + licence rights don't survive a lock

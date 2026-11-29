@@ -135,9 +135,9 @@ final class AttachmentPreviewStore {
         }
     }
 
-    nonisolated static func imageThumbnail(_ data: Data) -> NSImage? {
+    nonisolated static func imageThumbnail(_ data: Data, maxPixel: Int = 480) -> NSImage? {   // UI02: maxPixel (list thumbnails)
         guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 480,
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: maxPixel,
                                      kCGImageSourceCreateThumbnailWithTransform: true]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))

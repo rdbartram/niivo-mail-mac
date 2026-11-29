@@ -254,6 +254,7 @@ await runCalendar02Tests()   // CAL02: ICS export, Windows TZIDs, overlays, work
 await runComposer02Tests()   // COMPOSE02: mentions, expand group, image size, RTL, emoji rule, signature / template transfer
 await runPlatform02Tests()   // PLATFORM02-HOOK: text cap, diagnostics, sounds, onboarding, due times, To Do, contrast
 await runOrganise02Tests()   // ORG02: search folders, run rules, pins, screener, feed/paper trail, bundles, notes
+await runUI02Tests()   // UI02: customisable toolbar, list attachment thumbnails
 await runStoryBenchmark()   // STORIES (CC_STORY_BENCH=1)
 
 // MARK: Benchmark

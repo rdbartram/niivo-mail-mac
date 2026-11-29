@@ -14,6 +14,7 @@ import MailCore
         InlineImageStore.shared.clear()
         AttachmentController.shared.closeAll()
         AttachmentPreviewStore.shared.clear()   // PREVIEW-HOOK
+        ListThumbnailStore.shared.clear()   // UI02: list attachment thumbnails (memory only)
         MailNotifier.shared.reset()
         ReaderTools.shared.clear()   // READER2-HOOK: invites, headers, source text (ReaderActions2.swift)
         EMLViewer.closeAll(); ReadReceiptModel.shared.clear()   // READER02-HOOK

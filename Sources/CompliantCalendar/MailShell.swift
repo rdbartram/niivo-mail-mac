@@ -193,7 +193,6 @@ struct MailHeaderBar: View {
         let mail = app.mail
         let chrome = MailChrome.shared
         @Bindable var m = mail
-        let hasSel = mail.selectedRow != nil
         let n = chrome.marked.count
         HStack(spacing: 10) {
             if !deskTile.inTile {   // DESK-HOOK: a Desk tile has no traffic lights and no section tabs (the rail switches)
@@ -239,11 +238,7 @@ struct MailHeaderBar: View {
             MailSyncBadge()
             HStack(spacing: 2) {
                 NIconButton("square.and.pencil", label: L("New message"), help: L("New message (C or ⌘N)")) { mail.run(.compose) }
-                NIconButton("arrowshape.turn.up.left", label: L("Reply"), help: L("Reply (R)")) { mail.run(.reply) }.disabled(!hasSel || n > 1)
-                NIconButton("archivebox", label: L("Archive"), help: L("Archive (E)")) { chrome.run(.archive, mail: mail) }.disabled(!hasSel)
-                NIconButton("trash", label: L("Delete"), help: L("Delete (#)")) { chrome.run(.delete, mail: mail) }.disabled(!hasSel)
-                NIconButton("flag", label: L("Flag"), help: L("Flag (S)")) { chrome.run(.flag, mail: mail) }.disabled(!hasSel)
-                NIconButton("clock", label: L("Snooze"), help: L("Snooze (H)")) { mail.run(.snooze) }.disabled(!hasSel || n > 1)
+                UI02ToolbarActions(brand: true)   // UI02: customisable actions (UI02Toolbar.swift)
                 NIconButton("bubble.left.and.bubble.right", label: L("Group by conversation"), help: L("Group by conversation (⇧T)"),
                             isOn: mail.groupConversations) { mail.groupConversations.toggle() }
                 StoryModeButton()   // STORY-HOOK
