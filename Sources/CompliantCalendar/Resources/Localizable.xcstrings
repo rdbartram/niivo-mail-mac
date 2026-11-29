@@ -5437,6 +5437,94 @@
         }
       }
     },
+    "AI Actions": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KI-Aktionen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions IA"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Azioni IA"
+          }
+        }
+      }
+    },
+    "AI Actions appear only when an AI provider is set up. Print follows the message's label and this Mac's policy.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KI-Aktionen erscheinen nur, wenn ein KI-Anbieter eingerichtet ist. Drucken richtet sich nach der Vertraulichkeitsbezeichnung der Nachricht und der Richtlinie dieses Macs."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les actions IA n'apparaissent que si un fournisseur d'IA est configuré. L'impression dépend de l'étiquette de confidentialité du message et de la stratégie de ce Mac."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le azioni IA compaiono solo se è configurato un fornitore di IA. La stampa segue l'etichetta di riservatezza del messaggio e il criterio di questo Mac."
+          }
+        }
+      }
+    },
+    "AI Reply…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KI-Antwort…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réponse IA…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Risposta IA…"
+          }
+        }
+      }
+    },
+    "AI actions": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KI-Aktionen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions IA"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Azioni IA"
+          }
+        }
+      }
+    },
     "AI assistance": {
       "localizations": {
         "de": {
@@ -6521,6 +6609,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aggiungi"
+          }
+        }
+      }
+    },
+    "Add %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ hinzufügen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi %@"
           }
         }
       }
@@ -9373,6 +9483,28 @@
         }
       }
     },
+    "Attachment Previews in List": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anlagenvorschau in der Liste"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperçus des pièces jointes dans la liste"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anteprime allegati nell'elenco"
+          }
+        }
+      }
+    },
     "Attachments": {
       "localizations": {
         "de": {
@@ -9765,6 +9897,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Solo disponibilità"
+          }
+        }
+      }
+    },
+    "Available": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verfügbar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disponibles"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disponibili"
           }
         }
       }
@@ -11603,6 +11757,28 @@
         }
       }
     },
+    "Categorise (L)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kategorisieren (L)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Catégoriser (L)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Categorizza (L)"
+          }
+        }
+      }
+    },
     "Categorise as": {
       "localizations": {
         "de": {
@@ -12389,6 +12565,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scegli almeno una cartella in cui cercare"
+          }
+        }
+      }
+    },
+    "Choose the message actions the toolbar shows and their order. Drag to reorder.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie, welche Nachrichtenaktionen die Symbolleiste zeigt und in welcher Reihenfolge. Zum Umordnen ziehen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez les actions de message affichées dans la barre d'outils et leur ordre. Faites glisser pour réorganiser."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scelga le azioni sui messaggi mostrate nella barra degli strumenti e il loro ordine. Trascini per riordinare."
           }
         }
       }
@@ -15153,6 +15351,28 @@
         }
       }
     },
+    "Couldn't read the file.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Datei konnte nicht gelesen werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lire le fichier."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile leggere il file."
+          }
+        }
+      }
+    },
     "Couldn't refresh": {
       "localizations": {
         "de": {
@@ -15633,6 +15853,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cliente"
+          }
+        }
+      }
+    },
+    "Customise Toolbar": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbolleiste anpassen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personnaliser la barre d'outils"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personalizza barra degli strumenti"
+          }
+        }
+      }
+    },
+    "Customise Toolbar…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbolleiste anpassen…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personnaliser la barre d'outils…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personalizza barra degli strumenti…"
           }
         }
       }
@@ -17551,6 +17815,28 @@
         }
       }
     },
+    "Downloads image and PDF attachments of the rows on screen to show small previews. Off for labels that don't allow it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lädt Bild- und PDF-Anlagen der sichtbaren Zeilen herunter, um kleine Vorschauen zu zeigen. Aus bei Vertraulichkeitsbezeichnungen, die dies nicht erlauben."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécharge les pièces jointes image et PDF des lignes affichées pour montrer de petits aperçus. Désactivé pour les étiquettes de confidentialité qui ne l'autorisent pas."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scarica gli allegati immagine e PDF delle righe visibili per mostrare piccole anteprime. Disattivato per le etichette di riservatezza che non lo consentono."
+          }
+        }
+      }
+    },
     "Draft": {
       "localizations": {
         "de": {
@@ -17767,6 +18053,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bozze"
+          }
+        }
+      }
+    },
+    "Drafts haven't been sent": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwürfe wurden nicht gesendet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les brouillons n'ont pas été envoyés"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le bozze non sono state inviate"
           }
         }
       }
@@ -19399,6 +19707,28 @@
         }
       }
     },
+    "Exchange tries to delete unread copies from recipients' mailboxes. It may not work for everyone (external, already read, other mail systems). You'll get a Message Recall Report mail with the result.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exchange versucht, ungelesene Kopien aus den Postfächern der Empfänger zu löschen. Das gelingt nicht bei allen (extern, bereits gelesen, andere Mailsysteme). Sie erhalten einen Rückrufbericht per E-Mail mit dem Ergebnis."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exchange tente de supprimer les copies non lues des boîtes aux lettres des destinataires. Cela peut ne pas fonctionner pour tous (externes, déjà lus, autres systèmes de messagerie). Vous recevrez un rapport de rappel de message avec le résultat."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exchange tenta di eliminare le copie non lette dalle cassette postali dei destinatari. Potrebbe non funzionare per tutti (esterni, già letti, altri sistemi di posta). Riceverà un rapporto di richiamo del messaggio con il risultato."
+          }
+        }
+      }
+    },
     "Exchange wouldn't release the scheduled message. Delete it from Outbox in Outlook to stop it.": {
       "localizations": {
         "de": {
@@ -19783,6 +20113,28 @@
         }
       }
     },
+    "Export Settings…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungen exportieren…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exporter les réglages…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esporta impostazioni…"
+          }
+        }
+      }
+    },
     "Export Signatures & Templates…": {
       "localizations": {
         "de": {
@@ -19845,6 +20197,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esporta come PDF…"
+          }
+        }
+      }
+    },
+    "Export failed: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export fehlgeschlagen: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de l'exportation : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esportazione non riuscita: %@"
           }
         }
       }
@@ -22323,6 +22697,28 @@
         }
       }
     },
+    "Grey text after the cursor: Tab to accept, keep typing or Esc to ignore. Uses only Apple's on-device model, never a cloud AI, and never for private mail or labels that don't allow copying. Needs AI turned on in Settings › AI.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grauer Text nach dem Cursor: Tab übernimmt, Weiterschreiben oder Esc ignoriert. Verwendet nur Apples Modell auf dem Gerät, nie eine Cloud-KI, und nie für private Nachrichten oder Vertraulichkeitsbezeichnungen, die das Kopieren nicht erlauben. KI muss unter Einstellungen › KI aktiviert sein."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texte gris après le curseur : Tab pour accepter, continuez à taper ou Échap pour ignorer. Utilise uniquement le modèle d'Apple sur l'appareil, jamais une IA cloud, et jamais pour les messages privés ou les étiquettes de confidentialité qui interdisent la copie. L'IA doit être activée dans Réglages › IA."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testo grigio dopo il cursore: Tab per accettare, continui a scrivere o Esc per ignorare. Usa solo il modello Apple sul dispositivo, mai un'IA cloud, e mai per messaggi privati o etichette di riservatezza che non consentono la copia. Richiede l'IA attivata in Impostazioni › IA."
+          }
+        }
+      }
+    },
     "Group": {
       "localizations": {
         "de": {
@@ -23797,6 +24193,28 @@
         }
       }
     },
+    "Import Settings…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungen importieren…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importer les réglages…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importa impostazioni…"
+          }
+        }
+      }
+    },
     "Import from my sent mail": {
       "localizations": {
         "de": {
@@ -24017,6 +24435,28 @@
         }
       }
     },
+    "In the toolbar": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In der Symbolleiste"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans la barre d'outils"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nella barra degli strumenti"
+          }
+        }
+      }
+    },
     "In use": {
       "localizations": {
         "de": {
@@ -24057,6 +24497,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Posta in arrivo"
+          }
+        }
+      }
+    },
+    "Inbox rules": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posteingangsregeln"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Règles de boîte de réception"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regole posta in arrivo"
           }
         }
       }
@@ -28307,6 +28769,28 @@
         }
       }
     },
+    "Mark read / unread (U)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als gelesen / ungelesen markieren (U)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marquer comme lu / non lu (U)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segna come letto / da leggere (U)"
+          }
+        }
+      }
+    },
     "Mark unread": {
       "localizations": {
         "de": {
@@ -29659,6 +30143,72 @@
         }
       }
     },
+    "Move left": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach links"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacer à gauche"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sposta a sinistra"
+          }
+        }
+      }
+    },
+    "Move right": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach rechts"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacer à droite"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sposta a destra"
+          }
+        }
+      }
+    },
+    "Move settings to another Mac": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungen auf einen anderen Mac übertragen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transférer les réglages vers un autre Mac"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trasferisci le impostazioni su un altro Mac"
+          }
+        }
+      }
+    },
     "Move this draft back into the reading pane (⌥↩ or ⇧⌘P)": {
       "localizations": {
         "de": {
@@ -29765,6 +30315,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sposta in cartella… (Outlook ⇧⌘V)"
+          }
+        }
+      }
+    },
+    "Move to a folder": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In einen Ordner verschieben"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacer vers un dossier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sposta in una cartella"
           }
         }
       }
@@ -30205,6 +30777,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Navigazione"
+          }
+        }
+      }
+    },
+    "Needs Apple's on-device model, which isn't available on this Mac: %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erfordert Apples Modell auf dem Gerät, das auf diesem Mac nicht verfügbar ist: %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nécessite le modèle d'Apple sur l'appareil, indisponible sur ce Mac : %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiede il modello Apple sul dispositivo, non disponibile su questo Mac: %@."
           }
         }
       }
@@ -34001,6 +34595,28 @@
         }
       }
     },
+    "Nothing to mail in the selection.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Auswahl enthält nichts zum Senden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien à envoyer dans la sélection."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nella selezione non c'è nulla da inviare."
+          }
+        }
+      }
+    },
     "Nothing to move — already there or in another mailbox": {
       "localizations": {
         "de": {
@@ -35195,6 +35811,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Viene usata solo la posta che le etichette di riservatezza consentono all'IA di vedere"
+          }
+        }
+      }
+    },
+    "Only messages in Sent Items can be recalled": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur Nachrichten in «Gesendete Elemente» können zurückgerufen werden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seuls les messages des Éléments envoyés peuvent être rappelés"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo i messaggi in Posta inviata possono essere richiamati"
           }
         }
       }
@@ -38731,6 +39369,28 @@
         }
       }
     },
+    "Print the open message (⌘P)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geöffnete Nachricht drucken (⌘P)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imprimer le message ouvert (⌘P)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stampa il messaggio aperto (⌘P)"
+          }
+        }
+      }
+    },
     "Print…": {
       "localizations": {
         "de": {
@@ -39809,6 +40469,28 @@
         }
       }
     },
+    "Read / Unread": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelesen / Ungelesen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lu / Non lu"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letto / Da leggere"
+          }
+        }
+      }
+    },
     "Read only": {
       "localizations": {
         "de": {
@@ -40177,6 +40859,182 @@
           "stringUnit": {
             "state": "translated",
             "value": "Motivazione"
+          }
+        }
+      }
+    },
+    "Recall (beta)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rückruf (Beta)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rappel (bêta)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiamo (beta)"
+          }
+        }
+      }
+    },
+    "Recall Message… (beta)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachricht zurückrufen… (Beta)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rappeler le message… (bêta)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiama messaggio… (beta)"
+          }
+        }
+      }
+    },
+    "Recall is a beta feature: turn it on in Settings › Mail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rückruf ist eine Beta-Funktion: Aktivieren Sie sie unter Einstellungen › Mail"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le rappel est une fonction bêta : activez-la dans Réglages › Mail"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il richiamo è una funzione beta: la attivi in Impostazioni › Mail"
+          }
+        }
+      }
+    },
+    "Recall needs a signed-in Microsoft 365 account": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für den Rückruf ist ein angemeldetes Microsoft 365-Konto nötig"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le rappel nécessite un compte Microsoft 365 connecté"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il richiamo richiede un account Microsoft 365 connesso"
+          }
+        }
+      }
+    },
+    "Recall requested. Exchange will send you a Message Recall Report; it isn't recalled until that report says so.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rückruf angefordert. Exchange sendet Ihnen einen Rückrufbericht; die Nachricht ist erst zurückgerufen, wenn der Bericht es bestätigt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rappel demandé. Exchange vous enverra un rapport de rappel ; le message n'est rappelé que lorsque ce rapport le confirme."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiamo richiesto. Exchange Le invierà un rapporto di richiamo; il messaggio è richiamato solo quando il rapporto lo conferma."
+          }
+        }
+      }
+    },
+    "Recall this message? (beta)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Nachricht zurückrufen? (Beta)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rappeler ce message ? (bêta)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiamare questo messaggio? (beta)"
+          }
+        }
+      }
+    },
+    "Recall was refused (permission or policy).": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Rückruf wurde abgelehnt (Berechtigung oder Richtlinie)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le rappel a été refusé (autorisation ou stratégie)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il richiamo è stato rifiutato (autorizzazione o criterio)."
+          }
+        }
+      }
+    },
+    "Recall works only for your own mailbox": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rückruf funktioniert nur für Ihr eigenes Postfach"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le rappel ne fonctionne que pour votre propre boîte aux lettres"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il richiamo funziona solo per la Sua cassetta postale"
           }
         }
       }
@@ -42237,6 +43095,28 @@
         }
       }
     },
+    "Request Recall": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rückruf anfordern"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demander le rappel"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiedi richiamo"
+          }
+        }
+      }
+    },
     "Requirements not met": {
       "localizations": {
         "de": {
@@ -42409,6 +43289,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Risposta"
+          }
+        }
+      }
+    },
+    "Restore Defaults": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard wiederherstellen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rétablir les valeurs par défaut"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripristina predefiniti"
           }
         }
       }
@@ -44833,6 +45735,28 @@
         }
       }
     },
+    "Select some text with a date.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie Text mit einem Datum aus."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionnez un texte contenant une date."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selezioni un testo che contiene una data."
+          }
+        }
+      }
+    },
     "Selected": {
       "localizations": {
         "de": {
@@ -45931,6 +46855,50 @@
         }
       }
     },
+    "Settings exported.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungen exportiert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglages exportés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impostazioni esportate."
+          }
+        }
+      }
+    },
+    "Settings imported.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungen importiert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglages importés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impostazioni importate."
+          }
+        }
+      }
+    },
     "Settings — %@": {
       "localizations": {
         "de": {
@@ -46609,6 +47577,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostra colori originali"
+          }
+        }
+      }
+    },
+    "Show Recall Message for sent mail (Microsoft Graph beta)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Nachricht zurückrufen» für gesendete Nachrichten anzeigen (Microsoft Graph Beta)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher «Rappeler le message» pour les messages envoyés (Microsoft Graph bêta)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra «Richiama messaggio» per la posta inviata (Microsoft Graph beta)"
           }
         }
       }
@@ -49165,6 +50155,28 @@
         }
       }
     },
+    "Suggest the next words while I write (on-device only, Tab accepts)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Schreiben die nächsten Wörter vorschlagen (nur auf dem Gerät, Tab übernimmt)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggérer les mots suivants pendant la saisie (sur l'appareil uniquement, Tab accepte)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggerisci le parole successive mentre scrivo (solo sul dispositivo, Tab accetta)"
+          }
+        }
+      }
+    },
     "Suggested": {
       "localizations": {
         "de": {
@@ -49205,6 +50217,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Risposte suggerite"
+          }
+        }
+      }
+    },
+    "Suggestion: %@. Press Tab to accept.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorschlag: %@. Mit Tab übernehmen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggestion : %@. Appuyez sur Tab pour accepter."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggerimento: %@. Prema Tab per accettare."
           }
         }
       }
@@ -51057,6 +52091,72 @@
         }
       }
     },
+    "The file is too large to be a niivo mail settings export.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Datei ist zu gross für einen Einstellungsexport von niivo mail."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier est trop volumineux pour être un export de réglages niivo mail."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il file è troppo grande per essere un'esportazione delle impostazioni di niivo mail."
+          }
+        }
+      }
+    },
+    "The file isn't a niivo mail settings export (not JSON).": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Datei ist kein Einstellungsexport von niivo mail (kein JSON)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier n'est pas un export de réglages niivo mail (pas du JSON)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il file non è un'esportazione delle impostazioni di niivo mail (non JSON)."
+          }
+        }
+      }
+    },
+    "The file isn't a niivo mail settings export.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Datei ist kein Einstellungsexport von niivo mail."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier n'est pas un export de réglages niivo mail."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il file non è un'esportazione delle impostazioni di niivo mail."
+          }
+        }
+      }
+    },
     "The folder, its sub-folders and their messages go to Deleted Items.": {
       "localizations": {
         "de": {
@@ -51669,6 +52769,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossibile aggiornare la serie (%@)."
+          }
+        }
+      }
+    },
+    "The server couldn't find this message in Sent Items.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server hat diese Nachricht in «Gesendete Elemente» nicht gefunden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le serveur n'a pas trouvé ce message dans les Éléments envoyés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il server non ha trovato questo messaggio in Posta inviata."
           }
         }
       }
@@ -52559,6 +53681,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Questa cassetta postale non ha una cartella Archivio"
+          }
+        }
+      }
+    },
+    "This mailbox's server doesn't offer recall through Microsoft Graph (beta endpoint not available). Use Outlook to recall it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server dieses Postfachs bietet keinen Rückruf über Microsoft Graph (Beta-Endpunkt nicht verfügbar). Rufen Sie die Nachricht in Outlook zurück."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le serveur de cette boîte aux lettres ne propose pas le rappel via Microsoft Graph (point de terminaison bêta indisponible). Utilisez Outlook pour le rappeler."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il server di questa cassetta postale non offre il richiamo tramite Microsoft Graph (endpoint beta non disponibile). Usi Outlook per richiamarlo."
           }
         }
       }
@@ -55367,6 +56511,28 @@
         }
       }
     },
+    "Uses a Microsoft Graph beta API that may change or be unavailable for your tenant. A recall is only requested: Exchange sends a Message Recall Report with the result.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwendet eine Beta-API von Microsoft Graph, die sich ändern oder für Ihren Mandanten nicht verfügbar sein kann. Ein Rückruf wird nur angefordert: Exchange sendet einen Rückrufbericht mit dem Ergebnis."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilise une API bêta de Microsoft Graph susceptible de changer ou d'être indisponible pour votre locataire. Le rappel est seulement demandé : Exchange envoie un rapport de rappel avec le résultat."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa un'API beta di Microsoft Graph che può cambiare o non essere disponibile per il Suo tenant. Il richiamo viene solo richiesto: Exchange invia un rapporto di richiamo con il risultato."
+          }
+        }
+      }
+    },
     "VIP": {
       "localizations": {
         "de": {
@@ -55561,6 +56727,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Solo visualizzazione: le Sue autorizzazioni non consentono di salvare o aprire altrove questi file."
+          }
+        }
+      }
+    },
+    "View, list toolbar (hover and swipe actions), notification and triage settings as a JSON file. No accounts, mailboxes, folders, signatures, AI keys or mail content.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ansichts-, Listen-Symbolleisten- (Hover- und Wischaktionen), Benachrichtigungs- und Triage-Einstellungen als JSON-Datei. Keine Konten, Postfächer, Ordner, Signaturen, KI-Schlüssel oder Nachrichteninhalte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglages d'affichage, de barre d'outils de liste (actions au survol et au balayage), de notifications et de tri, dans un fichier JSON. Aucun compte, boîte aux lettres, dossier, signature, clé IA ni contenu de message."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impostazioni di visualizzazione, barra dell'elenco (azioni al passaggio e allo scorrimento), notifiche e smistamento come file JSON. Nessun account, cassetta postale, cartella, firma, chiave IA o contenuto dei messaggi."
           }
         }
       }
@@ -56883,6 +58071,28 @@
         }
       }
     },
+    "Writing suggestions": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schreibvorschläge"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggestions d'écriture"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggerimenti di scrittura"
+          }
+        }
+      }
+    },
     "Wrong sender type (W): e.g. a newsletter shown as a person": {
       "localizations": {
         "de": {
@@ -57505,6 +58715,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sei offline. La nota è ancora qui; riprova quando sei connesso."
+          }
+        }
+      }
+    },
+    "You're offline: recall wasn't requested.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie sind offline: Der Rückruf wurde nicht angefordert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous êtes hors ligne : le rappel n'a pas été demandé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "È offline: il richiamo non è stato richiesto."
           }
         }
       }
@@ -59671,6 +60903,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "niivo (tasti singoli)"
+          }
+        }
+      }
+    },
+    "niivo couldn't find a date in the selection.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "niivo hat in der Auswahl kein Datum gefunden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "niivo n'a trouvé aucune date dans la sélection."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "niivo non ha trovato una data nella selezione."
           }
         }
       }

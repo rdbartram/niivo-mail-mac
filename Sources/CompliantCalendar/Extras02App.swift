@@ -27,15 +27,15 @@ final class NiivoServices: NSObject {
         } else if let s = pb.string(forType: .string), !s.isEmpty {
             enqueue(.text(String(s.prefix(MailtoLink.maxBody))))
         } else {
-            error.pointee = "Nothing to mail in the selection." as NSString
+            error.pointee = L("Nothing to mail in the selection.") as NSString
         }
     }
 
     /// "Add to niivo Calendar": selected text with a date → the event editor, prefilled (nothing saved until Save).
     @objc func addToCalendar(_ pb: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
-        guard let s = pb.string(forType: .string), !s.isEmpty else { error.pointee = "Select some text with a date." as NSString; return }
+        guard let s = pb.string(forType: .string), !s.isEmpty else { error.pointee = L("Select some text with a date.") as NSString; return }
         guard ServiceEventText.proposal(s, now: Date()) != nil else {
-            error.pointee = "niivo couldn't find a date in the selection." as NSString
+            error.pointee = L("niivo couldn't find a date in the selection.") as NSString
             NSSound.beep()
             return
         }
@@ -75,7 +75,7 @@ final class NiivoServices: NSObject {
                 urls.map { u -> (OutgoingAttachment?, String?) in
                     let size = (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
                     if let why = AttachmentUpload.invalidReason(size: size, name: u.lastPathComponent) { return (nil, why) }
-                    guard let data = try? Data(contentsOf: u, options: .mappedIfSafe) else { return (nil, "Couldn't read \(u.lastPathComponent).") }
+                    guard let data = try? Data(contentsOf: u, options: .mappedIfSafe) else { return (nil, L("Couldn't read %@.", u.lastPathComponent)) }
                     let mime = UTType(filenameExtension: u.pathExtension)?.preferredMIMEType ?? AttachmentUpload.mimeType(forExtension: u.pathExtension)
                     return (OutgoingAttachment(name: u.lastPathComponent, contentType: mime, data: data), nil)
                 }
@@ -111,25 +111,25 @@ enum Extras02Recall {
     }
 
     static func refusal(_ r: ReaderState, mail: MailModel) -> String? {
-        if mail.bodyPrefetchSource as? GraphMailService == nil { return "Recall needs a signed-in Microsoft 365 account" }
+        if mail.bodyPrefetchSource as? GraphMailService == nil { return L("Recall needs a signed-in Microsoft 365 account") }
         return MessageRecall.refusal(r.header, mailbox: r.mailbox, sentFolderId: sentFolderId(mail), enabled: enabled)
     }
 
     static func recall(_ r: ReaderState, app: AppModel) {
         let mail = app.mail
-        if let why = refusal(r, mail: mail) { mail.toast(MailToast(text: why, symbol: "arrow.uturn.backward", isError: true)); return }
+        if let why = refusal(r, mail: mail) { mail.toast(MailToast(text: L(why), symbol: "arrow.uturn.backward", isError: true)); return }
         guard let svc = mail.bodyPrefetchSource as? GraphMailService else { return }
         let alert = NSAlert()
-        alert.messageText = "Recall this message? (beta)"
-        alert.informativeText = "Exchange tries to delete unread copies from recipients' mailboxes. It may not work for everyone (external, already read, other mail systems). You'll get a Message Recall Report mail with the result."
-        alert.addButton(withTitle: "Request Recall"); alert.addButton(withTitle: "Cancel")
+        alert.messageText = L("Recall this message? (beta)")
+        alert.informativeText = L("Exchange tries to delete unread copies from recipients' mailboxes. It may not work for everyone (external, already read, other mail systems). You'll get a Message Recall Report mail with the result.")
+        alert.addButton(withTitle: L("Request Recall")); alert.addButton(withTitle: L("Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let id = r.header.id
         Task { @MainActor in
             var err: Error?
             do { try await svc.recall(messageId: id) } catch { err = error }
             let o = MessageRecall.outcome(err)
-            mail.toast(MailToast(text: MessageRecall.message(o), symbol: o == .requested ? "arrow.uturn.backward" : "exclamationmark.triangle",
+            mail.toast(MailToast(text: L(MessageRecall.message(o)), symbol: o == .requested ? "arrow.uturn.backward" : "exclamationmark.triangle",
                                  isError: o != .requested))
         }
     }
@@ -141,7 +141,7 @@ struct Extras02RecallItem: View {
     var reader: ReaderState
     var body: some View {
         if Extras02Recall.enabled, reader.mailbox == "me", reader.header.folderId == Extras02Recall.sentFolderId(app.mail) {
-            Button("Recall Message… (beta)") { Extras02Recall.recall(reader, app: app) }
+            Button(L("Recall Message… (beta)")) { Extras02Recall.recall(reader, app: app) }
                 .disabled(Extras02Recall.refusal(reader, mail: app.mail) != nil)
         }
     }
@@ -206,25 +206,25 @@ struct Extras02SettingsSection: View {
     private let transfer = SettingsTransfer.shared
 
     var body: some View {
-        Section("Writing suggestions") {
-            Toggle("Suggest the next words while I write (on-device only, Tab accepts)", isOn: $ghost)
+        Section(L("Writing suggestions")) {
+            Toggle(L("Suggest the next words while I write (on-device only, Tab accepts)"), isOn: $ghost)
                 .disabled(!OnDeviceProvider.isAvailable)
             Text(OnDeviceProvider.isAvailable
-                 ? "Grey text after the cursor: Tab to accept, keep typing or Esc to ignore. Uses only Apple's on-device model, never a cloud AI, and never for private mail or labels that don't allow copying. Needs AI turned on in Settings › AI."
-                 : "Needs Apple's on-device model, which isn't available on this Mac: \(OnDeviceProvider.status().title).")
+                 ? L("Grey text after the cursor: Tab to accept, keep typing or Esc to ignore. Uses only Apple's on-device model, never a cloud AI, and never for private mail or labels that don't allow copying. Needs AI turned on in Settings › AI.")
+                 : L("Needs Apple's on-device model, which isn't available on this Mac: %@.", OnDeviceProvider.status().title))
                 .font(.caption).foregroundStyle(.secondary)
         }
-        Section("Recall (beta)") {
-            Toggle("Show Recall Message for sent mail (Microsoft Graph beta)", isOn: $recall)
-            Text("Uses a Microsoft Graph beta API that may change or be unavailable for your tenant. A recall is only requested: Exchange sends a Message Recall Report with the result.")
+        Section(L("Recall (beta)")) {
+            Toggle(L("Show Recall Message for sent mail (Microsoft Graph beta)"), isOn: $recall)
+            Text(L("Uses a Microsoft Graph beta API that may change or be unavailable for your tenant. A recall is only requested: Exchange sends a Message Recall Report with the result."))
                 .font(.caption).foregroundStyle(.secondary)
         }
-        Section("Move settings to another Mac") {
+        Section(L("Move settings to another Mac")) {
             HStack {
-                Button("Export Settings…") { transfer.export(app) }
-                Button("Import Settings…") { transfer.importFile(app) }
+                Button(L("Export Settings…")) { transfer.export(app) }
+                Button(L("Import Settings…")) { transfer.importFile(app) }
             }
-            Text("View, list toolbar (hover and swipe actions), notification and triage settings as a JSON file. No accounts, mailboxes, folders, signatures, AI keys or mail content.")
+            Text(L("View, list toolbar (hover and swipe actions), notification and triage settings as a JSON file. No accounts, mailboxes, folders, signatures, AI keys or mail content."))
                 .font(.caption).foregroundStyle(.secondary)
             if let s = transfer.status { Text(s).font(.caption).foregroundStyle(transfer.isError ? .red : .secondary) }
         }
@@ -248,7 +248,7 @@ final class SettingsTransfer {
                 do { try e.encoded().write(to: url, options: .atomic); return nil } catch { return error.localizedDescription }
             }.value
             self.isError = r != nil
-            self.status = r.map { "Export failed: \($0)" } ?? "Settings exported."
+            self.status = r.map { L("Export failed: %@", $0) } ?? L("Settings exported.")
         }
     }
 
@@ -268,7 +268,7 @@ final class SettingsTransfer {
             switch r {
             case .failure(let e):
                 self.isError = true
-                self.status = (e as? SettingsExport.ImportError)?.description ?? "Couldn't read the file."
+                self.status = (e as? SettingsExport.ImportError).map { L($0.description) } ?? L("Couldn't read the file.")
             case .success(let s):
                 var v = A11yPrefs.shared.prefs; s.apply(view: &v); A11yPrefs.shared.prefs = v
                 var ai = app.mail.ai.settings; s.apply(ai: &ai)
@@ -278,7 +278,7 @@ final class SettingsTransfer {
                     await app.mail.update { $0.notifications = n }
                 }
                 self.isError = false
-                self.status = "Settings imported."
+                self.status = L("Settings imported.")
             }
         }
     }

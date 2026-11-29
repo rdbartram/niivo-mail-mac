@@ -138,7 +138,7 @@ final class GhostTextHub {
         label.frame = NSRect(x: r.maxX, y: r.minY, width: min(label.frame.width, maxW), height: max(label.frame.height, r.height))
         label.isHidden = maxW < 20
         NSAccessibility.post(element: tv, notification: .announcementRequested,
-                             userInfo: [.announcement: "Suggestion: \(s). Press Tab to accept.", .priority: NSAccessibilityPriorityLevel.low.rawValue])
+                             userInfo: [.announcement: L("Suggestion: %@. Press Tab to accept.", s), .priority: NSAccessibilityPriorityLevel.low.rawValue])
     }
 
     private func hide(_ b: Box) { b.label?.isHidden = true; b.label?.stringValue = "" }
