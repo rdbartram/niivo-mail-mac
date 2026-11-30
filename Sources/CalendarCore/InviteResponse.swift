@@ -138,11 +138,11 @@ public final class GraphInviteResponder: InviteResponding, @unchecked Sendable {
             let http = resp as? HTTPURLResponse
             switch http?.statusCode ?? 0 {
             case 200..<300: return
-            case 401, 403: throw ServiceError.unauthorized
+            case 401: throw GraphCalendarService.unauthorized(http)   // CAE claims challenge or a refused token
+            case 403: throw ServiceError.unauthorized
             case 409, 412: throw ServiceError.conflict
             case 429, 503, 504:
-                let wait = Double(http?.value(forHTTPHeaderField: "Retry-After") ?? "") ?? pow(2, Double(attempt))
-                try await Task.sleep(for: .milliseconds(Int(min(wait, 30) * 1000)))
+                try await GraphCalendarService.backOff(http, status: http?.statusCode ?? 0, attempt: attempt, of: 4)
             case let c: throw ServiceError.http(c, String((String(data: data, encoding: .utf8) ?? "").prefix(200)))
             }
         }

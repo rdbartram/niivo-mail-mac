@@ -527,7 +527,14 @@ final class AppModel {
             self.service = service
             service.setSources(store.calendarSources())   // before the first sync: added + group calendars
             if teammates.isEmpty, service is FixtureCalendarService { teammates = FixtureCalendarService.teammates }
-            sync = SyncEngine(service: service, store: store, compliance: compliance) { [weak self] s in
+            // LIFECYCLE-HOOK: the engine's one silent re-auth per episode (CAE claims challenge or plain 401).
+            var reauth: SyncEngine.Reauthenticate?
+            if !(service is FixtureCalendarService) {
+                reauth = { @MainActor [weak self] (claims: String?) async throws -> Void in
+                    try await self?.reauthenticateCalendar(claims: claims, interactive: false)
+                }
+            }
+            sync = SyncEngine(service: service, store: store, compliance: compliance, onChange: { [weak self] s in
                 Task { @MainActor in
                     self?.status = s; self?.reload()
                     // A created event got its real id from Exchange: keep it selected.
@@ -535,7 +542,7 @@ final class AppModel {
                         self?.selectedEventId = new
                     }
                 }
-            }
+            }, reauthenticate: reauth)
             reload() // paint from cache immediately — offline launch is the same code path
         } catch { lastError = L("Cache: %@", String(describing: error)) }
     }
@@ -589,6 +596,31 @@ final class AppModel {
     // MARK: Data
 
     var labelSyncIssue: String?
+
+    // MARK: Calendar sign-in (CAE claims challenge)
+
+    private(set) var calendarReauthInFlight = false
+    private(set) var calendarReauthError: String?
+
+    /// Silent (the engine's retry) or interactive (the sync badge's "Sign in again", with the pending claims).
+    func reauthenticateCalendar(claims: String?, interactive: Bool) async throws {
+        guard let auth else { throw NSError(domain: "Auth", code: 2, userInfo: [NSLocalizedDescriptionKey: L("Not signed in")]) }
+        try await auth.reauthenticateCalendar(claims: claims, interactive: interactive)
+    }
+
+    /// "Sign in again" on the calendar sync badge: the sign-in sheet with the claims, a new episode, then a round
+    /// (which flushes the queued writes first).
+    func calendarSignInAgain() async {
+        guard let sync, !calendarReauthInFlight else { return }
+        AppLifecycle.shared.ensureMainWindow()
+        calendarReauthInFlight = true; calendarReauthError = nil
+        defer { calendarReauthInFlight = false }
+        do {
+            try await reauthenticateCalendar(claims: await sync.pendingClaims, interactive: true)
+            await sync.signedInAgain()
+            await syncNow()
+        } catch { calendarReauthError = L("Sign-in didn't complete. Try again.") }
+    }
 
     func syncNow() async {
         await sync?.syncNow()
@@ -856,7 +888,8 @@ final class AppModel {
         switch e {
         case SyncEngine.SeriesError.offline, ServiceError.offline: L("offline")
         case ServiceError.conflict: L("it was changed by someone else")
-        case ServiceError.unauthorized: L("sign-in expired")
+        case ServiceError.unauthorized, ServiceError.claimsChallenge: L("sign-in expired")
+        case ServiceError.throttled: L("Exchange is throttling")
         case ServiceError.http(let c, _): "HTTP \(c)"
         default: L("error")
         }

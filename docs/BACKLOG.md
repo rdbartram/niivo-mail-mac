@@ -30,7 +30,7 @@ plus the best ideas from Superhuman, Spark, HEY, Mimestream, Apple Mail, Thunder
 3. Click through the mail UI by hand. It has never been clicked through.
 4. ~~Fix draft autosave, which creates a new server draft on every save.~~ Done 2026-11-20 (`DraftSession`, PATCH in place, stub-tested request sequence).
 5. ~~Undo after a Graph move needs an id remap.~~ Done 2026-11-20 (`MailSync.currentId` / `undo`).
-6. Handle the CAE claims challenge (CP1), so revocation doesn't surface as a sync error. Partial 2026-11-30: mail handles the challenge (`ClaimsChallenge`, `AppLifecycle.statusChanged`, `Auth.reauthenticateMail`); calendar doesn't; CP1 is opt-in only (see 0.3 plan).
+6. Handle the CAE claims challenge (CP1), so revocation doesn't surface as a sync error. Done in code 2026-11-30 (UNVERIFIED live): mail (`ClaimsChallenge`, `AppLifecycle.statusChanged`, `Auth.reauthenticateMail`) and calendar (`ServiceError.claimsChallenge` → `SyncEngine` one silent retry per episode → `Auth.reauthenticateCalendar`) both handle the challenge; CP1 is on by default (`auth.caeCP1 = NO` opts out). Open: a live revocation test (see 0.3 plan).
 
 **Owner's P0 asks**
 7. ~~Rich-text composer with realistic Markdown: type Markdown and get formatted HTML (bold, italics, lists, links,
@@ -286,7 +286,7 @@ plus the best ideas from Superhuman, Spark, HEY, Mimestream, Apple Mail, Thunder
 | Dock badge, unread count in the menu bar | Done | P0 | Apple Mail / Outlook | Dock badge and/or a menu bar count ("✉︎ n", a number only) for the chosen mailboxes' Inboxes; the menu bar panel shows unread + Open Mail. Hidden while locked |
 | Sounds, do not disturb / Focus mode respect | Done (UNVERIFIED by hand) | P2 | 0.2: default / VIP / per-folder sounds (`NotificationSounds.swift`, `MailNotifier.swift`); Focus decides (system notifications) |
 | Delta sync, immutable IDs, offline cache + outbox | Done | P0 | Outlook | `Prefer: IdType="ImmutableId"` |
-| Sync status / errors visible (offline, 429, CAE) | Partial | P0 | — | `SyncStatusRow` in both sidebar footers and the menu bar panel: offline (Retry), throttled until (429/503 `Retry-After`, seconds or HTTP-date), sign-in required (401 or MSAL interaction-required) and CAE claims challenge ("Sign in again"). CAE: Graph 401 + `insufficient_claims` → claims decoded (`ClaimsChallenge`) → one silent `acquireTokenSilent` with `claimsRequest` (a plain 401: one forced silent refresh), then interactive on click (presented from the main window), then a sync; meanwhile only the 5-min full pass runs, as a probe. Partial: CP1 is opt-in (`defaults write … auth.caeCP1 -bool YES`) because the calendar service doesn't handle the challenge yet, so Graph sends no challenges by default; a 401 from `/me` at mail start still shows "needs consent". Never tested against a live revocation (UNVERIFIED) |
+| Sync status / errors visible (offline, 429, CAE) | Partial (UNVERIFIED live) | P0 | — | Mail: `SyncStatusRow` in both sidebar footers and the menu bar panel: offline (Retry), throttled until (429/503 `Retry-After`, seconds or HTTP-date), sign-in required (401 or MSAL interaction-required) and CAE claims challenge ("Sign in again"). CAE: Graph 401 + `insufficient_claims` → claims decoded (`ClaimsChallenge`) → one silent `acquireTokenSilent` with `claimsRequest` (a plain 401: one forced silent refresh), then interactive on click (presented from the main window), then a sync; meanwhile only the 5-min full pass runs, as a probe. Titles localised (DE/FR/IT), throttled reads "until hh:mm". Calendar (2026-11-30): `SyncBadge` shows offline, throttled until hh:mm (429 or a `Retry-After` over 30 s → `ServiceError.throttled`, no request before then, one wake-up at the deadline), sign-in required / CAE ("Sign in again", interactive with the pending claims) and sync error; `GraphCalendarService` + invite replies parse the 401 claims, `SyncEngine` re-auths silently once per episode (cleared by a good round or an explicit sign-in) and re-runs the round, outbox first; auth / throttle errors no longer bump or skip queued writes. Self-tested on stubs (CoreSelfTest "Calendar: CAE claims challenge…"). CP1 on by default. Open: a 401 from `/me` at mail start still shows "needs consent"; group calendars use their own scoped token, so their 401 stays a per-calendar issue and isn't re-authed; MSAL handing the claims-acquired token to the next silent `token()` is assumed (mail assumes the same); with CP1 on, other Graph callers (Drive, Groups, People, scoped calendar tokens) surface a claims 401 as an error and don't re-auth; series edits, free/busy and invite replies re-auth only via the next sync round. Never tested against a live throttle or revocation (UNVERIFIED) |
 | Launch at login, keep running in the menu bar when the window closes | Done | P0 | Outlook / Apple Mail | Mail Settings › App: `SMAppService.mainApp` toggle (approval note when macOS asks; bundle only) and "Keep running in the menu bar" (default on; `applicationShouldTerminateAfterLastWindowClosed`). Menu bar, notifications, mailto and .ics recreate a closed main window (`AppLifecycle.ensureMainWindow`). UNVERIFIED on a signed bundle |
 | Background refresh while the window is closed | Done | P0 | — | The sync clock runs with the app, not the window: Inbox delta every 30 s with a window open, every 2 min with all windows closed, full pass every 5 min, nothing while throttled or sign-in is needed (`BackgroundSyncCadence`). Snooze / outbox keep their 60 s clock. Once Mail has started on this Mac it starts in the background at launch / unlock even on the Calendar section. Locked: no sync at all (the live store is closed on lock), so nothing notifies until unlock; `MailNotificationText.locked` covers any arrival while locked |
 
@@ -478,9 +478,12 @@ First run on a second Mac: the notarised `niivo mail.app` copied over, same tena
 Reconciled with the code on main at v0.2.0 (9956143). Facts below are from the code, not from commit messages.
 
 **Fix**
-1. **CAE claims challenge / CP1.** `Auth.swift`: `clientApplicationCapabilities = ["CP1"]` is commented out and only
-   set when `defaults write <bundle id> auth.caeCP1 -bool YES`; the comment above it still says nothing feeds the
-   challenge back into MSAL, while the next lines say mail now does. Mail: `GraphMailService` parses
+1. **CAE claims challenge / CP1.** Code done 2026-11-30 (branch `fix/0.3-cae-sync`), UNVERIFIED live: calendar now parses
+   the 401 claims (`ServiceError.claimsChallenge`), `SyncEngine` gives one silent `Auth.reauthenticateCalendar` per episode
+   and retries the round (outbox kept), the calendar sync badge offers "Sign in again"; CP1 is on unless
+   `auth.caeCP1 = NO`. Left: the live revocation test. Original finding: `clientApplicationCapabilities = ["CP1"]` was commented out and only
+   set when `defaults write <bundle id> auth.caeCP1 -bool YES`; the comment above it said nothing feeds the
+   challenge back into MSAL, while the next lines said mail did (comment rewritten). Mail: `GraphMailService` parses
    `insufficient_claims` (`ClaimsChallenge.claims(fromWWWAuthenticate:)`) → `MailSyncStatus.claimsChallenge` →
    `AppLifecycle.statusChanged` gives one silent retry → `Auth.reauthenticateMail(claims:interactive:)` with
    `claimsRequest`, interactive only from "Sign in again". Calendar: `GraphCalendarService` maps 401 to
@@ -497,8 +500,10 @@ Reconciled with the code on main at v0.2.0 (9956143). Facts below are from the c
 4. **Read-only real-tenant mail probe tool**, like `LiveWriteProbe` (calendar only, `Package.swift` depends on
    CalendarCore). Built in 0.3 as `MailReadProbe` (read-only, not yet run live). Send only after a go-ahead (P0 #2).
 5. **Sync status / errors visible (offline, 429, CAE).** `SyncStatusRow` covers offline, throttled, sign-in required
-   and CAE for mail. Open: calendar has no claims path (see #1), a 401 from `/me` at mail start still shows "needs
-   consent", nothing tested against live throttling or revocation.
+   and CAE for mail (titles now localised; throttled says "until hh:mm"). Calendar done in code 2026-11-30: `SyncBadge`
+   shows offline, throttled until hh:mm, sign-in required / CAE ("Sign in again") and sync error; stub-tested in
+   CoreSelfTest. Open: a 401 from `/me` at mail start still shows "needs consent"; nothing tested against live
+   throttling or revocation (UNVERIFIED live).
 6. **Release builds and fixtures.** True now: `AppConfig.load` (Auth.swift) merges Info.plist `NiivoClientID` /
    `NiivoTenantID` < `config.json` < env; `scripts/bundle.sh` (default `CONFIG=release`) writes those keys from
    build.env / env and strips release executables. `AppModel.start` (~line 342): under `#if DEBUG`, `--fixtures` or a

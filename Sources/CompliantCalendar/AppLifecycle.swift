@@ -323,8 +323,8 @@ struct SyncStatusRow: View {
         let h = lc.health(app.mail.status)
         if app.mail.started, !app.trust.hidesContent, showsRow(h) {
             HStack(spacing: 6) {
-                NSymbol(symbol(h), size: 11, label: h.title).foregroundStyle(tint(h))
-                Text(h.title).lineLimit(compact ? 1 : 2).fixedSize(horizontal: false, vertical: true)
+                NSymbol(symbol(h), size: 11, label: title(h)).foregroundStyle(tint(h))
+                Text(title(h)).lineLimit(compact ? 1 : 2).fixedSize(horizontal: false, vertical: true)
                     .help(detail(h))
                 Spacer(minLength: 4)
                 if h.needsSignIn {
@@ -345,6 +345,18 @@ struct SyncStatusRow: View {
         }
     }
 
+    /// Localised titles (MailSyncHealth.title is the English, UI-free fallback).
+    private func title(_ h: MailSyncHealth) -> String {
+        switch h {
+        case .ok: L("Up to date")
+        case .syncing: L("Syncing")
+        case .offline: L("Offline — showing cached mail")
+        case .throttled(let u): L("Exchange is throttling — until %@", A11yPrefs.shared.regional.shortTime(u))
+        case .authRequired: L("Sign-in required")
+        case .claimsChallenge: L("Your organisation asks you to sign in again")
+        case .error: L("Sync error")
+        }
+    }
     private func showsRow(_ h: MailSyncHealth) -> Bool {
         switch h { case .ok, .syncing: false; default: true }
     }

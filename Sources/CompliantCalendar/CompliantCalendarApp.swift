@@ -323,6 +323,21 @@ struct SyncBadge: View {
             switch model.status {
             case .syncing: ProgressView().controlSize(.small); Text(L("Syncing"))
             case .offline: Image(systemName: "icloud.slash").foregroundStyle(.orange); Text(L("Offline — showing cached"))
+            case .throttled(let until, _):
+                // LIFECYCLE-HOOK: 429 Retry-After. Cache stays on screen, writes stay queued.
+                Image(systemName: "tortoise").foregroundStyle(.orange)
+                Text(L("Exchange is throttling — until %@", A11yPrefs.shared.regional.shortTime(until)))
+                    .help(L("Exchange Online asked us to slow down (HTTP 429 Retry-After). The calendar resumes automatically; changes stay queued."))
+            case .needsSignIn(let claims):
+                // LIFECYCLE-HOOK: CAE claims challenge (or a refused token) after the one silent re-auth.
+                Image(systemName: "person.badge.key").foregroundStyle(.red)
+                Text(claims != nil ? L("Your organisation asks you to sign in again") : L("Sign-in required"))
+                    .help(claims != nil
+                          ? L("Continuous Access Evaluation: your session was revoked or a policy changed. The calendar resumes after you sign in; changes stay queued.")
+                          : L("Microsoft 365 no longer accepts this session. The calendar resumes after you sign in; changes stay queued."))
+                Button(model.calendarReauthInFlight ? L("Signing in…") : L("Sign in again")) { Task { await model.calendarSignInAgain() } }
+                    .controlSize(.small).disabled(model.calendarReauthInFlight)
+                if let e = model.calendarReauthError { Text(e).foregroundStyle(.red) }
             case .error(let m): Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red); Text(L("Sync error")).help(m)
             case .idle(let d):
                 Image(systemName: "checkmark.icloud").foregroundStyle(.green)

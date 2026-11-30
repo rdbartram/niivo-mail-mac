@@ -351,17 +351,17 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
                                            .cannotFindHost, .dataNotAllowed].contains(e.code) {
                 throw ServiceError.offline
             }
-            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let http = resp as? HTTPURLResponse
+            let status = http?.statusCode ?? 0
             switch status {
             case 200..<300:
                 if T.self == GraphEmpty.self { return GraphEmpty() as! T }   // 202/204 with no body
                 return try JSONDecoder().decode(T.self, from: data)
-            case 401: throw ServiceError.unauthorized
+            case 401: throw Self.unauthorized(http)
             case 410: throw ServiceError.syncStateInvalid
             case 412: throw ServiceError.conflict
             case 429, 503, 504:
-                let wait = Double((resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After") ?? "") ?? pow(2, Double(attempt))
-                try await Task.sleep(for: .seconds(min(wait, 30)))
+                try await Self.backOff(http, status: status, attempt: attempt, of: 4)
             default:
                 let msg = String(data: data, encoding: .utf8) ?? ""
                 if msg.contains("syncStateNotFound") || msg.contains("SyncStateNotFound") { throw ServiceError.syncStateInvalid }
@@ -369,6 +369,29 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
             }
         }
         throw ServiceError.http(429, "throttled")
+    }
+
+    /// 401: a CAE / Conditional Access claims challenge when `WWW-Authenticate` carries `insufficient_claims`
+    /// (the caller re-authenticates with the claims), else a plain refused token.
+    public static func unauthorized(_ http: HTTPURLResponse?) -> ServiceError {
+        ClaimsChallenge.claims(fromWWWAuthenticate: http?.value(forHTTPHeaderField: "WWW-Authenticate"))
+            .map(ServiceError.claimsChallenge) ?? .unauthorized
+    }
+
+    /// Longest `Retry-After` absorbed inside one request; anything longer surfaces as `.throttled(until:)` so the
+    /// sync status can say "until hh:mm" instead of the request hanging.
+    static let inlineBackOffMax: TimeInterval = 30
+
+    /// 429 / 503 / 504: short waits are slept here; a long `Retry-After` or the last attempt throws `.throttled`
+    /// (429, or any status with an explicit `Retry-After`). A bare 503/504 on the last attempt stays an HTTP error.
+    public static func backOff(_ http: HTTPURLResponse?, status: Int, attempt: Int, of attempts: Int, now: Date = Date()) async throws {
+        let header = http?.value(forHTTPHeaderField: "Retry-After")
+        let wait = RetryAfter.seconds(header, now: now, fallback: pow(2, Double(attempt)))
+        if wait > inlineBackOffMax || attempt == attempts - 1 {
+            if status == 429 || header != nil { throw ServiceError.throttled(until: now.addingTimeInterval(wait)) }
+            if attempt == attempts - 1 { throw ServiceError.http(status, "unavailable") }
+        }
+        try await Task.sleep(for: .seconds(min(wait, inlineBackOffMax)))
     }
 
     private func iso(_ d: Date) -> String { ISO8601DateFormatter().string(from: d) }

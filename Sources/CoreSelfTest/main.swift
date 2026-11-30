@@ -230,6 +230,7 @@ await runSearchBenchmark()   // SEARCH (CC_BENCH=1)
 runE5Tests()
 await runStoryTests()   // STORIES
 runLifecycleTests()   // LIFECYCLE: mailto, CAE claims, Retry-After, sync health, notification filters, cadence
+await runCalendarAuthTests()   // LIFECYCLE-HOOK: calendar CAE claims challenge, 429 Retry-After, offline
 await runOrganiseTests()   // ORGANISE: bulk, undo remap, sweep, categories, smart views, scope, unified inbox
 await runOrg2Tests()   // ORG2-HOOK: favourites, ignore, trays, VIPs, quick steps, groups manage, find a time
 await runA11yTests()   // A11Y: view prefs, pane cycle, String Catalog, regional formats

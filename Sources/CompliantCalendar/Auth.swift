@@ -168,14 +168,14 @@ final class Auth {
                                                     redirectUri: "msauth.\(AppConfig.bundleId)://auth",
                                                     authority: authority)
         // CP1 = this client handles Continuous Access Evaluation claims challenges, so Entra issues CAE tokens
-        // (revocation reaches us in near real time). NOTE: nothing feeds a 401 claims challenge back into MSAL yet
-        // (acquireToken with `claimsRequest`); until that lands, a CAE challenge surfaces as a sync error.
-        // cfg.clientApplicationCapabilities = ["CP1"]  // OFF until claims challenges are handled (see NEXT.md):
-        // declaring CP1 without handling the 401 challenge would leave calendar and mail calls unrecoverable.
-        // LIFECYCLE-HOOK: Mail now handles the challenge (GraphMailService → MailSync status → `reauthenticateMail`).
-        // The calendar service doesn't yet (its 401 shows "needs consent"), so CP1 stays opt-in:
-        // `defaults write <bundle id> auth.caeCP1 -bool YES`. UNVERIFIED against a live CAE revocation.
-        if UserDefaults.standard.bool(forKey: "auth.caeCP1") { cfg.clientApplicationCapabilities = ["CP1"] }
+        // (revocation reaches us in near real time). LIFECYCLE-HOOK: both Graph clients feed a 401
+        // `insufficient_claims` challenge back into MSAL as a `claimsRequest`:
+        //   mail:     GraphMailService → MailSyncStatus.claimsChallenge → AppLifecycle.statusChanged → `reauthenticateMail`
+        //   calendar: GraphCalendarService → ServiceError.claimsChallenge → SyncEngine (one silent retry per episode)
+        //             → `reauthenticateCalendar`
+        // On by default; `defaults write <bundle id> auth.caeCP1 -bool NO` opts out (absent key = on).
+        // UNVERIFIED against a live CAE revocation (BACKLOG 0.3 plan, fix #1).
+        if Self.declaresCP1 { cfg.clientApplicationCapabilities = ["CP1"] }
         // Signed builds: MSAL's cache group must be prefixed with our team ID to match the entitlement.
         if let team = Bundle.main.object(forInfoDictionaryKey: "CCTeamID") as? String, !team.isEmpty {
             cfg.cacheConfig.keychainSharingGroup = "\(team).com.microsoft.identity.universalstorage"
@@ -185,6 +185,10 @@ final class Auth {
         sharedApp = a
         return a
     }
+
+    /// CP1 (CAE-capable client): on unless `auth.caeCP1` is explicitly false. Read once, when the shared MSAL
+    /// application is built.
+    static var declaresCP1: Bool { UserDefaults.standard.object(forKey: "auth.caeCP1") as? Bool ?? true }
 
     /// The account the live session runs as (home-account identifier: no content, not secret). Plain defaults because
     /// it's needed before the keyring unlocks, to pick the right MSAL account.
@@ -272,13 +276,22 @@ final class Auth {
     /// Silent first (MSAL skips its access-token cache when claims are given, so the refresh token is redeemed with
     /// the claims); `interactive` then falls back to the sign-in sheet. Only ever interactive on a user click.
     func reauthenticateMail(claims: String?, interactive: Bool) async throws {
+        try await reauthenticate(scopes: Self.mailScopes, claims: claims, interactive: interactive)
+    }
+
+    /// LIFECYCLE-HOOK: the calendar side (SyncEngine's silent retry; "Sign in again" on the calendar sync badge).
+    func reauthenticateCalendar(claims: String?, interactive: Bool) async throws {
+        try await reauthenticate(scopes: Self.calendarScopes, claims: claims, interactive: interactive)
+    }
+
+    private func reauthenticate(scopes: [String], claims: String?, interactive: Bool) async throws {
         guard let account else { throw NSError(domain: "Auth", code: 2, userInfo: [NSLocalizedDescriptionKey: L("Not signed in")]) }
         var claimsError: NSError?
         let request = claims.flatMap { MSALClaimsRequest(jsonString: $0, error: &claimsError) }
         if claims != nil, request == nil { throw claimsError ?? NSError(domain: "Auth", code: 3, userInfo: [NSLocalizedDescriptionKey: L("Unreadable claims challenge")]) }
         let id = account.homeAccountId?.identifier
         do {
-            let p = MSALSilentTokenParameters(scopes: Self.mailScopes, account: account)
+            let p = MSALSilentTokenParameters(scopes: scopes, account: account)
             p.authority = accountAuthority   // ACCOUNTS-HOOK
             p.claimsRequest = request
             p.forceRefresh = claims == nil
@@ -292,7 +305,7 @@ final class Auth {
                     ?? NSApp.keyWindow?.contentViewController else {
                 throw NSError(domain: "Auth", code: 1, userInfo: [NSLocalizedDescriptionKey: L("No window to present sign-in")])
             }
-            let params = MSALInteractiveTokenParameters(scopes: Self.mailScopes,
+            let params = MSALInteractiveTokenParameters(scopes: scopes,
                                                         webviewParameters: MSALWebviewParameters(authPresentationViewController: vc))
             params.account = account
             params.claimsRequest = request

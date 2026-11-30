@@ -14141,6 +14141,28 @@
         }
       }
     },
+    "Continuous Access Evaluation: your session was revoked or a policy changed. The calendar resumes after you sign in; changes stay queued.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fortlaufende Zugriffsevaluierung: Ihre Sitzung wurde widerrufen oder eine Richtlinie hat sich geändert. Der Kalender wird nach der Anmeldung fortgesetzt; Änderungen bleiben in der Warteschlange."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Évaluation continue de l'accès : votre session a été révoquée ou une stratégie a changé. Le calendrier reprend après votre connexion ; les modifications restent en file d'attente."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valutazione continua dell'accesso: la sessione è stata revocata o un criterio è cambiato. Il calendario riprende dopo l'accesso; le modifiche restano in coda."
+          }
+        }
+      }
+    },
     "Conversation options": {
       "localizations": {
         "de": {
@@ -19597,6 +19619,28 @@
         }
       }
     },
+    "Exchange Online asked us to slow down (HTTP 429 Retry-After). The calendar resumes automatically; changes stay queued.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exchange Online hat uns gebeten, langsamer zu werden (HTTP 429 Retry-After). Der Kalender wird automatisch fortgesetzt; Änderungen bleiben in der Warteschlange."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exchange Online nous a demandé de ralentir (HTTP 429 Retry-After). Le calendrier reprend automatiquement ; les modifications restent en file d'attente."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exchange Online ci ha chiesto di rallentare (HTTP 429 Retry-After). Il calendario riprende automaticamente; le modifiche restano in coda."
+          }
+        }
+      }
+    },
     "Exchange adds the original message below your text and signature when the draft is saved.": {
       "localizations": {
         "de": {
@@ -19659,6 +19703,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Exchange trattiene il messaggio e lo invia a quell'ora (invio differito, percorso non verificato)."
+          }
+        }
+      }
+    },
+    "Exchange is throttling": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exchange drosselt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exchange limite le débit"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exchange sta limitando"
+          }
+        }
+      }
+    },
+    "Exchange is throttling — until %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exchange drosselt – bis %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exchange limite le débit — jusqu'à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exchange sta limitando — fino alle %@"
           }
         }
       }
@@ -29693,6 +29781,28 @@
         }
       }
     },
+    "Microsoft 365 no longer accepts this session. The calendar resumes after you sign in; changes stay queued.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microsoft 365 akzeptiert diese Sitzung nicht mehr. Der Kalender wird nach der Anmeldung fortgesetzt; Änderungen bleiben in der Warteschlange."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microsoft 365 n'accepte plus cette session. Le calendrier reprend après votre connexion ; les modifications restent en file d'attente."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microsoft 365 non accetta più questa sessione. Il calendario riprende dopo l'accesso; le modifiche restano in coda."
+          }
+        }
+      }
+    },
     "Microsoft To Do access wasn't granted.": {
       "localizations": {
         "de": {
@@ -35141,6 +35251,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Offline — visualizzazione della cache"
+          }
+        }
+      }
+    },
+    "Offline — showing cached mail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline – zwischengespeicherte Mails werden angezeigt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hors ligne — affichage des e-mails en cache"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline — vengono mostrate le e-mail in cache"
           }
         }
       }
@@ -48571,6 +48703,28 @@
         }
       }
     },
+    "Sign-in required": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmeldung erforderlich"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connexion requise"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accesso richiesto"
+          }
+        }
+      }
+    },
     "Signal": {
       "localizations": {
         "de": {
@@ -59001,6 +59155,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "La Sua organizzazione ha chiesto di rimuovere i suoi dati da questo Mac."
+          }
+        }
+      }
+    },
+    "Your organisation asks you to sign in again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Organisation verlangt eine erneute Anmeldung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre organisation vous demande de vous reconnecter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La Sua organizzazione chiede di accedere di nuovo"
           }
         }
       }
