@@ -64,7 +64,7 @@ struct ReaderContent: View {
                 // capture shield and watermark.
                 InlineReplyPane(composer: c, reader: reader, allowCopy: allowCopy)
             } else {
-                ReaderHeader(reader: reader, allowCopy: allowCopy)
+                ReaderHeader(reader: reader, allowCopy: allowCopy, paneHost: paneHost)
                 LoopReaderChip(reader: reader)   // LOOPS-HOOK: confirmed loop chip
                 PromiseReaderLine(reader: reader)   // PROMISES-HOOK: "You promised: … by Fri"
                 ReaderExtrasBlock(reader: reader)   // READER2-HOOK: invite card, unsubscribe, find bar (ReaderActions2/3.swift)
@@ -91,6 +91,8 @@ struct ReaderHeader: View {
     @Environment(AppModel.self) private var app
     var reader: ReaderState
     var allowCopy: Bool
+    /// CONTEXT-HOOK: the reading pane (not a message window) gets the context panel toggle.
+    var paneHost = false
 
     var body: some View {
         let m = reader.header
@@ -108,6 +110,7 @@ struct ReaderHeader: View {
                 HStack(spacing: 4) {
                     ReaderActions(reader: reader)
                     TaskFromMessageButton(message: m, policy: p)   // PEOPLE-HOOK: Add to To Do (PeopleViews.swift)
+                    if paneHost && app.theme.brand { ContextPanelToggle(compact: true) }   // CONTEXT-HOOK
                 }
                 .padding(.horizontal, 8).padding(.vertical, 4).niivoGlassCapsule()   // GLASS: the reader's action toolbar floats
             }

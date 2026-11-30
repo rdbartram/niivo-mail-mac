@@ -129,6 +129,7 @@ struct ComposerWindowRoot: View {
             if let c = mail.composer {
                 VStack(spacing: 0) {
                     WindowHeader(eyebrow: L("Message"), title: c.subject.isEmpty ? L("New message") : c.subject) {
+                        ContextPanelWindowHint()   // CONTEXT-HOOK: pop-out → no panel
                         if c.kind != .new { ComposerPopButton() }
                     }
                     ComposerView(composer: c, inline: true)
@@ -268,7 +269,7 @@ struct ComposerPresentation: ViewModifier {
     var brand: Bool
     func body(content: Content) -> some View {
         if brand { content.modifier(ComposerRouting()).modifier(ExtraComposerOpener()) }   // COMPOSE2-HOOK
-        else { content.sheet(item: Bindable(app.mail).composer) { c in ComposerView(composer: c) }.modifier(ExtraComposerOpener()) }
+        else { content.sheet(item: Bindable(app.mail).composer) { c in ContextPanelSplit(host: .composerSheet) { ComposerView(composer: c) } }.modifier(ExtraComposerOpener()) }   // CONTEXT-HOOK: trailing column ≥ 860 pt
     }
 }
 
@@ -333,7 +334,7 @@ struct ExtraComposerWindowRoot: View {
         SecondaryWindow(captureBlocked: false) {
             if let c {
                 VStack(spacing: 0) {
-                    WindowHeader(eyebrow: L("Message"), title: c.subject.isEmpty ? L("New message") : c.subject) { EmptyView() }
+                    WindowHeader(eyebrow: L("Message"), title: c.subject.isEmpty ? L("New message") : c.subject) { ContextPanelWindowHint() }   // CONTEXT-HOOK
                     ComposerView(composer: c, inline: true)
                 }
             } else {

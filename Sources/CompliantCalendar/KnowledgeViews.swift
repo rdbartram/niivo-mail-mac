@@ -27,7 +27,7 @@ final class KnowledgeHub {
     @ObservationIgnored private var configKey = ""
     @ObservationIgnored private var lastLog = ""
 
-    func reset() { answer = nil; summary = nil; summaryBusy = false; page = nil; configKey = ""; PeopleSurfaceModel.shared.reset() }   // PEOPLE2-HOOK
+    func reset() { answer = nil; summary = nil; summaryBusy = false; page = nil; configKey = ""; PeopleSurfaceModel.shared.reset(); ContextPanelHub.shared.reset() }   // PEOPLE2-HOOK, CONTEXT-HOOK
 
     // MARK: Engine (per account)
 

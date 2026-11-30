@@ -14053,6 +14053,28 @@
         }
       }
     },
+    "Context": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontext"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contexte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contesto"
+          }
+        }
+      }
+    },
     "Context given:": {
       "localizations": {
         "de": {
@@ -14071,6 +14093,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Contesto fornito:"
+          }
+        }
+      }
+    },
+    "Context is hidden for this message.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für diese Nachricht wird kein Kontext angezeigt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le contexte est masqué pour ce message."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il contesto è nascosto per questo messaggio."
+          }
+        }
+      }
+    },
+    "Context panel": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontextspalte"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panneau de contexte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pannello contesto"
+          }
+        }
+      }
+    },
+    "Context shows in the main window only.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Kontext erscheint nur im Hauptfenster."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le contexte s'affiche uniquement dans la fenêtre principale."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il contesto appare solo nella finestra principale."
           }
         }
       }
@@ -23419,6 +23507,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nascondi Cc/Ccn"
+          }
+        }
+      }
+    },
+    "Hide Context Panel": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontextspalte ausblenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masquer le panneau de contexte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nascondi pannello contesto"
           }
         }
       }
@@ -33013,6 +33123,50 @@
         }
       }
     },
+    "No one to show.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niemand anzuzeigen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personne à afficher."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuno da mostrare."
+          }
+        }
+      }
+    },
+    "No open asks or promises.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine offenen Anfragen oder Zusagen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune demande ni promesse en cours."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna richiesta o promessa aperta."
+          }
+        }
+      }
+    },
     "No open loops match.": {
       "localizations": {
         "de": {
@@ -33185,6 +33339,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessun impegno in scadenza."
+          }
+        }
+      }
+    },
+    "No recent conversations with this person.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine aktuellen Unterhaltungen mit dieser Person."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune conversation récente avec cette personne."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna conversazione recente con questa persona."
+          }
+        }
+      }
+    },
+    "No related threads.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine verwandten Unterhaltungen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune conversation associée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna conversazione correlata."
           }
         }
       }
@@ -33899,6 +34097,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Non trovato"
+          }
+        }
+      }
+    },
+    "Not indexed yet. Related threads appear once this Mac has linked this message.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht indexiert. Verwandte Unterhaltungen erscheinen, sobald dieser Mac die Nachricht verknüpft hat."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas encore indexé. Les conversations associées apparaîtront dès que ce Mac aura relié ce message."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non ancora indicizzato. Le conversazioni correlate appariranno quando questo Mac avrà collegato il messaggio."
           }
         }
       }
@@ -36267,6 +36487,28 @@
         }
       }
     },
+    "Open asks & promises": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offene Anfragen & Zusagen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demandes et promesses en cours"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richieste e promesse aperte"
+          }
+        }
+      }
+    },
     "Open card": {
       "localizations": {
         "de": {
@@ -36813,6 +37055,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apri prima la vista Posta: lo smistamento non è ancora iniziato."
+          }
+        }
+      }
+    },
+    "Open the message": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachricht öffnen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir le message"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri il messaggio"
           }
         }
       }
@@ -41387,6 +41651,94 @@
           "stringUnit": {
             "state": "translated",
             "value": "Progetti correlati"
+          }
+        }
+      }
+    },
+    "Related threads": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwandte Unterhaltungen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversations associées"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversazioni correlate"
+          }
+        }
+      }
+    },
+    "Related threads are off for your organisation.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwandte Unterhaltungen sind für Ihre Organisation ausgeschaltet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les conversations associées sont désactivées pour votre organisation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le conversazioni correlate sono disattivate per la Sua organizzazione."
+          }
+        }
+      }
+    },
+    "Related threads aren't worked out for protected messages.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für geschützte Nachrichten werden keine verwandten Unterhaltungen ermittelt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les conversations associées ne sont pas calculées pour les messages protégés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le conversazioni correlate non vengono calcolate per i messaggi protetti."
+          }
+        }
+      }
+    },
+    "Related threads, people, open asks and files beside the message. Worked out on this Mac; nothing is sent to AI.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwandte Unterhaltungen, Personen, offene Anfragen und Dateien neben der Nachricht. Auf diesem Mac ermittelt; nichts wird an KI gesendet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversations associées, personnes, demandes en cours et fichiers à côté du message. Calculé sur ce Mac ; rien n'est envoyé à l'IA."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversazioni correlate, persone, richieste aperte e file accanto al messaggio. Calcolato su questo Mac; nulla viene inviato all'IA."
           }
         }
       }
@@ -47493,6 +47845,28 @@
         }
       }
     },
+    "Show Context Panel": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontextspalte einblenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher le panneau de contexte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra pannello contesto"
+          }
+        }
+      }
+    },
     "Show Folders": {
       "localizations": {
         "de": {
@@ -47621,6 +47995,82 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostra le etichette di riservatezza nell'elenco"
+          }
+        }
+      }
+    },
+    "Show all %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Show all %lld"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Show all %lld"
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Alle %lld anzeigen"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Alle %lld anzeigen"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Tout afficher (%lld)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Tout afficher (%lld)"
+                }
+              }
+            }
+          }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Mostra tutti (%lld)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Mostra tutti (%lld)"
+                }
+              }
+            }
           }
         }
       }
@@ -57181,6 +57631,28 @@
         }
       }
     },
+    "Waiting on them · %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie warten · %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente de réponse · %lld"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa di risposta · %lld"
+          }
+        }
+      }
+    },
     "Waiting on you": {
       "localizations": {
         "de": {
@@ -57199,6 +57671,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "In attesa di Lei"
+          }
+        }
+      }
+    },
+    "Waiting on you · %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wartet auf Sie · %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous attend · %lld"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa di Lei · %lld"
           }
         }
       }
@@ -57957,6 +58451,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lavoro · %lld"
+          }
+        }
+      }
+    },
+    "Worked out on this Mac. Nothing is sent to AI.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf diesem Mac ermittelt. Nichts wird an KI gesendet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calculé sur ce Mac. Rien n'est envoyé à l'IA."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calcolato su questo Mac. Nulla viene inviato all'IA."
           }
         }
       }

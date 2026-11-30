@@ -370,6 +370,9 @@ struct LayoutAccessibilitySettings: View {
                 }
                 Text(L("With the reading pane off, messages open in their own window (Return or double-click) and aren't marked as read by selecting them."))
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle(L("Context panel"), isOn: $a.prefs.contextPanel)   // CONTEXT-HOOK (View ▸ Show Context Panel, ⌥⌘I)
+                Text(L("Related threads, people, open asks and files beside the message. Worked out on this Mac; nothing is sent to AI."))
+                    .font(.caption).foregroundStyle(.secondary)
                 Picker(L("Text size"), selection: $a.prefs.readerZoom) {
                     ForEach(MailViewPreferences.zoomSteps, id: \.self) { z in Text("\(Int((z * 100).rounded())) %").tag(z) }
                 }

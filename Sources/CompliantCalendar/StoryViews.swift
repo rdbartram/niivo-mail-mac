@@ -15,9 +15,14 @@ final class StoryHub {
         var storyId: String
         var title: String
         var size: Int
+        /// Up to 8 (CONTEXT-HOOK: the context panel reads the same snapshot); the strip shows `stripMembers`.
         var members: [StoryMember]
+        /// Link scores of the non-seed members (StorySnapshot.scores).
+        var scores: [String: Double] = [:]
         /// Merged policy of everything the strip shows (title words included): fed into MailModel.screenPolicy.
         var policy: ContentPolicy
+        static let stripLimit = 6
+        var stripMembers: ArraySlice<StoryMember> { members.prefix(Self.stripLimit) }
     }
 
     /// List mode: group by story instead of by conversation.
@@ -32,6 +37,13 @@ final class StoryHub {
     /// Bumped (throttled) while the background linker makes progress, so open strips / lists refresh.
     private(set) var generation = 0
     private(set) var related: [String: Strip] = [:]
+    /// CONTEXT-HOOK: message ids whose related() came back nil (not featured yet) vs. done (seed only / strip).
+    private(set) var notIndexed: Set<String> = []
+    /// Message id → the `generation` its related() last ran at (one call per open message per generation).
+    private(set) var loadedAt: [String: Int] = [:]
+    @ObservationIgnored private var inFlight: Set<String> = []
+    /// The org allows on-device AI: stories link by topic (off → Related never has content links).
+    private(set) var storiesAllowed = false
     /// message id → story id (stories with ≥ 2 members), story id → size.
     private(set) var keys: [String: String] = [:]
     private(set) var sizes: [String: Int] = [:]
@@ -46,6 +58,7 @@ final class StoryHub {
         self.store = store
         self.compliance = compliance
         onDeviceTitles = gate.allows(.onDevice)
+        storiesAllowed = gate.allows(.onDevice)
         _ = try? store.enableStories(gate: { m, mb in gate.exposure(m, mailbox: mb, tier: .onDevice) == .content })
         maintenance = Task.detached(priority: .background) { [weak self] in
             var last = Date.distantPast, progressed = false, loggedOnce = false
@@ -70,6 +83,8 @@ final class StoryHub {
         maintenance?.cancel(); maintenance = nil
         store?.stories?.dropMemory()
         store = nil; compliance = nil; related = [:]; keys = [:]; sizes = [:]; titles = [:]; titleRequests = []
+        notIndexed = []; loadedAt = [:]; inFlight = []; storiesAllowed = false
+        ContextPanelHub.shared.reset()   // CONTEXT-HOOK: lock / sign-out / wipe
     }
 
     private func policy(_ m: MailMessage, _ mb: String) -> ContentPolicy {
@@ -82,19 +97,31 @@ final class StoryHub {
         return s.policy
     }
 
+    /// The one related() call for an open message (Related strip and context panel share it). Skipped when already
+    /// run at this generation or in flight.
     func loadRelated(_ id: String) async {
-        guard let st = store?.stories else { return }
+        guard let st = store?.stories, loadedAt[id] != generation, !inFlight.contains(id) else { return }
+        inFlight.insert(id); defer { inFlight.remove(id) }
+        let gen = generation
         let t0 = Date()
-        let snap = await Task.detached(priority: .userInitiated) { st.related(messageId: id, limit: 6) }.value
+        let snap = await Task.detached(priority: .userInitiated) { st.related(messageId: id, limit: 8) }.value
         PerfLog.log("open.related", since: t0)
+        guard store != nil else { return }   // closed (lock) while it ran
+        if loadedAt.count > 40 { loadedAt = [:]; notIndexed = [] }
+        loadedAt[id] = gen
+        if snap == nil { notIndexed.insert(id) } else { notIndexed.remove(id) }
         guard let snap, snap.size > 1 else { related.removeValue(forKey: id); return }
         let members = snap.members.filter { $0.id != id }
-        let pol = members.reduce(ContentPolicy.open) { $0.merged(with: policy($1.message, $1.mailbox)) }
+        let pol = members.prefix(Strip.stripLimit).reduce(ContentPolicy.open) { $0.merged(with: policy($1.message, $1.mailbox)) }
         if related.count > 40 { related = [:] }
         let key = titleKey(snap.id, snap.titleSubjects)
-        related[id] = Strip(storyId: snap.id, title: titles[key] ?? snap.fallbackTitle, size: snap.size, members: members, policy: pol)
+        related[id] = Strip(storyId: snap.id, title: titles[key] ?? snap.fallbackTitle, size: snap.size, members: members,
+                            scores: snap.scores, policy: pol)
         requestTitle(key, subjects: snap.titleSubjects) { [weak self] t in self?.related[id]?.title = t }
     }
+
+    /// CONTEXT-HOOK: the panel asks for the snapshot (composer modes mount no strip); never a second related() call.
+    func ensureRelated(_ id: String) async { await loadRelated(id) }
 
     func refreshKeys(for rows: [MailRow]) async {
         guard let st = store?.stories, !rows.isEmpty else { keys = [:]; return }
@@ -150,7 +177,7 @@ struct RelatedStrip: View {
         // Only in the reading pane: MailModel.screenPolicy covers the pane's strip (message windows decide capture
         // blocking from their own message alone, so they don't show related subjects).
         let inPane = app.mail.reader?.header.id == reader.header.id
-        let strip = reader.policy.redactDetails || !inPane ? nil : hub.related[reader.header.id]
+        let strip = reader.policy.redactDetails || !inPane || ContextPanelHub.shared.isShowingRelated(for: reader.header.id) ? nil : hub.related[reader.header.id]   // CONTEXT-HOOK
         VStack(alignment: .leading, spacing: 0) {
             if let s = strip, !s.members.isEmpty {
                 HStack(spacing: 6) {
@@ -160,13 +187,13 @@ struct RelatedStrip: View {
                         .tracking(app.skin.track(NV.Size.labelSm))
                         .foregroundStyle(.secondary).lineLimit(1)
                     Spacer()
-                    if s.size - 1 > s.members.count {
+                    if s.size - 1 > s.stripMembers.count {
                         Text(L("%lld related", Int(s.size - 1))).font(app.theme.brand ? app.skin.mono(NV.Size.labelSm) : .caption2).foregroundStyle(.secondary)
                     }
                 }
                 .padding(.horizontal, 18).padding(.bottom, 4)
                 .help(L("Related across conversations, folders and mailboxes. Worked out on this Mac."))
-                ForEach(s.members) { m in row(m) }
+                ForEach(s.stripMembers) { m in row(m) }
             } else {
                 Color.clear.frame(height: 0)
             }

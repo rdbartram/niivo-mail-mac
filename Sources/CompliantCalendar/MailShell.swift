@@ -12,6 +12,8 @@ import MailCore
     var listWidth: CGFloat = 410
     /// Message list height with the reading pane at the bottom (A11yPrefs).
     var listHeight: CGFloat = 320
+    /// CONTEXT-HOOK: context panel column width (240–380; memory only, like the other widths).
+    var contextWidth: CGFloat = CGFloat(ContextPanelLayout.defaultWidth)
     var sidebarVisible = true
     /// Multi-selection (⌘-click / ⇧-click / ⇧↑↓). Empty = single selection = `mail.selectedMessageId`.
     var marked: Set<String> = []
@@ -166,7 +168,9 @@ struct MailShellView: View {
 
     // The inline mail composer lives in ReaderView: it wins over the group reader.
     @ViewBuilder private var reader: some View {
-        if app.mail.groups.isActive && app.mail.composer == nil { GroupReaderView() } else { ReaderView().safeAreaInset(edge: .bottom, spacing: 0) { Org02ReaderNoteBar() } }   // ORG02: private note
+        if app.mail.groups.isActive && app.mail.composer == nil { GroupReaderView() } else {
+            ContextPanelSplit(host: deskTile.compact ? .deskCompact : .pane) { ReaderView().safeAreaInset(edge: .bottom, spacing: 0) { Org02ReaderNoteBar() } }   // ORG02: private note; CONTEXT-HOOK
+        }
     }
 }
 
