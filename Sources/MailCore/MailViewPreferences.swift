@@ -43,6 +43,8 @@ public struct MailViewPreferences: Equatable, Sendable {
     /// View ▸ Show Sensitivity Labels in List: full label chips on rows. Off = a glyph only for labels that matter
     /// (ListRowLayout.labelMark, docs/COMPOSE-LAYOUT.md).
     public var showLabelChips: Bool = false
+    /// View ▸ Show Context Panel: the passive panel beside the reader / composer (docs/CONTEXT-PANEL-PLAN.md).
+    public var contextPanel: Bool = true
 
     public init() {}
 
@@ -58,6 +60,7 @@ public struct MailViewPreferences: Equatable, Sendable {
         public static let language = "ui.language"
         public static let cleanList = "mail.cleanList"
         public static let labelChips = "mail.listLabelChips"
+        public static let contextPanel = "mail.contextPanel"
     }
 
     public static let zoomSteps: [Double] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
@@ -86,6 +89,7 @@ public struct MailViewPreferences: Equatable, Sendable {
         if let v = d.string(forKey: Key.language).flatMap(UILanguage.init(rawValue:)) { p.language = v }
         p.cleanList = d.bool(forKey: Key.cleanList)
         p.showLabelChips = d.bool(forKey: Key.labelChips)
+        if d.object(forKey: Key.contextPanel) != nil { p.contextPanel = d.bool(forKey: Key.contextPanel) }
         return p
     }
 
@@ -100,6 +104,7 @@ public struct MailViewPreferences: Equatable, Sendable {
         d.set(language.rawValue, forKey: Key.language)
         d.set(cleanList, forKey: Key.cleanList)
         d.set(showLabelChips, forKey: Key.labelChips)
+        d.set(contextPanel, forKey: Key.contextPanel)
     }
 }
 
