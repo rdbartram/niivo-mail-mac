@@ -101,7 +101,7 @@ Plan: docs/MAIL-PLAN.md · Research: docs/MAIL-RESEARCH.md · MCP: docs/MCP.md
 - [x] Mail UI: compiles; smoke-launched on fixtures into Mail (stays alive, main thread idle, no stderr).
       **Never clicked through.**
 - [ ] Before any real sign-in:
-  - CP1/CAE is off until claims challenges are handled.
+  - CP1/CAE is on by default since 2026-11-30 (mail + calendar handle the claims challenge; `auth.caeCP1 = NO` opts out). UNVERIFIED against a live revocation.
   - Draft autosave creates a new server draft each time (needs MailDraft.id + PATCH).
   - Undo after a Graph move needs an id remap.
 - [ ] Waiting on Ryan:

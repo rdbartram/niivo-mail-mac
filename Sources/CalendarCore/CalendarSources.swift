@@ -76,6 +76,10 @@ public enum CalendarSourceError: Error, Equatable, Sendable {
     case notFound
     /// The scope set isn't consented / the token needs interaction (groups).
     case needsConsent
+    /// CAE / Conditional Access claims challenge: the session must be re-authenticated (not a consent problem).
+    case signInRequired
+    /// 429 Retry-After: Exchange asked us to back off.
+    case throttled
     case offline
     case other(String)
 
@@ -85,6 +89,8 @@ public enum CalendarSourceError: Error, Equatable, Sendable {
         case ServiceError.http(403, _): self = .noAccess
         case ServiceError.http(404, _): self = .notFound
         case ServiceError.unauthorized: self = .needsConsent
+        case ServiceError.claimsChallenge: self = .signInRequired
+        case ServiceError.throttled: self = .throttled
         case ServiceError.offline: self = .offline
         case ServiceError.http(let c, _): self = .other("HTTP \(c)")
         default:
@@ -100,6 +106,8 @@ public enum CalendarSourceError: Error, Equatable, Sendable {
         case .noAccess: "That calendar isn’t shared with you. Ask its owner to share it, then try again."
         case .notFound: "No mailbox or group with that address was found."
         case .needsConsent: "Access to this calendar needs consent. Grant access and try again."
+        case .signInRequired: "Your organisation asks you to sign in again. Sign in, then try again."
+        case .throttled: "Exchange is busy and asked us to wait. Try again in a few minutes."
         case .offline: "You’re offline. Try again when connected."
         case .other(let s): "The calendar couldn’t be added (\(s))."
         }

@@ -7,19 +7,32 @@ public actor SyncEngine {
         case idle(lastSync: Date?)
         case syncing
         case offline(lastSync: Date?)
+        /// 429 Retry-After: Exchange asked us to back off. The cache stays on screen and writes stay queued; no
+        /// request goes out before `until`.
+        case throttled(until: Date, lastSync: Date?)
+        /// Graph refused the token and the one silent re-auth of this episode didn't fix it. `claims` = the CAE /
+        /// Conditional Access claims challenge (nil = a plain 401). Writes stay queued. UNVERIFIED against a live
+        /// CAE revocation.
+        case needsSignIn(claims: String?)
         case error(String)
     }
+
+    /// Re-acquire the calendar token, silently, with the claims of a CAE challenge (nil = forced refresh after a
+    /// plain 401). Wired to MSAL by the app; nil in fixtures and most tests.
+    public typealias Reauthenticate = @Sendable (_ claims: String?) async throws -> Void
 
     private let service: CalendarService
     private let store: LocalStore
     private let compliance: CachedLabelPolicyEngine
     private let onChange: @Sendable (Status) -> Void
+    private let reauthenticate: Reauthenticate?
     public private(set) var status: Status = .idle(lastSync: nil)
     public private(set) var conflicts: [String] = []
 
     public init(service: CalendarService, store: LocalStore, compliance: CachedLabelPolicyEngine,
-                onChange: @escaping @Sendable (Status) -> Void) {
+                onChange: @escaping @Sendable (Status) -> Void, reauthenticate: Reauthenticate? = nil) {
         self.service = service; self.store = store; self.compliance = compliance; self.onChange = onChange
+        self.reauthenticate = reauthenticate
         // Label policy is usable offline from the last sync.
         if let labels = try? store.labels(), !labels.isEmpty {
             compliance.update(labels: labels, synced: true)
@@ -45,7 +58,47 @@ public actor SyncEngine {
     /// Why the last label-policy fetch failed (nil when it succeeded). Calendar sync continues regardless.
     public private(set) var labelSyncIssue: String?
 
+    // MARK: Auth / throttling episodes
+
+    /// The one silent re-auth of this auth episode was used. Set before the await (actor re-entrancy: a `kick` and a
+    /// `syncNow` can both hit the 401). Cleared only by a successful round or `signedInAgain()`, never per call, so a
+    /// token that keeps being refused can't loop.
+    private var silentReauthTried = false
+    /// No request goes out before this (429 Retry-After).
+    public private(set) var throttledUntil: Date?
+
+    /// The challenge from the last refused round (nil when the session is fine or the 401 had no claims).
+    public var pendingClaims: String? { if case .needsSignIn(let c) = status { c } else { nil } }
+
+    /// The user signed in again (interactive, with the claims): a new episode. The caller syncs next.
+    public func signedInAgain() {
+        silentReauthTried = false
+        if case .needsSignIn = status { set(.idle(lastSync: lastSync)) }
+    }
+
+    /// Errors that end the round at once (the rest of the round would fail the same way) and keep the outbox intact.
+    static func stopsRound(_ e: Error) -> Bool {
+        guard let s = e as? ServiceError else { return false }
+        switch s { case .offline, .throttled: return true; default: return s.isAuth }
+    }
+
+    /// One silent re-auth per episode. True = re-authenticated: retry the round once.
+    private func recover(_ e: ServiceError) async -> Bool {
+        guard let reauthenticate, !silentReauthTried else { return false }
+        silentReauthTried = true
+        let claims: String? = if case .claimsChallenge(let c) = e { c } else { nil }
+        do { try await reauthenticate(claims); return true } catch { return false }
+    }
+
     public func syncNow() async {
+        if let t = throttledUntil {
+            if t > Date() { set(.throttled(until: t, lastSync: lastSync)); return }
+            throttledUntil = nil
+        }
+        await round(retryAuth: true)
+    }
+
+    private func round(retryAuth: Bool) async {
         set(.syncing)
         do {
             try await flushOutbox()
@@ -58,8 +111,8 @@ public actor SyncEngine {
                 try store.replace(labels: labels)
                 compliance.update(labels: labels, synced: true)
                 labelSyncIssue = nil
-            } catch ServiceError.offline {
-                throw ServiceError.offline
+            } catch where Self.stopsRound(error) {
+                throw error
             } catch {
                 compliance.update(labels: (try? store.labels()) ?? [], synced: false)
                 labelSyncIssue = String(describing: error)
@@ -81,6 +134,10 @@ public actor SyncEngine {
                             }
                         } catch ServiceError.offline {
                             throw ServiceError.offline
+                        } catch let e as ServiceError where Self.stopsRound(e) && !cal.isGroup {
+                            // Throttling and a refused token are about the session, not this calendar. Group
+                            // calendars use their own scoped token, so their 401 stays isolated below.
+                            throw e
                         } catch where Self.isolatesFailures(cal) {
                             // Shared-by-address / group calendars: one refused calendar (revoked share, group token
                             // needing consent) keeps its cache and doesn't fail the whole round.
@@ -100,9 +157,19 @@ public actor SyncEngine {
             for stale in try knownCalendarIds().subtracting(live) { try store.deleteEvents(calendarId: stale) }
             try store.setValue(live.sorted().joined(separator: ","), for: "knownCalendars")
             try store.setValue(String(Date.now.timeIntervalSince1970), for: "lastSync")
+            silentReauthTried = false; throttledUntil = nil
             set(.idle(lastSync: .now))
         } catch ServiceError.offline {
             set(.offline(lastSync: lastSync))
+        } catch ServiceError.throttled(let until) {
+            throttledUntil = max(until, throttledUntil ?? until)
+            set(.throttled(until: throttledUntil!, lastSync: lastSync))
+        } catch let e as ServiceError where e.isAuth {
+            // LIFECYCLE-HOOK: calendar side of the CAE claims challenge (mail: AppLifecycle.statusChanged). One silent
+            // re-auth with the claims, then the round again (outbox first); a second refusal shows "Sign in again".
+            if retryAuth, await recover(e) { await round(retryAuth: false); return }
+            let claims: String? = if case .claimsChallenge(let c) = e { c } else { nil }
+            set(.needsSignIn(claims: claims))
         } catch {
             set(.error(String(describing: error)))
         }
@@ -229,8 +296,14 @@ public actor SyncEngine {
 
     private func kick() {
         onChange(status)
+        if let t = throttledUntil, t > Date() { return }   // queued; the next round after Retry-After sends it
         Task {
-            try? await self.flushOutbox()
+            do { try await self.flushOutbox() }
+            catch where Self.stopsRound(error) && !(error as? ServiceError == .offline) {
+                // Refused token / throttled while flushing: the round handles it (re-auth + retry, or the status).
+                // The queue is intact either way.
+                await self.syncNow()
+            } catch {}
             if self.needsResync { self.needsResync = false; await self.syncNow() }
             self.onChange(self.status)
         }
@@ -349,8 +422,10 @@ public actor SyncEngine {
                 conflicts.append(item.eventId)
                 try store.removeOutbox(seq: item.seq)
                 try store.setValue(nil, for: deltaKey(cal, Self.syncWindow()))
-            } catch ServiceError.offline {
-                throw ServiceError.offline   // keep queue intact, try again later
+            } catch where Self.stopsRound(error) {
+                // Offline, throttled, or the token was refused (CAE claims challenge): keep the queue intact and
+                // untouched; the round re-authenticates / waits and flushes again.
+                throw error
             } catch {
                 try store.bumpOutbox(seq: item.seq)
             }

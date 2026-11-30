@@ -1,4 +1,5 @@
 import Foundation
+import CalendarCore
 
 // ORG02: list headers over $batch (Organise02ListHeaders.swift). Same sub-request shape as the body prefetch.
 
