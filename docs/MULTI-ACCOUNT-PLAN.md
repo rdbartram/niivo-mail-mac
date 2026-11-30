@@ -1,0 +1,142 @@
+# Multiple M365 accounts / tenants (0.3, BACKLOG §4) — plan 2026-11-30
+
+**Policy rule: ACCOUNTS.md A1–A4 (binding owner decision, 2026-11-20).** Every row, reader, composer and AI request
+uses its own account's policy. "Most restrictive" only for window capture (`AccountPolicies.windowAllowsCapture`)
+and multi-select copy-out (`allowsCopyOut(accounts:)`). `AccountsTests` §5 asserts "no strictest-wins" — keep it.
+
+## 1. Exists vs missing
+**Exists (pure, tested in `CoreSelfTest/AccountsTests.swift`):** `CalendarCore/Accounts.swift` (Account, colours,
+`AccountRegistry` sealed, `AccountMigration.plan`, `AccountAuthError`) · `TrustCore/AccountPolicies.swift` ·
+`MailCore/CrossAccount.swift` (`AccountTagged`, `CrossAccountForward.evaluate`, `AccountIdentityDefault`,
+`AIContextScope`, `UnifiedRows`, `AccountStores`) · `OfficeTools/AccountScope.swift` (`AccountToolRouter`, MCP only) ·
+`TrustCore/Enforcement.swift` (`SessionEnforcer` per account, `AccountWipeLayout`) · `MailOrganise.swift`
+`UnifiedInbox` (mailboxes of one store) · `SendIdentity`, `ReplyIdentity.pick`.
+**App (phase 1a, one live session):** `Auth.swift` (one shared MSAL app, `activeAccountId` static, per-account
+authority, `addAccount`, `reauthenticateMail(claims:)`, CP1 opt-in), `AccountsModel.swift` (registry, add/forget/
+move/colour/default/remove/switchTo), `AppModel.switchAccount` (lock-style switch), `TrustWiring.wipeAccount`,
+`TrustModel` (one `policy`), `CacheKeyring` per account, `AccountsViews.swift` (Settings, `SidebarAccountsSwitcher`
+only in `MailViews.swift:236`, not in MailShell), `MailboxManager` (shared/delegate mailboxes inside one account).
+**Fails open with two live sessions:** label tenant defaults to the global `MIPMetadata.homeTenantId`
+(GraphMailService:716/730, GraphCalendarService:434/535, LabelProvenance:36, PurviewLabelPolicy:147, MailModel:432,
+OfficeTools/Backend:157); static `Auth.activeAccountId`; claims/reauth state single in `AppLifecycle.shared`;
+`Organise02.shared.searchService`; one compliance engine / `PurviewPolicy.shared`; `trust.policy` for everyone.
+**Not wired:** AccountPolicies, CrossAccountForward, AccountIdentityDefault, UnifiedRows, AIContextScope,
+AccountToolRouter have no app call sites; From picker (`ComposerFromRow`) lists one account; `ComposerState` has no
+account id; `TenantPolicySource` reads one signed document for one tenant.
+
+## 2. Architecture (deviation from ACCOUNTS.md §8 "a MailModel per account" — call out in the PR)
+~40 `.shared` singletons make N MailModels impractical. Instead:
+1. **`AccountSession`** per signed-in account, headless while unlocked: Auth, GraphMailService(accountTenant:),
+   MailStore, MailSync, own CachedLabelPolicyEngine + label tree, TrustPolicy, identities, claims/reauth state, lazy
+   MIP context. No UI singletons. `SessionHub { sessions, focusedId, stores: AccountStores }`.
+2. **One focused account** drives MailModel/AppModel (and calendar). Focus change rebinds MailModel to the open
+   session — no resync; focused-only singletons reset like today.
+3. Cross-account surfaces read sessions only: All Inboxes, unified search, From picker, notifications / menu-bar
+   count, forward gate, agent router.
+4. A row from account B opens in a reader bound to B's session (compliance, policy, body fetch, actions).
+5. Calendar follows the focused account in 0.3 (no merged calendar).
+Singleton buckets (comment in AccountSession.swift): global (A11yPrefs, NUI, MailChrome, MailListUI, MailFocus,
+MailFolderUI, ComposeHost, ReaderTools, OnboardingModel) · account-keyed (MailNotifier, SearchBoxState,
+PurviewPolicy, LicenceRightsStore, AttachmentPreviewStore, InlineImageStore, ListThumbnailStore, MessageWindows,
+ComposeHub) · focused-only, reset on focus change (the rest).
+**Persistence:** registry stays `accounts.sealed`; add optional `lastFocusedId` (decodeIfPresent). Launch focus =
+lastFocusedId ?? default; "Default" = New Message From + where the app goes after a removal; `Auth.activeAccountId`
+becomes a compatibility mirror. Delegated mailboxes stay in their owning account's MailSettings.
+**MSAL:** one shared app, one `Auth` per session with an explicit id (remove the `activeAccountId` fallback for
+non-first construction); account #1 keeps the app authority, others `login.microsoftonline.com/<tid>`; token per
+account×scope already via `MSALSilentTokenParameters(account:)` — every service closure must capture its session's
+Auth. Background sessions never prompt: "Sign in again" badge instead.
+**CAE seam:** claims state moves into the session (`pendingClaims`, `needsInteraction`);
+`AppLifecycle.statusChanged(_:account:)`, `reauthenticate(account:interactive:)`; `Auth.mailToken()` reports via
+`onSession`. CP1 is per app, so it's only correct once every session's mail AND calendar handle claims — **merge
+fix/0.3-cae-sync before concurrent sessions (step 3)**. Expected conflicts: Auth.swift, AppLifecycle.swift,
+GraphCalendarService.swift, CoreSelfTest/main.swift.
+**Stores:** layout unchanged (A8: `<safe>.sqlite`, `<safe>-mail.sqlite`, keyring `<safe>/<purpose>`, trust state
+`acct.<safe>.*`); only AccountSession attaches/detaches stores in `AccountStores`.
+
+## 3. UI (both skins)
+- **Settings → Accounts:** status line (syncing / needs sign-in / needs admin consent + consentURL / wiped), drag
+  reorder, colour menu, per-account policy summary (origin, AI tier, capture, copy-out, cache window), Remove.
+- **Sidebar:** `SidebarAccountGroups` in both sidebars (MailViews:236 and MailShell). >1 account → collapsible
+  groups with colour dot; focused group shows folders; others show Inbox + unread + "Open" (click focuses).
+- **Colour:** dot/bar on All Inboxes and search rows, From items, reader/composer headers, window titles; account
+  name as notification subtitle.
+- **Switching:** ⌘⌥1…9, View → Account, sidebar. Window `sharingType` from `windowAllowsCapture(visible:)`,
+  recomputed at `CompliantCalendarApp.swift:344` when the visible set changes.
+- **Delegate mode:** "Delegate for" subsection per account; with Persona `.assistant` principals' inboxes join All
+  Inboxes, From defaults to send-on-behalf via ReplyIdentity. Managing delegate permissions: no Graph API → stays
+  Partial.
+
+## 4. Cross-account rules
+- **Policy per tenant:** `TenantPolicySource.load(forTenant:)` — the same signed document format, keyed by tenant
+  (managed prefs dict or `trust-policy.<tid>.json(.sig)`), verified against that tenant's pinned keys, anti-rollback
+  per tenant; none → today's single device document; not loaded → `AccountPolicies.fallback` (never looser).
+  *(Owner to confirm the keyed format before step 3.)*
+- **Rows:** `AccountTagged<MailMessage>`; shielding/redaction/labels by the row's own account and engine; label tree
+  not synced → row locked.
+- **All Inboxes:** `UnifiedInbox.page(stores:before: AccountCursor?, limit:)`, order received → account id → message
+  id; dedup per (account, id).
+- **Search:** each account's index with its own blind-index key, merged with `UnifiedRows.merge`, shielded per row;
+  `MailSearchScope.allAccounts`; recents per account (all-accounts recents in memory only).
+- **AI (A5):** every context builder takes `account:` and goes through `AIContextScope.filter`; agent from All Inboxes
+  needs a one-account selection ("Select messages from one account"); in-app agent uses `AccountToolRouter`.
+- **Forward / From (A7):** `ComposerState.sourceAccountId` + `sendingAccountId`; grouped From picker; on From change
+  and at send `CrossAccountForward.evaluate` → `.block` disables Send with reason, `.confirm` needs one acceptance
+  per draft; attachments of the original same verdict; draft created in the sending account; label floor only within
+  one tenant. Reply default `AccountIdentityDefault.replyIdentity(receivedBy:)` then `ReplyIdentity.pick`.
+- **Notifications:** keyed by account, redacted per account policy, counts summed.
+- **Multi-select copy / drag-out:** only if `allowsCopyOut(accounts:)`.
+
+## 5. Wipe / revoke one account
+Any wipe first `sessions[id]?.close(purgeMemory: true)` (stop MailSync, detach store, drop keyed singleton entries,
+discard that account's open composers with a toast, release MIP), then `accountWipeExecutor(id).wipe`.
+`msalRemover` uses the target session's Auth. Enforcement and the wipe-group check iterate all sessions with
+`policies.policy(for:)`; `sessionLock` keyed by account (locked account hidden in mixed views, others keep running).
+App lock (Touch ID / idle) stays global. Remove from Settings = same path, reason "removed", no tombstone.
+
+## 6. Migration
+`AccountMigration` already keeps id / files / keys (no copy, no resync). Sync storm: focused session first, others
+sequentially after its first pass, global `ThrottleMonitor` budget; background sessions delta Inbox + Sent, backfill
+only when idle. New optional fields only (registry version key). `homeTenantId` global kept write-only for the
+focused account until step 1 removes its readers.
+
+## 7. Steps (each builds, CoreSelfTest green, l10n DE/FR/IT in the same step)
+1. **Remove the label-tenant default:** no defaults in LabelProvenance (`LabelScope { tenant(String), none }`),
+   GraphCalendarService, GraphMailService, Accounts:277, groups service, PurviewLabelPolicy:147, MailModel:432,
+   OfficeTools/Backend:157. Test T1.
+2. **Extract `AccountSession` + `SessionHub`** (still one live session); MailModel `attach(session:)`; Auth reports via
+   `onSession`; AppLifecycle per account. **CAE merge point.**
+3. **Concurrent sessions + per-account policy:** `TrustCore/TenantPolicies.swift`, `TrustModel.policies`,
+   per-session TrustWiring, staggered open after unlock, focus rebind, AccountsModel `focus`/`lastFocusedId`, keyed
+   singletons, window sharing. Tests T3, T8, T10.
+4. **All Inboxes + unified search:** `UnifiedInbox.page(accounts:)`, `AccountCursor`, `.allAccounts`,
+   `UnifiedRows.mergePage/visible`, SearchBoxState keyed, reader resolves the session from the row, row account
+   bar/dot. Tests T2, T4.
+5. **From across accounts + forward gate:** Verdict as reason codes + arguments (localised in the app, no English in
+   MailCore), `fromChoices(sessions:)`, ComposerState ids, grouped picker, block banner, confirm sheet, header chip.
+   Tests T6, T7.
+6. **Sidebar groups, Settings, delegate subsection, agent router, AIContextScope at every builder, ⌘⌥1…9.**
+   Tests T5, T11.
+7. **Docs:** ACCOUNTS.md §8 (phase 1b + deviation), BACKLOG §4, CLICK-THROUGH-0.3 "Accounts".
+
+## 8. Tests (Accounts03Tests.swift)
+T1 label tenant without globals · T2 cross-account keyset paging incl. same id in two stores · T3 per-tenant policy
+load, wrong-key rejection, per-tenant anti-rollback · T4 capture/copy-out most-restrictive, row shielding per account
+(regression for "no strictest-wins") · T5 AIContextScope + router refusal · T6 forward gate reason codes (same tenant
+allow, cross-tenant unlabelled allow, unprotected label → labelled, protected / unknown id / rpmsg / foreignProtected
+→ block) · T7 From choices and reply default · T8 wipe isolation on a temp dir · T9 registry v2 decode + legacy
+migration ids · T10 `SessionSyncPlan.order` · T11 `NotificationText.render(_:policy:)` · T12 l10n via L10n02.
+
+## 9. l10n
+~40 keys (group headers, Open, status, All accounts, one-account selection, From headers, the four gate messages with
+positional `%1$@ %2$@`, Send anyway? / Don't send, policy summary rows, "Account %lld"; plurals "%lld accounts",
+"%lld unread"). Swiss German, no ß.
+
+## 10. Needs a second real tenant (→ CLICK-THROUGH-0.3 §Accounts)
+1 add tenant B: consent / admin-consent URL, incremental consent · 2 tenant-scoped silent authority across restart,
+shared cache without collisions · 3 label provenance live, foreignProtected, MIP with B's RMS · 4 forward gate end to
+end with real B labels · 5 CAE: revoke B while A stays live; CP1 with both tenants' CA · 6 per-tenant signed policy
+via B's MDM · 7 wipe-group check in B · 8 delegate mailbox of a B principal, send-on-behalf Sent placement · 9
+throttling with two tenants · 10 B2B guest: distinct homeAccountId or not (decides `Account.id` uniqueness).
+Same-tenant second account covers concurrency, isolation, merge, From grouping, same-tenant gate, router, and the
+0.2 → 0.3 migration (copy the support folder, check mtimes, no full resync).
