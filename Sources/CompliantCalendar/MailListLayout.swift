@@ -20,6 +20,7 @@ struct MailListViewMenu: View {
             .keyboardShortcut("k", modifiers: [.command, .option])
         Toggle(L("Show Sensitivity Labels in List"), isOn: $a.prefs.showLabelChips)
         UI02ViewMenuItems(model: model)   // UI02: Attachment Previews in List, Customise Toolbar…
+        ContextPanelMenuItem()   // CONTEXT-HOOK: View ▸ Show / Hide Context Panel (⌥⌘I)
         Divider()
     }
 }

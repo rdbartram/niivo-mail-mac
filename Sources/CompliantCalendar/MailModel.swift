@@ -786,6 +786,7 @@ final class MailModel {
             p = p.merged(with: ConversationHub.shared.livePolicy(mail: self))   // THREAD-HOOK: every expanded member's live policy
         }
         p = p.merged(with: StoryHub.shared.screenPolicy(readerId: reader?.header.id))   // STORY-HOOK: Related strip
+        p = p.merged(with: ContextPanelHub.shared.screenPolicy)   // CONTEXT-HOOK: what the visible context panel shows
         for c in openComposers {   // COMPOSE2: every open draft (pane + windows)
             p = p.merged(with: labelPolicy(labelId: c.labelId))
             if let o = c.original { p = p.merged(with: policy(for: o, mailbox: store?.mailbox(forFolder: o.folderId) ?? "me")) }

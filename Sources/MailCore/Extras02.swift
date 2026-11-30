@@ -314,6 +314,8 @@ public struct SettingsExport: Codable, Sendable, Equatable {
     public struct View: Codable, Sendable, Equatable {
         public var pane: String?, density: String?, previewLines: Int?, readerZoom: Double?
         public var cleanList: Bool?, showLabelChips: Bool?, language: String?
+        /// Optional: exports made before 0.3 don't carry it (the import then leaves the Mac's setting alone).
+        public var contextPanel: Bool?
         public init() {}
     }
     /// The hover strip + swipe actions (the app has no customisable window toolbar).
@@ -345,6 +347,7 @@ public struct SettingsExport: Codable, Sendable, Equatable {
         var vw = View()
         vw.pane = v.pane.rawValue; vw.density = v.density.rawValue; vw.previewLines = v.previewLines; vw.readerZoom = v.readerZoom
         vw.cleanList = v.cleanList; vw.showLabelChips = v.showLabelChips; vw.language = v.language.rawValue
+        vw.contextPanel = v.contextPanel
         e.view = vw
         var tb = Toolbar()
         tb.stripActions = v.stripActions.map(\.rawValue); tb.swipeLeft = v.swipeLeft.rawValue; tb.swipeRight = v.swipeRight.rawValue
@@ -422,6 +425,7 @@ public struct SettingsExport: Codable, Sendable, Equatable {
             if let z = x.readerZoom { v.readerZoom = MailViewPreferences.clampZoom(z) }
             if let b = x.cleanList { v.cleanList = b }
             if let b = x.showLabelChips { v.showLabelChips = b }
+            if let b = x.contextPanel { v.contextPanel = b }
         }
         if let t = toolbar {
             if let a = t.stripActions {
