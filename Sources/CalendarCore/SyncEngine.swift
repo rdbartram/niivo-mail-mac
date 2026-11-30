@@ -90,9 +90,27 @@ public actor SyncEngine {
         do { try await reauthenticate(claims); return true } catch { return false }
     }
 
+    private var wakeScheduled = false
+
+    /// Nothing else re-runs the calendar round on a timer: wake once when Retry-After has passed, so the status clears
+    /// and queued writes go out without a click.
+    private func scheduleWakeAfterThrottle() {
+        guard !wakeScheduled, let t = throttledUntil else { return }
+        wakeScheduled = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(1, t.timeIntervalSinceNow + 1)))
+            await self?.wakeAfterThrottle()
+        }
+    }
+
+    private func wakeAfterThrottle() async {
+        wakeScheduled = false
+        await syncNow()   // still throttled (a later Retry-After) → re-schedules itself
+    }
+
     public func syncNow() async {
         if let t = throttledUntil {
-            if t > Date() { set(.throttled(until: t, lastSync: lastSync)); return }
+            if t > Date() { set(.throttled(until: t, lastSync: lastSync)); scheduleWakeAfterThrottle(); return }
             throttledUntil = nil
         }
         await round(retryAuth: true)
@@ -111,8 +129,10 @@ public actor SyncEngine {
                 try store.replace(labels: labels)
                 compliance.update(labels: labels, synced: true)
                 labelSyncIssue = nil
-            } catch where Self.stopsRound(error) {
-                throw error
+            } catch let e as ServiceError where e == .offline || e.isAuth {
+                // Offline / refused token end the round. A throttled label list (a separate workload) stays
+                // non-fatal like any other label failure.
+                throw e
             } catch {
                 compliance.update(labels: (try? store.labels()) ?? [], synced: false)
                 labelSyncIssue = String(describing: error)
@@ -164,6 +184,7 @@ public actor SyncEngine {
         } catch ServiceError.throttled(let until) {
             throttledUntil = max(until, throttledUntil ?? until)
             set(.throttled(until: throttledUntil!, lastSync: lastSync))
+            scheduleWakeAfterThrottle()
         } catch let e as ServiceError where e.isAuth {
             // LIFECYCLE-HOOK: calendar side of the CAE claims challenge (mail: AppLifecycle.statusChanged). One silent
             // re-auth with the claims, then the round again (outbox first); a second refusal shows "Sign in again".

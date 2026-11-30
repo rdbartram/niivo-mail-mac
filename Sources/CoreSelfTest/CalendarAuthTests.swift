@@ -8,12 +8,18 @@ import MailCore
 private final class CalAuthState: @unchecked Sendable {
     private let lock = NSLock()
     private var gen = 0, _reauths: [String?] = [], _posts: [String] = []
+    /// Tokens of an earlier generation than this are refused (a CAE revocation of the tokens issued so far).
+    private var _refuseBelow = 1
     /// true: every token is refused (the re-auth doesn't help). false: only the pre-re-auth token is.
     var alwaysRefuse = false
     var claimsHeader = true
     var throttle: String?
 
     func token() -> String { lock.withLock { "tok-\(gen)" } }
+    func refused(_ auth: String) -> Bool {
+        lock.withLock { Int(auth.replacingOccurrences(of: "Bearer tok-", with: "")).map { $0 < _refuseBelow } ?? true }
+    }
+    func revokeCurrent() { lock.withLock { _refuseBelow = gen + 1 } }
     func reauth(_ claims: String?) { lock.withLock { _reauths.append(claims); gen += 1 } }
     func post(_ auth: String) { lock.withLock { _posts.append(auth) } }
     var reauths: [String?] { lock.withLock { _reauths } }
@@ -34,7 +40,7 @@ func runCalendarAuthTests() async {
         let path = req.url!.path, method = req.httpMethod ?? "GET"
         let auth = req.value(forHTTPHeaderField: "Authorization") ?? ""
         if let t = st.throttle { return (429, ["Retry-After": t], #"{"error":{"code":"TooManyRequests"}}"#) }
-        if st.alwaysRefuse || auth == "Bearer tok-0" {
+        if st.alwaysRefuse || st.refused(auth) {
             if method == "POST", path.hasSuffix("/events") { st.post(auth) }
             return (401, st.claimsHeader ? ["WWW-Authenticate": challenge] : [:], #"{"error":{"code":"InvalidAuthenticationToken"}}"#)
         }
@@ -80,6 +86,23 @@ func runCalendarAuthTests() async {
         check(try await sync.pendingCount() == 0 && (try store.event(id: "srv1")) != nil, "pending write not lost: POSTed after re-auth, server copy cached")
         check({ if case .idle = s { return true }; return false }(), "status healthy after the retried round (\(s))")
     } catch { check(false, "claims-challenge stub threw \(error)") }
+
+    // 1b. The real edit path: create → kick → refused flush → the round re-authenticates and sends it.
+    do {
+        let store = try mkStore()
+        try store.upsert(calendars: [prim])
+        let sync = SyncEngine(service: svc, store: store, compliance: CachedLabelPolicyEngine(), onChange: { _ in },
+                              reauthenticate: { claims in st.reauth(claims) })
+        await sync.syncNow()
+        st.revokeCurrent()
+        let before = st.reauths.count
+        let t = Date()
+        let d = EventDraft(calendarId: "prim", subject: "Edit after revocation", start: t, end: t.addingTimeInterval(1800))
+        _ = try await sync.create(d)
+        for _ in 0..<200 where try await sync.pendingCount() > 0 { try await Task.sleep(for: .milliseconds(20)) }
+        check(try await sync.pendingCount() == 0 && st.reauths.count - before == 1,
+              "create → kick → claims 401 → one silent re-auth → write sent (\(st.reauths.count - before) re-auth)")
+    } catch { check(false, "kick-path stub threw \(error)") }
 
     // 2. A token that keeps being refused: no loop, the write stays queued, the status asks for sign-in with the claims.
     do {
