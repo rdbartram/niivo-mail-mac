@@ -72,8 +72,8 @@ final class ProtectedContentCoordinator {
     /// (decrypted / not permitted) for this session; failures are re-attempted on the next open.
     func open(itemId: String, mailbox: String = "me", kind: RPMSGFetcher.Kind = .message, force: Bool = false) {
         guard Self.isEnabled else {
-            store.states[itemId] = .unavailable(reason: "Decrypting protected messages is turned off on this Mac "
-                                                + "(Settings → Mail → Protected messages). Open it in Outlook.")
+            store.states[itemId] = .unavailable(reason: L("Decrypting protected messages is turned off on this Mac (Settings → Mail → Protected messages). Open it in Outlook."))
+                                                
             return
         }
         if !force {
@@ -84,7 +84,7 @@ final class ProtectedContentCoordinator {
         }
         guard !inFlight.contains(itemId) else { return }
         guard let user = userEmail(), !user.isEmpty else {
-            store.states[itemId] = .unavailable(reason: "Sign in again to open protected content.")
+            store.states[itemId] = .unavailable(reason: L("Sign in again to open protected content."))
             return
         }
         inFlight.insert(itemId)
@@ -136,21 +136,21 @@ final class ProtectedContentCoordinator {
     static func state(for f: ProtectedOpenFailure) -> ProtectedBodyState {
         switch f {
         case .bridgeUnavailable:
-            return .unavailable(reason: "Protected-message support (MIP SDK) isn't installed in this build. Open it in Outlook.")
+            return .unavailable(reason: L("Protected-message support (MIP SDK) isn't installed in this build. Open it in Outlook."))
         case .retryable:
-            return .retryable(reason: "Couldn't reach Rights Management or download the protected content. Check your connection and try again.")
+            return .retryable(reason: L("Couldn't reach Rights Management or download the protected content. Check your connection and try again."))
         case .needsAccess:
-            return .needsAccess(reason: "niivo mail needs your permission to use Azure Rights Management.")
+            return .needsAccess(reason: L("niivo mail needs your permission to use Azure Rights Management."))
         case .claimsChallenge:
-            return .unavailable(reason: "Your organisation requires an extra sign-in for this item. Open it in Outlook.")
+            return .unavailable(reason: L("Your organisation requires an extra sign-in for this item. Open it in Outlook."))
         case .accessDenied:
-            return .unavailable(reason: "Your account can't use Rights Management. Open it in Outlook.")
+            return .unavailable(reason: L("Your account can't use Rights Management. Open it in Outlook."))
         case .unsupportedBody:
-            return .unavailable(reason: "This protected message uses a format the app can't show yet. Open it in Outlook.")
+            return .unavailable(reason: L("This protected message uses a format the app can't show yet. Open it in Outlook."))
         case .notFound:
-            return .unavailable(reason: "The protected content wasn't found on the server. Open it in Outlook.")
+            return .unavailable(reason: L("The protected content wasn't found on the server. Open it in Outlook."))
         case .other(let code):
-            return .retryable(reason: "Couldn't open this protected item here (\(code)).")
+            return .retryable(reason: L("Couldn't open this protected item here (%@).", code))
         }
     }
 

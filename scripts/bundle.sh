@@ -107,7 +107,29 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleTypeRole</key><string>Viewer</string>
     <key>LSHandlerRank</key><string>Alternate</string>
     <key>LSItemContentTypes</key><array><string>com.apple.ical.ics</string></array>
+  </dict><dict>
+    <key>CFBundleTypeName</key><string>Email Message</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>LSHandlerRank</key><string>Alternate</string>
+    <key>LSItemContentTypes</key><array><string>com.apple.mail.email</string><string>public.email-message</string></array>
   </dict></array>
+  <key>NSServices</key><array>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Mail Selection with niivo</string></dict>
+      <key>NSMessage</key><string>mailSelection</string>
+      <key>NSPortName</key><string>niivo mail</string>
+      <key>NSRequiredContext</key><dict/>
+      <key>NSSendTypes</key><array><string>public.utf8-plain-text</string><string>NSStringPboardType</string><string>public.file-url</string><string>NSFilenamesPboardType</string></array>
+      <key>NSSendFileTypes</key><array><string>public.item</string></array>
+    </dict>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Add to niivo Calendar</string></dict>
+      <key>NSMessage</key><string>addToCalendar</string>
+      <key>NSPortName</key><string>niivo mail</string>
+      <key>NSRequiredContext</key><dict/>
+      <key>NSSendTypes</key><array><string>public.utf8-plain-text</string><string>NSStringPboardType</string></array>
+    </dict>
+  </array>
 </dict></plist>
 PLIST
 
@@ -131,6 +153,14 @@ if [[ -n "${SIGN_IDENTITY:-}" && -n "${TEAM_ID:-}" ]]; then
 ENTPLIST
   # A provisioning profile authorising these entitlements may be required (UNVERIFIED for Developer ID on macOS 27).
   if [[ -n "${PROFILE:-}" ]]; then cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"; fi
+  # On-device embedding model (multilingual-e5-small, MIT; scripts/build-e5.sh). Without it the app falls back to
+  # NLEmbedding. vendor/ is gitignored.
+  if [[ -d vendor/e5/e5-small.mlmodelc && -f vendor/e5/e5-vocab.bin ]]; then
+    rm -rf "$APP/Contents/Resources/e5"; mkdir -p "$APP/Contents/Resources/e5"
+    cp -R vendor/e5/e5-small.mlmodelc vendor/e5/e5-vocab.bin vendor/e5/LICENSE "$APP/Contents/Resources/e5/"
+  else
+    echo "warning: vendor/e5 missing (run scripts/build-e5.sh) — Related/semantic search fall back to NLEmbedding" >&2
+  fi
   # MIP SDK (decryption): bundle the bridge + the four redistributable SDK dylibs (vendor/mip/sdk/redist.txt) into
   # Contents/Frameworks and sign them with our identity, so the hardened runtime's library validation accepts them.
   # Skipped when the SDK isn't checked out (vendor/ is gitignored). Licence: see docs/MIP.md before any distribution.

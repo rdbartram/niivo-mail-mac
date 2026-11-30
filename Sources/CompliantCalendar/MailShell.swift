@@ -151,6 +151,7 @@ struct MailShellView: View {
         .toolbar(.hidden, for: .windowToolbar)
         .background { OpenMessageKey() }
         .background { QuickStepKeys() }   // ORG2-HOOK: ^⇧1–9
+        .dropDestination(for: URL.self) { urls, _ in EMLViewer.drop(urls, app: app) }   // READER02-HOOK: .eml dropped on Mail
     }
 
     // GROUPS-HOOK: a selected M365 group replaces the message list + reader.
@@ -165,7 +166,7 @@ struct MailShellView: View {
 
     // The inline mail composer lives in ReaderView: it wins over the group reader.
     @ViewBuilder private var reader: some View {
-        if app.mail.groups.isActive && app.mail.composer == nil { GroupReaderView() } else { ReaderView() }
+        if app.mail.groups.isActive && app.mail.composer == nil { GroupReaderView() } else { ReaderView().safeAreaInset(edge: .bottom, spacing: 0) { Org02ReaderNoteBar() } }   // ORG02: private note
     }
 }
 
@@ -192,7 +193,6 @@ struct MailHeaderBar: View {
         let mail = app.mail
         let chrome = MailChrome.shared
         @Bindable var m = mail
-        let hasSel = mail.selectedRow != nil
         let n = chrome.marked.count
         HStack(spacing: 10) {
             if !deskTile.inTile {   // DESK-HOOK: a Desk tile has no traffic lights and no section tabs (the rail switches)
@@ -206,7 +206,7 @@ struct MailHeaderBar: View {
             NIconButton("person.2", label: L("People"), help: L("People directory (⌃⌘5)")) { KnowledgeHub.shared.openDirectory(openWindow: openWindowPeople) }   // PEOPLE2-HOOK
             NIconButton("sidebar.left", label: L("Show or hide mailboxes"), isOn: chrome.sidebarVisible ? nil : false) { chrome.sidebarVisible.toggle() }
             VStack(alignment: .leading, spacing: 0) {
-                Text(mail.selectedFolder?.displayName ?? "Mail").font(skin.sans(15)).tracking(skin.titleTrack(15)).foregroundStyle(skin.ink).lineLimit(1)
+                Text(mail.selectedFolder?.displayName ?? L("Mail")).font(skin.sans(15)).tracking(skin.titleTrack(15)).foregroundStyle(skin.ink).lineLimit(1)
                 MonoLabel(MailboxDisplay.title(mail.selectedMailbox), size: NV.Size.labelSm).lineLimit(1)
             }
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
@@ -238,11 +238,7 @@ struct MailHeaderBar: View {
             MailSyncBadge()
             HStack(spacing: 2) {
                 NIconButton("square.and.pencil", label: L("New message"), help: L("New message (C or ⌘N)")) { mail.run(.compose) }
-                NIconButton("arrowshape.turn.up.left", label: L("Reply"), help: L("Reply (R)")) { mail.run(.reply) }.disabled(!hasSel || n > 1)
-                NIconButton("archivebox", label: L("Archive"), help: L("Archive (E)")) { chrome.run(.archive, mail: mail) }.disabled(!hasSel)
-                NIconButton("trash", label: L("Delete"), help: L("Delete (#)")) { chrome.run(.delete, mail: mail) }.disabled(!hasSel)
-                NIconButton("flag", label: L("Flag"), help: L("Flag (S)")) { chrome.run(.flag, mail: mail) }.disabled(!hasSel)
-                NIconButton("clock", label: L("Snooze"), help: L("Snooze (H)")) { mail.run(.snooze) }.disabled(!hasSel || n > 1)
+                UI02ToolbarActions(brand: true)   // UI02: customisable actions (UI02Toolbar.swift)
                 NIconButton("bubble.left.and.bubble.right", label: L("Group by conversation"), help: L("Group by conversation (⇧T)"),
                             isOn: mail.groupConversations) { mail.groupConversations.toggle() }
                 StoryModeButton()   // STORY-HOOK
@@ -279,6 +275,7 @@ struct NiivoSidebar: View {
                     TodaySidebarRow()   // TODAY-HOOK: Today beside the Inbox (TodayViews.swift)
                     FavouritesSidebarBlock()   // ORG2-HOOK: folders, groups, people, categories, smart views, trays (MailOrg2Views.swift)
                     SmartViewsSidebarBlock()   // SMART VIEWS + unified inbox (MailOrganiseViews.swift)
+                    Org02SidebarBlock()   // ORG02: Screener, Feed, Paper Trail, Search Folders (Organise02Views.swift)
                     ForEach(Array(mail.mailboxes.enumerated()), id: \.element) { i, mb in
                         mailboxHeader(mb, index: i + 1).mailboxHeaderMenu(mb)   // MAILBOXES-HOOK
                         MailboxErrorRow(mailbox: mb)
@@ -315,8 +312,8 @@ struct NiivoSidebar: View {
             HStack(spacing: 8) {
                 NiivoWordmark(size: 15, blinks: false, color: skin.ink).accessibilityHidden(true)
                 Spacer()
-                MonoLabel(app.trust.policy.profile == .byod ? "BYOD" : "Managed", size: NV.Size.labelSm)
-                    .help(app.trust.policy.profile == .byod ? "Personal Mac (BYOD) policy" : "Managed Mac policy")
+                MonoLabel(app.trust.policy.profile == .byod ? "BYOD" : L("Managed"), size: NV.Size.labelSm)
+                    .help(app.trust.policy.profile == .byod ? L("Personal Mac (BYOD) policy") : L("Managed Mac policy"))
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .hairline(skin, edge: .top)
@@ -343,7 +340,7 @@ struct NiivoSidebar: View {
             MonoLabel(MailboxDisplay.title(mb), color: skin.ink, wide: true, weight: .medium).lineLimit(1)
                 .contentShape(Rectangle()).onTapGesture { mail.mailboxManager.toggleCollapsed(mb) }
             if let mode = mail.settings.identities.first(where: { $0.mailbox == mb && mb != "me" })?.mode {
-                MonoLabel(mode == .sendAs ? "Shared" : "Delegate", size: NV.Size.labelSm)
+                MonoLabel(mode == .sendAs ? L("Shared") : L("Delegate"), size: NV.Size.labelSm)
             }
             Spacer(minLength: 0)
             if mb != "me" {
@@ -351,8 +348,8 @@ struct NiivoSidebar: View {
                     NSymbol(pinned ? "pin.fill" : "pin", size: 10).font(.system(size: 10, weight: .light)).foregroundStyle(pinned ? skin.ink : skin.muted)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(pinned ? "Unpin mailbox" : "Pin mailbox")
-                .help(pinned ? "Pinned: syncs in the background. Click to unpin." : "Pin to sync in the background")
+                .accessibilityLabel(pinned ? L("Unpin mailbox") : L("Pin mailbox"))
+                .help(pinned ? L("Pinned: syncs in the background. Click to unpin.") : L("Pin to sync in the background"))
             }
         }
         .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 6)
@@ -396,12 +393,12 @@ struct PostUnlockSync: View {
         if calSyncing || mailOpening {
             HStack(spacing: 5) {
                 NiivoCursor(size: 7, color: skin.muted)
-                MonoLabel(mailOpening ? "Opening mail" : "Syncing", size: NV.Size.labelSm)
+                MonoLabel(mailOpening ? L("Opening mail") : L("Syncing"), size: NV.Size.labelSm)
             }
             .fixedSize()
-            .help(mailOpening ? "Mail is opening in the background — cached content is already usable" : "Calendar syncing in the background")
+            .help(mailOpening ? L("Mail is opening in the background — cached content is already usable") : L("Calendar syncing in the background"))
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(mailOpening ? "Opening mail" : "Syncing")
+            .accessibilityLabel(mailOpening ? L("Opening mail") : L("Syncing"))
         }
     }
 }

@@ -52,16 +52,16 @@ final class MailboxManager {
     func allowDirectoryLookup() async {
         guard let grantDirectory else { return }
         do { try await grantDirectory(); scheduleSearch() }
-        catch { self.error = "Directory lookup wasn't allowed. You can still type the full address." }
+        catch { self.error = L("Directory lookup wasn't allowed. You can still type the full address.") }
     }
 
     /// Validate access (`GET /users/{address}/mailFolders/inbox`) before anything is added, then persist + open.
     @discardableResult
     func add() async -> Bool {
-        guard let mail, let sync = mail.sync, let directory else { error = "Mail isn't ready yet. Try again in a moment."; return false }
+        guard let mail, let sync = mail.sync, let directory else { error = L("Mail isn't ready yet. Try again in a moment."); return false }
         guard let addr = MailboxAddress.normalise(query) else { error = MailboxAccessError.invalidAddress.message; return false }
-        if mail.mailboxes.contains(where: { $0.lowercased() == addr }) { error = "That mailbox is already in the sidebar."; return false }
-        if addr == mail.me?.address.lowercased() { error = "That's your own mailbox."; return false }
+        if mail.mailboxes.contains(where: { $0.lowercased() == addr }) { error = L("That mailbox is already in the sidebar."); return false }
+        if addr == mail.me?.address.lowercased() { error = L("That's your own mailbox."); return false }
         validating = true; error = nil
         defer { validating = false }
         let v: MailboxValidation

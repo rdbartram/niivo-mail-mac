@@ -18,11 +18,11 @@ struct EventInspector: View {
           if !p.redactDetails, let url = event.onlineMeetingURL {
               HStack {
                   Button { MeetingLauncher.join(url) } label: {
-                      NLabel("Join \(MeetingProvider(url: url).displayName)", systemImage: "video.fill").frame(maxWidth: .infinity)
+                      NLabel(L("Join %@", MeetingProvider(url: url).displayName), systemImage: "video.fill").frame(maxWidth: .infinity)
                   }
                   .modifier(BrandButton(kind: .primary, prominent: true))
                   .keyboardShortcut("j", modifiers: [.command])
-                  .help("Opens in \(MeetingLauncher.handlerName(for: url)) (⌘J)")
+                  .help(L("Opens in %@ (⌘J)", MeetingLauncher.handlerName(for: url)))
               }
               .padding([.horizontal, .top], 18)
           }
@@ -30,24 +30,25 @@ struct EventInspector: View {
               HStack(spacing: 8) {
                   if model.canEdit(event) {
                       // niivo: edit title / time / location right here; pop out to the full editor from there.
-                      Button { if model.theme.brand { InlineEventEdit.shared.begin(event) } else { model.edit(event) } } label: { NLabel("Edit", systemImage: "pencil") }
-                          .modifier(BrandButton()).help(model.theme.brand ? "Edit here — ⇧⌘P for the full editor" : "Edit (⌘E)")
+                      Button { if model.theme.brand { InlineEventEdit.shared.begin(event) } else { model.edit(event) } } label: { NLabel(L("Edit"), systemImage: "pencil") }
+                          .modifier(BrandButton()).help(model.theme.brand ? L("Edit here — ⇧⌘P for the full editor") : L("Edit (⌘E)"))
                   }
                   EventRSVPButtons(event: event)   // READER2-HOOK: accept / tentative / propose (ReaderActions2.swift)
                   if model.canRemove(event) {
                       let mode = model.removeMode(for: event)
                       Button(role: .destructive) { model.askRemove(event) } label: {
-                          NLabel(mode == .cancel ? "Cancel Meeting" : (mode == .decline ? "Decline" : "Delete"),
+                          NLabel(mode == .cancel ? L("Cancel Meeting") : (mode == .decline ? L("Decline") : L("Delete")),
                                  systemImage: mode == .delete ? "trash" : "xmark.circle")
                       }
                       .modifier(BrandButton(kind: .danger)).help("⌘⌫")
                   }
                   Spacer()
-                  if event.pendingSync { NLabel("Waiting to sync", systemImage: "clock.arrow.circlepath").font(.caption).foregroundStyle(.orange) }
+                  if event.pendingSync { NLabel(L("Waiting to sync"), systemImage: "clock.arrow.circlepath").font(.caption).foregroundStyle(.orange) }
               }
               .controlSize(.small)
               .padding(.horizontal, 18).padding(.top, 10)
           }
+          EventInspectorExtras(event: event, policy: p)   // CAL02-HOOK: Export .ics, Brief me, overlay tag
           if model.theme.brand, InlineEventEdit.shared.eventId == event.id, model.canEdit(event) {
               InlineEventEditor(event: event).padding(.horizontal, 18).padding(.top, 10)
           }
@@ -57,16 +58,16 @@ struct EventInspector: View {
                 if let h = LabelDisplay.visibleMarking(p, origin: nil) { HeaderMarking(text: h, color: p.label.map { Color(hex: $0.hexColor, fallback: .red) }) }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(p.redactDetails ? "Private appointment" : event.subject)
+                    Text(p.redactDetails ? L("Private appointment") : event.subject)
                         .font(.title2.weight(.semibold))
                     Text(timeRange).foregroundStyle(.secondary)
                     if let cal {
                         HStack(spacing: 6) {
                             OwnerBadge(calendar: cal, tint: model.tint(cal), size: 18)
                             Text(cal.access == .own || cal.name == cal.ownerName ? cal.name : "\(cal.name) · \(cal.ownerName)")
-                            if cal.access == .delegated { Tag("Delegate") }
-                            if !cal.canEdit { Tag("View only") }
-                            if event.seriesMasterId != nil { Tag("Repeats") }
+                            if cal.access == .delegated { Tag(L("Delegate")) }
+                            if !cal.canEdit { Tag(L("View only")) }
+                            if event.seriesMasterId != nil { Tag(L("Repeats")) }
                         }
                         .font(.callout)
                     }
@@ -74,7 +75,7 @@ struct EventInspector: View {
 
                 if !p.redactDetails {
                     if let loc = event.location { row("mappin.and.ellipse", loc) }
-                    if let org = event.organizer { row("person.crop.circle", "Organiser: \(org)") }
+                    if let org = event.organizer { row("person.crop.circle", L("Organiser: %@", org)) }
                 }
 
                 Divider()
@@ -82,7 +83,7 @@ struct EventInspector: View {
 
                 if !event.attendees.isEmpty && !p.redactDetails {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Attendees").font(.headline)
+                        Text(L("Attendees")).font(.headline)
                         ForEach(event.attendees, id: \.address) { a in
                             HStack {
                                 NSymbol(icon(for: a.response)).foregroundStyle(.secondary)
@@ -92,7 +93,7 @@ struct EventInspector: View {
                         }
                     }
                 } else if !p.allowOfflineDetails && !p.redactDetails {
-                    Text("Attendees aren't stored on this Mac for this label.").font(.caption).foregroundStyle(.secondary)
+                    Text(L("Attendees aren't stored on this Mac for this label.")).font(.caption).foregroundStyle(.secondary)
                 }
 
                 ControlsSummary(policy: p)
@@ -110,7 +111,7 @@ struct EventInspector: View {
 
     @ViewBuilder private func bodySection(_ p: ContentPolicy) -> some View {
         if p.redactDetails {
-            Notice(icon: "lock.fill", text: "Marked private by the owner. Details are hidden for delegates and shared viewers.")
+            Notice(icon: "lock.fill", text: L("Marked private by the owner. Details are hidden for delegates and shared viewers."))
         } else if p.bodyIsProtected {
             let pc = model.protectedContent, id = event.id
             let cal = model.calendars.first { $0.id == event.calendarId }
@@ -127,16 +128,15 @@ struct EventInspector: View {
             }
         } else if let b = event.bodyPreview, !b.isEmpty {
             Text(b).font(.callout)
-                .task(id: event.id) { await PurviewEventPolicy.probe(event, model: model) }   // PURVIEW-HOOK
+                .task(id: event.id) { if !OverlayCalendar.isOverlay(event) { await PurviewEventPolicy.probe(event, model: model) } }   // PURVIEW-HOOK (CAL02: never for overlay ids)
         } else if case .unknown = p.labelState {
-            Notice(icon: "questionmark.diamond", text: "This item's label isn't in your synced policy. Content is restricted until policy syncs.")
+            Notice(icon: "questionmark.diamond", text: L("This item's label isn't in your synced policy. Content is restricted until policy syncs."))
         }
     }
 
+    /// CAL02-HOOK: mailbox regional formats (system formats until they're read).
     private var timeRange: String {
-        if event.isAllDay { return event.start.formatted(.dateTime.weekday(.wide).day().month()) + " · all day" }
-        return event.start.formatted(.dateTime.weekday(.wide).day().month().hour().minute())
-            + " – " + event.end.formatted(.dateTime.hour().minute())
+        A11yPrefs.shared.regional.eventRange(start: event.start, end: event.end, allDay: event.isAllDay)
     }
 
     private func row(_ icon: String, _ text: String) -> some View {
@@ -166,8 +166,8 @@ struct LabelBanner: View {
                 Spacer(minLength: 0)
             }
             .help(display == .protectedElsewhere
-                  ? "Encrypted by another organisation. Its rights still apply; its label isn't one of ours."
-                  : "This item carries a sensitivity label that isn't in your organisation's policy. It's handled as restricted.")
+                  ? L("Encrypted by another organisation. Its rights still apply; its label isn't one of ours.")
+                  : L("This item carries a sensitivity label that isn't in your organisation's policy. It's handled as restricted."))
             .accessibilityElement(children: .combine)
         } else {
             banner
@@ -177,7 +177,7 @@ struct LabelBanner: View {
     @ViewBuilder private var banner: some View {
         switch policy.labelState {
         case .unlabeled:
-            HStack { NSymbol("shield"); Text(skin.caps("No sensitivity label")) }
+            HStack { NSymbol("shield"); Text(skin.caps(L("No sensitivity label"))) }
                 .font(skin.brand ? skin.mono(NV.Size.labelSm) : .caption).tracking(skin.track(NV.Size.labelSm)).foregroundStyle(.secondary)
         case .labeled(let l):
             let c = Color(hex: l.hexColor, fallback: .gray)
@@ -185,10 +185,10 @@ struct LabelBanner: View {
                 // Slim single-line bar (Ryan 2026-11-19): colour tick, mono label name, encrypted mark. No fill block.
                 HStack(spacing: 8) {
                     Rectangle().fill(c).frame(width: 2, height: 12)
-                    MonoLabel("Sensitivity", size: 8.5)
+                    MonoLabel(L("Sensitivity"), size: 8.5)
                     Text(l.name).font(skin.mono(9, .medium)).foregroundStyle(skin.ink).lineLimit(1).truncationMode(.tail)
                     if l.hasProtection {
-                        HStack(spacing: 3) { NSymbol("lock.fill", size: 7.5); MonoLabel("Encrypted", size: 8.5, color: skin.ink) }
+                        HStack(spacing: 3) { NSymbol("lock.fill", size: 7.5); MonoLabel(L("Encrypted"), size: 8.5, color: skin.ink) }
                     }
                     Spacer(minLength: 0)
                 }
@@ -196,13 +196,13 @@ struct LabelBanner: View {
                 .overlay(alignment: .bottom) { Rectangle().fill(c.opacity(0.5)).frame(height: 1) }
                 .help(l.tooltip ?? l.name)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Sensitivity: \(l.name)\(l.hasProtection ? ", encrypted" : "")")
+                .accessibilityLabel((l.hasProtection ? L("Sensitivity: %@, encrypted", l.name) : L("Sensitivity: %@", l.name)))
             } else {
                 HStack(spacing: 8) {
                     LabelGlyph(label: l)
                     Text(l.name).font(.callout.weight(.semibold))
                     Spacer()
-                    if l.hasProtection { Tag("Encrypted") }
+                    if l.hasProtection { Tag(L("Encrypted")) }
                 }
                 .padding(10)
                 .background(c.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
@@ -212,19 +212,19 @@ struct LabelBanner: View {
             if skin.brand {
                 HStack(spacing: 8) {
                     NSymbol("questionmark.diamond.fill", size: 10).font(.system(size: 10)).foregroundStyle(skin.danger)
-                    Text("Unknown label — restricted").font(skin.mono(NV.Size.labelSm, .semibold)).foregroundStyle(skin.danger).lineLimit(1)
+                    Text(L("Unknown label — restricted")).font(skin.mono(NV.Size.labelSm, .semibold)).foregroundStyle(skin.danger).lineLimit(1)
                     Text(id).font(skin.mono(9)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                 }
                 .padding(.vertical, 4).padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(Rectangle().strokeBorder(skin.danger, lineWidth: 1))
-                .help("This label isn't in your synced policy: the message is treated as restricted. Label id \(id)")
+                .help(L("This label isn't in your synced policy: the message is treated as restricted. Label id %@", id))
                 .accessibilityElement(children: .combine)
             } else {
                 HStack(spacing: 8) {
                     NSymbol("questionmark.diamond.fill").foregroundStyle(.red)
                     VStack(alignment: .leading) {
-                        Text("Unknown label — restricted").font(.callout.weight(.semibold))
+                        Text(L("Unknown label — restricted")).font(.callout.weight(.semibold))
                         Text(id).font(.caption2.monospaced()).foregroundStyle(.secondary)
                     }
                 }
@@ -250,7 +250,7 @@ struct HeaderMarking: View {
             .foregroundStyle(color ?? (skin.brand ? skin.danger : .red))
             .lineLimit(2).multilineTextAlignment(.center)
             .frame(maxWidth: .infinity).padding(.vertical, 3)
-            .accessibilityLabel("Header marking: \(text)")
+            .accessibilityLabel(L("Header marking: %@", text))
     }
 }
 
@@ -274,15 +274,15 @@ struct ControlsSummary: View {
     var policy: ContentPolicy
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if skin.brand { MonoLabel("Protection in effect", bracket: true) }
-            else { Text("Protection in effect").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+            if skin.brand { MonoLabel(L("Protection in effect"), bracket: true) }
+            else { Text(L("Protection in effect")).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
             // Copy / print / export / forward come from the label's usage rights, not an app rule.
-            item("doc.on.doc", "Copy", policy.allowCopy)
-            item("printer", "Print", policy.allowPrint)
-            item("square.and.arrow.up", "Export / share", policy.allowExport)
-            item("arrowshape.turn.up.right", "Forward", policy.allowForward)
-            item("internaldrive", "Details cached offline", policy.allowOfflineDetails)
-            item("camera.viewfinder", "Screen capture", !policy.preventScreenCapture)
+            item("doc.on.doc", L("Copy"), policy.allowCopy)
+            item("printer", L("Print"), policy.allowPrint)
+            item("square.and.arrow.up", L("Export / share"), policy.allowExport)
+            item("arrowshape.turn.up.right", L("Forward"), policy.allowForward)
+            item("internaldrive", L("Details cached offline"), policy.allowOfflineDetails)
+            item("camera.viewfinder", L("Screen capture"), !policy.preventScreenCapture)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)

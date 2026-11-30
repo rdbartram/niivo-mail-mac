@@ -51,7 +51,7 @@ final class CacheKeyring {
         var context = ctx
         var own: AuthenticatedContext?
         if context == nil {
-            own = await LocalAuthenticationAuthenticator().authenticateContext(reason: "Unlock your mail and calendar cache")
+            own = await LocalAuthenticationAuthenticator().authenticateContext(reason: L("Unlock your mail and calendar cache"))
             guard own != nil else { return false }
             context = own
         }

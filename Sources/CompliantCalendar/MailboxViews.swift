@@ -18,8 +18,8 @@ struct MailboxCollapseToggle: View {
                 .frame(width: 20, height: 20).contentShape(Rectangle())   // the 9 pt glyph alone was too small to hit
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(collapsed ? "Expand \(MailboxDisplay.title(mailbox))" : "Collapse \(MailboxDisplay.title(mailbox))")
-        .help(collapsed ? "Show folders" : "Hide folders")
+        .accessibilityLabel(collapsed ? L("Expand %@", MailboxDisplay.title(mailbox)) : L("Collapse %@", MailboxDisplay.title(mailbox)))
+        .help(collapsed ? L("Show folders") : L("Hide folders"))
     }
 }
 
@@ -30,16 +30,16 @@ struct MailboxHeaderMenu: ViewModifier {
     func body(content: Content) -> some View {
         let m = app.mail.mailboxManager
         content.contextMenu {
-            Button(m.isCollapsed(mailbox) ? "Show Folders" : "Hide Folders") { m.toggleCollapsed(mailbox) }
+            Button(m.isCollapsed(mailbox) ? L("Show Folders") : L("Hide Folders")) { m.toggleCollapsed(mailbox) }
             if mailbox != "me" {
                 Divider()
-                Button("Move Up") { Task { await m.move(mailbox, by: -1) } }.disabled(!m.canMove(mailbox, by: -1))
-                Button("Move Down") { Task { await m.move(mailbox, by: 1) } }.disabled(!m.canMove(mailbox, by: 1))
+                Button(L("Move Up")) { Task { await m.move(mailbox, by: -1) } }.disabled(!m.canMove(mailbox, by: -1))
+                Button(L("Move Down")) { Task { await m.move(mailbox, by: 1) } }.disabled(!m.canMove(mailbox, by: 1))
                 Divider()
-                Button("Remove Mailbox", role: .destructive) { Task { await m.remove(mailbox) } }
+                Button(L("Remove Mailbox"), role: .destructive) { Task { await m.remove(mailbox) } }
             }
             Divider()
-            Button("Add Mailbox…") { m.beginAdd() }
+            Button(L("Add Mailbox…")) { m.beginAdd() }
         }
     }
 }
@@ -74,14 +74,14 @@ struct AddMailboxRow: View {
         let m = app.mail.mailboxManager
         Button { m.beginAdd() } label: {
             if skin.brand {
-                HStack(spacing: 8) { Text("+").font(skin.mono(NV.Size.label)); Text("Add mailbox…").font(skin.sans(NV.Size.body)) }
+                HStack(spacing: 8) { Text("+").font(skin.mono(NV.Size.label)); Text(L("Add mailbox…")).font(skin.sans(NV.Size.body)) }
                     .foregroundStyle(skin.muted).padding(.horizontal, 16).padding(.vertical, 8).contentShape(Rectangle())
             } else {
-                NLabel("Add Mailbox…", systemImage: "plus.circle", size: 13).foregroundStyle(.secondary)
+                NLabel(L("Add Mailbox…"), systemImage: "plus.circle", size: 13).foregroundStyle(.secondary)
             }
         }
         .buttonStyle(.plain)
-        .help("Open a shared or delegated mailbox, or another person's mailbox you have access to")
+        .help(L("Open a shared or delegated mailbox, or another person's mailbox you have access to"))
     }
 }
 
@@ -105,11 +105,11 @@ struct AddMailboxSheet: View {
         let m = app.mail.mailboxManager
         @Bindable var b = m
         VStack(alignment: .leading, spacing: 14) {
-            if skin.brand { MonoLabel("Add mailbox", bracket: true) } else { Text("Add Mailbox").font(.title3.weight(.semibold)) }
-            Text("Type the mailbox's address or search the directory. Access is checked before it's added; Microsoft 365 can't list the mailboxes you can open.")
+            if skin.brand { MonoLabel(L("Add mailbox"), bracket: true) } else { Text(L("Add Mailbox")).font(.title3.weight(.semibold)) }
+            Text(L("Type the mailbox's address or search the directory. Access is checked before it's added; Microsoft 365 can't list the mailboxes you can open."))
                 .font(skin.brand ? skin.sans(NV.Size.body) : .callout).foregroundStyle(skin.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            NField("name@company.com or a name", text: $b.query, label: "Mailbox", style: .bordered, symbol: "magnifyingglass") {
+            NField(L("name@company.com or a name"), text: $b.query, label: L("Mailbox"), style: .bordered, symbol: "magnifyingglass") {
                 Task { await m.add() }
             }
             if !m.suggestions.isEmpty {
@@ -131,14 +131,14 @@ struct AddMailboxSheet: View {
                 }
                 .frame(maxHeight: 200)
             } else if !m.directoryAvailable && m.grantDirectory != nil {
-                Button("Allow directory lookup…") { Task { await m.allowDirectoryLookup() } }.nvButton(skin, .quiet).font(.caption)
+                Button(L("Allow directory lookup…")) { Task { await m.allowDirectoryLookup() } }.nvButton(skin, .quiet).font(.caption)
             }
             if skin.brand {
-                NPicker("Use as", selection: $b.kind, options: MailboxAccessKind.allCases, label: { $0.title })
+                NPicker(L("Use as"), selection: $b.kind, options: MailboxAccessKind.allCases, label: { L($0.title) })
             } else {
-                Picker("Use as", selection: $b.kind) { ForEach(MailboxAccessKind.allCases, id: \.self) { Text($0.title).tag($0) } }
+                Picker(L("Use as"), selection: $b.kind) { ForEach(MailboxAccessKind.allCases, id: \.self) { Text(L($0.title)).tag($0) } }
             }
-            Text("Shared and delegate mailboxes are offered in the From picker. Exchange decides whether you may actually send as or on behalf of it.")
+            Text(L("Shared and delegate mailboxes are offered in the From picker. Exchange decides whether you may actually send as or on behalf of it."))
                 .font(skin.brand ? skin.sans(NV.Size.labelSm + 1) : .caption).foregroundStyle(skin.muted)
                 .fixedSize(horizontal: false, vertical: true)
             if let e = m.error {
@@ -149,10 +149,10 @@ struct AddMailboxSheet: View {
                 .accessibilityElement(children: .combine)
             }
             HStack {
-                if m.validating { ProgressView().controlSize(.small); Text("Checking access…").font(.caption).foregroundStyle(skin.muted) }
+                if m.validating { ProgressView().controlSize(.small); Text(L("Checking access…")).font(.caption).foregroundStyle(skin.muted) }
                 Spacer()
-                NButton("Cancel", kind: .quiet) { m.showAdd = false }.keyboardShortcut(.cancelAction)
-                NButton("Add") { Task { await m.add() } }.keyboardShortcut(.defaultAction)
+                NButton(L("Cancel"), kind: .quiet) { m.showAdd = false }.keyboardShortcut(.cancelAction)
+                NButton(L("Add")) { Task { await m.add() } }.keyboardShortcut(.defaultAction)
                     .disabled(m.validating || MailboxAddress.normalise(m.query) == nil)
             }
         }

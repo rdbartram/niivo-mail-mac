@@ -23,7 +23,7 @@ final class ComposerEditorState {
     /// the bytes that go out are `carried` or the service's own copy). nil = none known (yet).
     var historyHTML: String?
     var historyExpanded = false
-    @ObservationIgnored private var inFlight: Task<Bool, Never>?
+    @ObservationIgnored let saveChain = ComposerSaveChain()
     @ObservationIgnored private var mirror = ""
     @ObservationIgnored var preparedFor: UUID?
 
@@ -59,21 +59,20 @@ final class ComposerEditorState {
     var linkText = ""
     var linkURL = ""
     @ObservationIgnored var linkRange = NSRange(location: 0, length: 0)
+    /// COMPOSE02: base writing direction (set through `setDirection`, Composer02.swift).
+    var direction: ComposeDirection = .auto
+    /// COMPOSE02: ⋯ ▸ Image Size for this draft (default Actual Size: pixels kept, GPS stripped).
+    var imageSize: ImageSendSize = .actual
 
     // MARK: Saves
 
-    /// Runs saves one after another in an unstructured task (not cancelled with the caller).
-    func serialSave(_ work: @escaping @MainActor () async -> Bool) async -> Bool {
-        let prev = inFlight
-        let t = Task { @MainActor in
-            _ = await prev?.value
-            return await work()
-        }
-        inFlight = t
-        return await t.value
-    }
+    /// Runs saves one after another in an unstructured task (not cancelled with the caller). COMPOSE02: the chain
+    /// runs the image-size pass (`saveChain.prepare`, Composer02.swift) before every save.
+    func serialSave(_ work: @escaping @MainActor () async -> Bool) async -> Bool { ImageSizeHub.shared.wire(self); return await saveChain.run(work) }
 
-    func waitForSave() async { _ = await inFlight?.value }
+    /// Send awaits this: every queued save has finished AND the images attached right now have been sized (GPS
+    /// stripped), so a send can never overtake an attach / resize (MailCore ComposerSaveChain.settle).
+    func waitForSave() async { ImageSizeHub.shared.wire(self); await saveChain.settle() }
 
     // MARK: Content
 
@@ -82,7 +81,7 @@ final class ComposerEditorState {
     /// Outgoing HTML. `plain` = ComposerState.body: an external write (AI) is applied first.
     func html(reconciling plain: String) -> String {
         reconcile(plain)
-        let h = RichHTML.html(doc)
+        let h = ComposeDirection.apply(direction.htmlDir(for: storage.string), toComposeHTML: RichHTML.html(doc))   // COMPOSE02: RTL
         if let c = carried { return c.prefix + h + c.suffix }
         return h
     }
@@ -101,6 +100,7 @@ final class ComposerEditorState {
 
     func load(_ d: RichDoc) {
         storage.setAttributedString(RichTextBridge.attributed(d, images: inlineImages))
+        if direction != .auto { RichTextBridge.restyle(storage, NSRange(location: 0, length: storage.length)) }   // COMPOSE02
         if let tv = textView {   // the old undo steps refer to text that is gone
             tv.undoManager?.removeAllActions(withTarget: tv)
             tv.undoManager?.removeAllActions(withTarget: storage)
@@ -157,6 +157,7 @@ final class ComposerEditorState {
         }
         if !parts.prefix.isEmpty || !parts.suffix.isEmpty { carried = (parts.prefix, parts.suffix) }
         restoredLinks = CloudChipScan.links(in: parsed.doc)
+        setDirection(ComposeDirection.reopened(stated: ComposeDirection.stated(in: html), text: parsed.doc.plainText), restyle: false)   // COMPOSE02: forced direction survives reopening
         load(parsed.doc)
     }
 
@@ -342,7 +343,7 @@ final class ComposerEditorState {
     func commitLink() -> String? {
         var raw = linkURL.trimmingCharacters(in: .whitespaces)
         if !raw.isEmpty, !raw.contains(":") { raw = raw.contains("@") ? "mailto:" + raw : "https://" + raw }
-        guard let url = RichHTML.safeLink(raw) else { return "Use an http(s), mailto or tel link." }
+        guard let url = RichHTML.safeLink(raw) else { return L("Use an http(s), mailto or tel link.") }
         let text = linkText.isEmpty ? raw : linkText
         let r = NSRange(location: min(linkRange.location, storage.length), length: min(linkRange.length, storage.length - min(linkRange.location, storage.length)))
         let base = storage.length > 0 ? storage.attributes(at: max(0, min(r.location, storage.length - 1)), effectiveRange: nil) : RichTextBridge.typing(block: activeBlock)
@@ -391,7 +392,7 @@ final class ComposerEditorState {
             let size = (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             if size > AttachmentUpload.maxSize, !oversize.contains(u) { oversize.append(u) }   // ONEDRIVE: offer upload + share
             if let why = AttachmentUpload.invalidReason(size: size, name: u.lastPathComponent) { notice = why; ok = false; continue }
-            guard let data = try? Data(contentsOf: u, options: .mappedIfSafe) else { notice = "Couldn't read \(u.lastPathComponent)."; ok = false; continue }
+            guard let data = try? Data(contentsOf: u, options: .mappedIfSafe) else { notice = L("Couldn't read %@.", u.lastPathComponent); ok = false; continue }
             let type = UTType(filenameExtension: u.pathExtension)
             let mime = type?.preferredMIMEType ?? AttachmentUpload.mimeType(forExtension: u.pathExtension)
             if asInline, type?.conforms(to: .image) == true, data.count < AttachmentUpload.smallLimit * 2 {

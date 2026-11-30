@@ -73,14 +73,14 @@ enum WorkKeys {
 
 enum WhenText {
     static func minutes(_ m: Int) -> String {
-        m < 60 ? L("%lld min", m) : (m % 60 == 0 ? L("%lld h", m / 60) : L("%lld h %lld", m / 60, m % 60))
+        m < 60 ? L("%lld min", m) : (m % 60 == 0 ? L("%lld h", m / 60) : L("%1$lld h %2$lld", m / 60, m % 60))
     }
     static func slot(_ s: DateInterval) -> String {
-        let day = s.start.formatted(.dateTime.weekday(.abbreviated))
-        return L("%@ %@ to %@", day, s.start.formatted(date: .omitted, time: .shortened), s.end.formatted(date: .omitted, time: .shortened))
+        let day = MailRegionalFormat(nil).template(s.start, "EEE")
+        return L("%1$@ %2$@ to %3$@", day, MailRegionalFormat(nil).shortTime(s.start), MailRegionalFormat(nil).shortTime(s.end))
     }
     static func due(_ d: Date) -> String {
-        Calendar.current.isDateInToday(d) ? L("due today") : L("due %@", d.formatted(.dateTime.weekday(.abbreviated)))
+        Calendar.current.isDateInToday(d) ? L("due today") : L("due %@", MailRegionalFormat(nil).template(d, "EEE"))
     }
 }
 
@@ -95,7 +95,7 @@ struct WhenFocusCard: View {
                 HStack {
                     MonoLabel(L("To place"), wide: true)
                     Spacer()
-                    if !m.queue.isEmpty, let c = m.current, let i = m.queue.firstIndex(of: c) { MonoLabel(L("%lld of %lld", i + 1, m.queue.count), size: NV.Size.labelSm) }
+                    if !m.queue.isEmpty, let c = m.current, let i = m.queue.firstIndex(of: c) { MonoLabel(L("%1$lld of %2$lld", i + 1, m.queue.count), size: NV.Size.labelSm) }
                 }
                 if let item = m.current {
                     TextField(L("Work item"), text: $model.editTitle, axis: .vertical)
@@ -235,7 +235,7 @@ struct WorkKey: View {
             }
         }
         .buttonStyle(NiivoGlassKeyStyle(primary: primary)).disabled(!enabled)   // GLASS: action strip keys
-        .help(L("%@ (%@)", title, key))
+        .help(L("%1$@ (%2$@)", title, key))
         .accessibilityLabel(title)
     }
 }
@@ -259,7 +259,7 @@ struct WhenStrip: View {
                 HStack {
                     MonoLabel(L("When"), wide: true)
                     Spacer()
-                    if let f = slots.first { MonoLabel(L("First free · %@", f.start.formatted(.dateTime.weekday(.abbreviated).day())), size: NV.Size.labelSm) }
+                    if let f = slots.first { MonoLabel(L("First free · %@", A11yPrefs.shared.regional.template(f.start, "EEEd")), size: NV.Size.labelSm) }
                 }
                 GeometryReader { geo in
                     HStack(alignment: .top, spacing: 8) {
@@ -313,7 +313,7 @@ struct WhenStrip: View {
         let free = Self.freeMinutes(day: day, busy: busy + focus.compactMap { $0.slot?.interval }, hours: hours, cal: cal)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(day.formatted(.dateTime.weekday(.abbreviated).day())).font(skin.mono(NV.Size.label, .medium)).foregroundStyle(skin.ink)
+                Text(A11yPrefs.shared.regional.template(day, "EEEd")).font(skin.mono(NV.Size.label, .medium)).foregroundStyle(skin.ink)
                 Spacer()
                 Text(L("%@ free", WhenText.minutes(free))).font(skin.mono(NV.Size.labelSm)).foregroundStyle(skin.muted)
             }
@@ -323,7 +323,7 @@ struct WhenStrip: View {
                 ForEach(Array(busy.enumerated()), id: \.offset) { _, b in
                     RoundedRectangle(cornerRadius: 4).fill(skin.muted.opacity(0.35))
                         .frame(height: max(3, y(b.end) - y(b.start))).offset(y: y(b.start))
-                        .accessibilityLabel(L("Busy %@", b.start.formatted(date: .omitted, time: .shortened)))
+                        .accessibilityLabel(L("Busy %@", A11yPrefs.shared.regional.shortTime(b.start)))
                 }
                 ForEach(focus) { f in
                     if let s = f.slot {
@@ -339,14 +339,14 @@ struct WhenStrip: View {
                             .overlay(alignment: .topLeading) {
                                 HStack(spacing: 4) {
                                     NiivoKeyCap(key: "\(i + 1)")
-                                    Text(s.start.formatted(date: .omitted, time: .shortened)).font(skin.sans(NV.Size.labelSm))
+                                    Text(A11yPrefs.shared.regional.shortTime(s.start)).font(skin.sans(NV.Size.labelSm))
                                 }
                                 .foregroundStyle(skin.ink).padding(4)
                             }
                     }
                     .buttonStyle(.plain)
                     .frame(height: max(18, y(s.end) - y(s.start))).offset(y: y(s.start))
-                    .help(L("Slot %lld: %@", i + 1, WhenText.slot(s)))
+                    .help(L("Slot %1$lld: %2$@", i + 1, WhenText.slot(s)))
                 }
             }
             .frame(maxWidth: .infinity)
@@ -377,8 +377,8 @@ struct WorkCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     var body: some Commands {
         CommandGroup(after: .windowArrangement) {
-            Button("When") { WorkModel.shared.whenLoop = nil; WorkModel.shared.present(.when, openWindow: openWindow) }.keyboardShortcut("6", modifiers: [.command, .control])
-            Button("Deep") { WorkModel.shared.present(.deep, openWindow: openWindow) }.keyboardShortcut("7", modifiers: [.command, .control])
+            Button(L("When")) { WorkModel.shared.whenLoop = nil; WorkModel.shared.present(.when, openWindow: openWindow) }.keyboardShortcut("6", modifiers: [.command, .control])
+            Button(L("Deep")) { WorkModel.shared.present(.deep, openWindow: openWindow) }.keyboardShortcut("7", modifiers: [.command, .control])
         }
     }
 }

@@ -85,7 +85,7 @@ final class AccountsModel {
                let fresh = try? Auth(config: config, accountId: id) {
                 app.wireSession(fresh)
                 guard await app.confirmAccessAfterSignIn(fresh) else {
-                    errorText = "Your organisation couldn't confirm this account's access yet, so its data stays removed."
+                    errorText = L("Your organisation couldn't confirm this account's access yet, so its data stays removed.")
                     return
                 }
             }
@@ -150,5 +150,5 @@ extension AccountColour {
         case .slate: NSColor(srgbRed: 0.42, green: 0.47, blue: 0.53, alpha: 1)
         }
     }
-    var title: String { rawValue.capitalized }
+    var title: String { L(rawValue.capitalized) }
 }

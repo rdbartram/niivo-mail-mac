@@ -19,81 +19,81 @@ enum NGlyphKind: String, CaseIterable, Sendable {
     /// VoiceOver label when the call site gives none.
     var defaultLabel: String {
         switch self {
-        case .archive: "Archive"
-        case .reply: "Reply"
-        case .replyAll: "Reply All"
-        case .forward: "Forward"
-        case .flag: "Flag"
-        case .snooze: "Snooze"
-        case .delete: "Delete"
-        case .compose: "New Message"
-        case .search: "Search"
-        case .settings: "Settings"
-        case .syncIdle: "Synced"
-        case .syncing: "Syncing"
-        case .syncOffline: "Offline"
-        case .syncError: "Sync error"
-        case .lock: "Lock"
-        case .encrypted: "Encrypted"
-        case .ai: "AI"
-        case .briefing: "Briefing"
-        case .calendar: "Calendar"
-        case .mail: "Mail"
-        case .person: "Person"
-        case .company: "Company"
-        case .project: "Project"
-        case .alert: "Alert"
-        case .sidebar: "Sidebar"
-        case .palette: "Command palette"
-        case .conversations: "Conversations"
-        case .pin: "Pin"
-        case .inbox: "Inbox"
-        case .drafts: "Drafts"
-        case .sent: "Sent"
-        case .junk: "Junk"
-        case .outbox: "Outbox"
-        case .location: "Location"
-        case .organiser: "Organiser"
-        case .people: "People"
-        case .video: "Video"
-        case .copy: "Copy"
-        case .print: "Print"
-        case .export: "Share"
-        case .forbidden: "Not allowed"
-        case .eye: "View only"
-        case .info: "Info"
-        case .check: "Done"
-        case .close: "Close"
-        case .plus: "Add"
-        case .minus: "Remove"
-        case .chevronLeft: "Previous"
-        case .chevronRight: "Next"
-        case .chevronUp: "Up"
-        case .chevronDown: "Down"
-        case .shield: "Sensitivity label"
-        case .shieldAlert: "Blocked"
-        case .key: "Key"
-        case .attachment: "Attachment"
-        case .globe: "External"
-        case .recurring: "Repeats"
-        case .throttled: "Throttled"
-        case .fixtures: "Fixtures"
-        case .rewrite: "Rewrite"
-        case .summarise: "Summarise"
-        case .checklist: "Checklist"
-        case .unknown: "Unknown label"
-        case .keyboard: "Keyboard"
-        case .noNetwork: "No network"
-        case .calendarCancel: "Cancel meeting"
-        case .undo: "Undo"
-        case .image: "Image"
-        case .away: "Away"
-        case .important: "High importance"
-        case .tag: "Category"
-        case .wiped: "Data removed"
-        case .grip: "Reorder"
-        case .box: "Not selected"
-        case .boxChecked: "Selected"
+        case .archive: L("Archive")
+        case .reply: L("Reply")
+        case .replyAll: L("Reply All")
+        case .forward: L("Forward")
+        case .flag: L("Flag")
+        case .snooze: L("Snooze")
+        case .delete: L("Delete")
+        case .compose: L("New Message")
+        case .search: L("Search")
+        case .settings: L("Settings")
+        case .syncIdle: L("Synced")
+        case .syncing: L("Syncing")
+        case .syncOffline: L("Offline")
+        case .syncError: L("Sync error")
+        case .lock: L("Lock")
+        case .encrypted: L("Encrypted")
+        case .ai: L("AI")
+        case .briefing: L("Briefing")
+        case .calendar: L("Calendar")
+        case .mail: L("Mail")
+        case .person: L("Person")
+        case .company: L("Company")
+        case .project: L("Project")
+        case .alert: L("Alert")
+        case .sidebar: L("Sidebar")
+        case .palette: L("Command palette")
+        case .conversations: L("Conversations")
+        case .pin: L("Pin")
+        case .inbox: L("Inbox")
+        case .drafts: L("Drafts")
+        case .sent: L("Sent")
+        case .junk: L("Junk")
+        case .outbox: L("Outbox")
+        case .location: L("Location")
+        case .organiser: L("Organiser")
+        case .people: L("People")
+        case .video: L("Video")
+        case .copy: L("Copy")
+        case .print: L("Print")
+        case .export: L("Share")
+        case .forbidden: L("Not allowed")
+        case .eye: L("View only")
+        case .info: L("Info")
+        case .check: L("Done")
+        case .close: L("Close")
+        case .plus: L("Add")
+        case .minus: L("Remove")
+        case .chevronLeft: L("Previous")
+        case .chevronRight: L("Next")
+        case .chevronUp: L("Up")
+        case .chevronDown: L("Down")
+        case .shield: L("Sensitivity label")
+        case .shieldAlert: L("Blocked")
+        case .key: L("Key")
+        case .attachment: L("Attachment")
+        case .globe: L("External")
+        case .recurring: L("Repeats")
+        case .throttled: L("Throttled")
+        case .fixtures: L("Fixtures")
+        case .rewrite: L("Rewrite")
+        case .summarise: L("Summarise")
+        case .checklist: L("Checklist")
+        case .unknown: L("Unknown label")
+        case .keyboard: L("Keyboard")
+        case .noNetwork: L("No network")
+        case .calendarCancel: L("Cancel meeting")
+        case .undo: L("Undo")
+        case .image: L("Image")
+        case .away: L("Away")
+        case .important: L("High importance")
+        case .tag: L("Category")
+        case .wiped: L("Data removed")
+        case .grip: L("Reorder")
+        case .box: L("Not selected")
+        case .boxChecked: L("Selected")
         }
     }
 

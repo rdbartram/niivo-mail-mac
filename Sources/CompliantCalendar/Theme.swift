@@ -33,7 +33,7 @@ struct Theme: Identifiable, Hashable {
         brand: true, todayText: NV.onAccent)
 
     static let glass = Theme(
-        id: "glass", name: "Glass", symbol: "sparkles", hourHeight: 56, corner: 10, fill: .glass, leadingBar: 0,
+        id: "glass", name: L("Glass"), symbol: "sparkles", hourHeight: 56, corner: 10, fill: .glass, leadingBar: 0,
         titleWeight: .semibold, design: .rounded, gridLine: 0.07, accent: .pink, todayFill: .pink,
         todayColumn: .pink.opacity(0.035),
         gridBackground: AnyShapeStyle(LinearGradient(colors: [Color.indigo.opacity(0.06), Color.pink.opacity(0.05), Color.teal.opacity(0.04)],
@@ -52,7 +52,7 @@ struct Theme: Identifiable, Hashable {
         todayColumn: .clear, gridBackground: AnyShapeStyle(Color(nsColor: .textBackgroundColor)), blockShadow: 0.08)
 
     static let classic = Theme(
-        id: "classic", name: "Classic", symbol: "calendar", hourHeight: 54, corner: 5, fill: .tinted, leadingBar: 3,
+        id: "classic", name: L("Classic"), symbol: "calendar", hourHeight: 54, corner: 5, fill: .tinted, leadingBar: 3,
         titleWeight: .semibold, design: .default, gridLine: 0.09, accent: .red, todayFill: .red, todayColumn: .clear,
         gridBackground: AnyShapeStyle(Color(nsColor: .textBackgroundColor)), blockShadow: 0)
 

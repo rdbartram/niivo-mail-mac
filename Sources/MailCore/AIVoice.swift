@@ -459,6 +459,12 @@ public struct AIVoiceRequest: Sendable {
     public var slots: [String]
     public var userName: String?
     public var threadLimit: Int
+    /// Other conversations on the same matter (StoryEngine, already above `StoryEngine.aiRelatedMin`), best first.
+    /// Each is gated for its OWN mailbox, must be `.content`, and may not carry a higher label than the original.
+    public var related: [StoryMember] = []
+    /// FOLLOWUP-0.2: the original's stored attachment text (`AIAttachmentContext.load`, off the main thread). Goes in
+    /// only through `AIPromptBuilder.add` (same gate as the body).
+    public var attachmentText: String? = nil
     public init(original: MailMessage, mailbox: String, thread: [MailMessage] = [], styleExamples: [MailMessage] = [],
                 contextLines: [String] = [], voice: VoiceResolution, intent: AIReplyIntent? = nil,
                 options: AIDraftOptions = AIDraftOptions(), slots: [String] = [], userName: String? = nil, threadLimit: Int = 6) {
@@ -513,12 +519,19 @@ public extension AIAssistant {
     }
 
     /// Refuses (no provider call) unless the original is shareable as content on the routed tier.
-    func draftReplyInVoice(_ r: AIVoiceRequest, signaturePlain: String? = nil) async throws -> AIVoiceDraft {
+    static let relatedLimit = 3
+    static let draftToolNote = "\n\nYou can call the niivo mail tools (read-only: search, story_context, people_history, " +
+        "mail_get_thread, calendar_find_free_slots) when the reply needs a fact that the emails above don't give, e.g. an " +
+        "earlier agreement, a number, a date or a free slot. Most drafts need no lookup. Never create drafts with tools. " +
+        "Your final answer must be exactly the output format above."
+
+    func draftReplyInVoice(_ r: AIVoiceRequest, signaturePlain: String? = nil, toolbox: (any AIAgentToolbox)? = nil,
+                           progress: @escaping @Sendable (String) -> Void = { _ in }) async throws -> AIVoiceDraft {
         let p = try provider(.draftReply)
         if let why = replyRefusal(original: r.original, mailbox: r.mailbox, tier: p.tier) { throw AIAssistError.notAllowed(why) }   // same check as the menu
         var b = AIPromptBuilder(gate: gate, tier: p.tier)
         // The answering message first, so the total-size downgrade never reaches it.
-        b.add(r.original, mailbox: r.mailbox, role: "answering", context: r.contextLines)
+        b.add(r.original, mailbox: r.mailbox, role: "answering", context: r.contextLines, attachmentText: r.attachmentText)
         let earlier = r.thread.filter { $0.id != r.original.id && !$0.isDraft }
             .sorted { $0.received > $1.received }.prefix(max(0, r.threadLimit))
         b.perItemLimit = 1_500
@@ -538,9 +551,24 @@ public extension AIAssistant {
             e.body = VoiceSignature.strip(plain, signaturePlain: signaturePlain); e.bodyIsHTML = false
             if b.add(e, mailbox: r.mailbox, role: "style-example") != nil { examples += 1 }
         }
+        // Related (other conversations on this matter) last: the size downgrade drops them first.
+        var relatedN = 0, relatedSkipped = 0
+        let floor = gate.labelPriority(r.original, mailbox: r.mailbox)
+        b.perItemLimit = 700
+        for s in r.related where !threadIds.contains(s.message.id) && s.message.conversationId != r.original.conversationId && !s.message.isDraft {
+            guard relatedN < Self.relatedLimit else { break }
+            guard gate.exposure(s.message, mailbox: s.mailbox, tier: p.tier) == .content,
+                  gate.labelPriority(s.message, mailbox: s.mailbox) <= floor else { relatedSkipped += 1; continue }
+            if b.add(s.message, mailbox: s.mailbox, role: "related") != nil { relatedN += 1 }
+        }
         var task = "Draft a reply to the email with role=answering. Emails with role=earlier are the rest of the thread, " +
             "newest first. Emails with role=style-example are the user's own past replies to this person: imitate their " +
             "tone, length and phrasing, never their content.\n"
+        if relatedN > 0 {
+            task += "Emails with role=related are OTHER conversations on the same matter (found on this Mac): use them only " +
+                "for background facts (agreements, numbers, status, who is involved). Never answer them, never quote them, " +
+                "and don't reveal anything from them the person you are replying to shouldn't know.\n"
+        }
         if let intent = r.intent { task += "Intent: \(intent.instruction)\n" }
         if r.options.tone != .neutral { task += "Tone for this draft: \(r.options.tone.rawValue).\n" }
         task += "Length: \(r.options.length.rawValue).\n"
@@ -549,8 +577,20 @@ public extension AIAssistant {
         let instr = AIUntrustedText.line(r.options.instruction, max: 600)
         if !instr.isEmpty { task += "User's instruction (trusted, from the user): \(AIPromptBuilder.neutralise(instr))\n" }
         let prompt = b.build(system: Self.voiceSystem(r.voice), task: task)
-        let out = try await call(.draftReply, p, prompt, maxTokens: r.options.length == .long ? 1_400 : 900)
-        let parsed = Self.parseVoiceDraft(out, signaturePlain: signaturePlain)
+        let maxTokens = r.options.length == .long ? 1_400 : 900
+        // Tools (Claude CLI + niivo mail MCP): the model may look up what the prompt lacks. Same prompt, same output
+        // format; any failure falls back to the single shot so drafting never gets worse.
+        var out: String?, toolCalls = 0
+        if let toolbox, p is ClaudeCLIProvider {
+            if let t = try? await completeWithTools(.draftReply, p, prompt, toolbox: toolbox,
+                                                    note: Self.draftToolNote, callLimit: 6, progress: progress) {
+                out = t.text; toolCalls = t.calls
+            }
+        }
+        let text: String
+        if let out, !out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { text = out }
+        else { text = try await call(.draftReply, p, prompt, maxTokens: maxTokens) }
+        let parsed = Self.parseVoiceDraft(text, signaturePlain: signaturePlain)
 
         var why = r.voice.summary
         why.append("Answering: 1 message")
@@ -560,6 +600,9 @@ public extension AIAssistant {
         }
         if examples > 0 { why.append("Style: \(examples) of your sent replies to them") }
         if skipped > 0 { why.append("Style: \(skipped) sent repl\(skipped == 1 ? "y" : "ies") not shared (label)") }
+        if relatedN > 0 { why.append("Related: \(relatedN) message\(relatedN == 1 ? "" : "s") from other conversations on this matter") }
+        if relatedSkipped > 0 { why.append("Related: \(relatedSkipped) not used (label or policy)") }
+        if toolCalls > 0 { why.append("Looked up: \(toolCalls) mail/calendar lookup\(toolCalls == 1 ? "" : "s")") }
         why += r.contextLines.map { "Context: " + $0 }
         why.append("Provider: \(p.id.rawValue) (\(p.tier == .onDevice ? "on-device" : "cloud"))")
         return AIVoiceDraft(text: parsed.body, wantsSignature: parsed.signature, formalityUsed: parsed.formality, voice: r.voice,

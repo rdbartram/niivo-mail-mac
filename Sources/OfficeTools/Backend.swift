@@ -182,7 +182,7 @@ public final class Backend: Sendable {
                                   internalDomains: meDomain.isEmpty ? [] : [meDomain])
         let org = AIOrgAccess(trustRawValue: trust.rawValue)
         let embedGate = AIGatePolicy(engine: engine, cloudAccess: org, onDeviceAccess: org, aiMaxPriority: maxPriority)
-        let semantic = store.enableSemanticIndex(embedder: AppleSentenceEmbedder(), windowDays: 30,
+        let semantic = store.enableSemanticIndex(embedder: E5Embedder.sharedBundled() ?? AppleSentenceEmbedder(), windowDays: 365,
                                                  policy: { m, mb in embedGate.exposure(m, mailbox: mb, tier: .onDevice) == .content })
         // STORIES: related-message clustering under the same on-device content rule (metadata only otherwise).
         let stories = try store.enableStories(gate: { m, mb in embedGate.exposure(m, mailbox: mb, tier: .onDevice) == .content })

@@ -122,19 +122,19 @@ final class GroupsModel {
     static func loadState(for error: Error) -> LoadState {
         switch error as? MailServiceError {
         case .forbidden?, .http(401, _)?:
-            return .needsConsent("Groups need the Group-Conversation.Read.All permission. Your organisation's admin may have to consent to it first.")
-        case .offline?: return .failed("You're offline.")
-        case .some(let e): return .failed("Groups couldn't be loaded (\(String(describing: e).prefix(60))).")
+            return .needsConsent(L("Groups need the Group-Conversation.Read.All permission. Your organisation's admin may have to consent to it first."))
+        case .offline?: return .failed(L("You're offline."))
+        case .some(let e): return .failed(L("Groups couldn't be loaded (%@).", String(String(describing: e).prefix(60))))
         case nil:
             // MSAL interaction-required (scope not yet consented) and other token errors land here.
-            return .needsConsent("Groups need the Group-Conversation.Read.All permission. Your organisation's admin may have to consent to it first.")
+            return .needsConsent(L("Groups need the Group-Conversation.Read.All permission. Your organisation's admin may have to consent to it first."))
         }
     }
 
     func grantRead() async {
         guard let grant else { return }
         do { try await grant(false); state = .idle; await loadIfNeeded() }
-        catch { state = .needsConsent("Permission wasn't granted. An admin can consent Group-Conversation.Read.All for the organisation.") }
+        catch { state = .needsConsent(L("Permission wasn't granted. An admin can consent Group-Conversation.Read.All for the organisation.")) }
     }
 
     // MARK: Selection
@@ -146,7 +146,7 @@ final class GroupsModel {
         selectedGroupId = g.id
         selectedConversationId = nil; thread = nil
         if let held = heldComposer, held.groupId == g.id, case .new = held.kind { composer = held; heldComposer = nil }
-        else if heldComposer?.groupId == g.id { notice = "A reply wasn't posted because you left the group. Open the conversation and reply again."; heldComposer = nil }
+        else if heldComposer?.groupId == g.id { notice = L("A reply wasn't posted because you left the group. Open the conversation and reply again."); heldComposer = nil }
         Task { await loadConversations() }
     }
 
@@ -188,7 +188,7 @@ final class GroupsModel {
             }
             st.merged = merged
             st.replyThreadId = threads.last?.id
-            st.replyRefusal = st.replyThreadId == nil ? "This conversation has no thread to reply to."
+            st.replyRefusal = st.replyThreadId == nil ? L("This conversation has no thread to reply to.")
                 : GroupPostPolicy.replyRefusal(posts: posts, engine: mail.compliance)
             thread = st
         } catch {
@@ -200,10 +200,10 @@ final class GroupsModel {
 
     static func message(for error: Error) -> String {
         switch error as? MailServiceError {
-        case .forbidden?: "You don't have access to this group's conversations."
-        case .notFound?: "This group or conversation no longer exists."
-        case .offline?: "You're offline."
-        default: "Couldn't load the conversation."
+        case .forbidden?: L("You don't have access to this group's conversations.")
+        case .notFound?: L("This group or conversation no longer exists.")
+        case .offline?: L("You're offline.")
+        default: L("Couldn't load the conversation.")
         }
     }
 
@@ -225,7 +225,7 @@ final class GroupsModel {
         if case .reply = c.kind, let refusal = thread?.replyRefusal { c.error = refusal; return }
         let token = UUID()
         let deadline = Date().addingTimeInterval(TimeInterval(Self.undoSeconds))
-        pendingPost = (token, deadline, c.kind == .new ? "Posting new conversation…" : "Posting reply…")
+        pendingPost = (token, deadline, c.kind == .new ? L("Posting new conversation…") : L("Posting reply…"))
         pendingComposer = c
         composer = nil
         pendingTask = Task { @MainActor [weak self] in
@@ -235,7 +235,7 @@ final class GroupsModel {
             // comes back when the group is opened again.
             guard self.isActive, self.selectedGroupId == c.groupId else {
                 self.pendingPost = nil; self.pendingComposer = nil
-                c.error = "Not posted: you left the group before the undo time ended. Send again to post."
+                c.error = L("Not posted: you left the group before the undo time ended. Send again to post.")
                 self.heldComposer = c
                 return
             }
@@ -260,7 +260,7 @@ final class GroupsModel {
             case .new: try await service.newConversation(groupId: c.groupId, topic: c.topic.trimmingCharacters(in: .whitespacesAndNewlines), html: html)
             }
             pendingPost = nil; pendingComposer = nil; needsWriteConsent = false
-            notice = c.kind == .new ? "Conversation posted" : "Reply posted"
+            notice = c.kind == .new ? L("Conversation posted") : L("Reply posted")
             await loadConversations()
             if let open = conversations.first(where: { $0.id == selectedConversationId }) { await loadThread(open) }
         } catch {
@@ -271,11 +271,11 @@ final class GroupsModel {
             switch error as? MailServiceError {
             case .forbidden?, .http(401, _)?, nil:
                 needsWriteConsent = true
-                c.error = "Posting needs the Group.ReadWrite.All permission (admin consent). Nothing was sent."
-            case .offline?: c.error = "You're offline. Nothing was sent."
+                c.error = L("Posting needs the Group.ReadWrite.All permission (admin consent). Nothing was sent.")
+            case .offline?: c.error = L("You're offline. Nothing was sent.")
             case .some(.http(let code, _)) where code == 503 || code == 504:
-                c.error = "Exchange didn't answer in time. Check the conversation before posting again — it may have gone through."
-            default: c.error = "The post was refused. Nothing was sent."
+                c.error = L("Exchange didn't answer in time. Check the conversation before posting again — it may have gone through.")
+            default: c.error = L("The post was refused. Nothing was sent.")
             }
         }
     }
@@ -283,7 +283,7 @@ final class GroupsModel {
     func grantWrite() async {
         guard let grant else { return }
         do { try await grant(true); needsWriteConsent = false; composer?.error = nil }
-        catch { composer?.error = "Permission wasn't granted. An admin can consent Group.ReadWrite.All for the organisation." }
+        catch { composer?.error = L("Permission wasn't granted. An admin can consent Group.ReadWrite.All for the organisation.") }
     }
 
     func clearNotice() { notice = nil }

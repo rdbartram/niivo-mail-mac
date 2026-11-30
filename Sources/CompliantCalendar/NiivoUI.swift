@@ -146,7 +146,7 @@ struct NField: View {
                 field.textFieldStyle(.plain).font(skin.sans(NV.Size.body)).foregroundStyle(skin.ink).onSubmit(onSubmit)
                 if !text.isEmpty {
                     Button { text = "" } label: { Text("✕").font(skin.mono(NV.Size.labelSm)).foregroundStyle(skin.muted) }
-                        .buttonStyle(.plain).accessibilityLabel("Clear")
+                        .buttonStyle(.plain).accessibilityLabel(L("Clear"))
                 }
             }
             .padding(.horizontal, style == .bordered ? 10 : 0).padding(.vertical, style == .bordered ? 6 : 4)
@@ -195,7 +195,7 @@ private struct NToggleBody: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isToggle)
-            .accessibilityValue(configuration.isOn ? "On" : "Off")
+            .accessibilityValue(configuration.isOn ? L("On") : L("Off"))
             .nFocusRing()
         } else {
             Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch)
@@ -296,7 +296,7 @@ struct NMenuButton: View {
             .nvButton(skin, kind)
             .nFocusRing()
             .popover(isPresented: NUI.shared.binding(key), arrowEdge: .bottom) { NPopoverList(key: key, items: items).skinned(skin) }
-            .accessibilityHint("Opens a menu")
+            .accessibilityHint(L("Opens a menu"))
         } else {
             Menu {
                 ForEach(items) { it in Button(it.title) { it.action() }.disabled(it.disabled) }
@@ -333,7 +333,7 @@ struct NPicker<T: Hashable>: View {
                 }
                 .buttonStyle(.plain)
                 .nFocusRing()
-                .accessibilityLabel(title).accessibilityValue(label(selection)).accessibilityHint("Opens a list")
+                .accessibilityLabel(title).accessibilityValue(label(selection)).accessibilityHint(L("Opens a list"))
                 .popover(isPresented: NUI.shared.binding(key), arrowEdge: .bottom) {
                     NPopoverList(key: key, items: options.map { o in
                         NMenuItem(title: label(o), checked: o == selection, disabled: disabled(o)) { selection = o }

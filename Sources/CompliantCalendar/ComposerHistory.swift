@@ -16,8 +16,8 @@ struct ComposerHistoryBlock: View {
         let mail = app.mail
         if c.omitHistory && c.kind != .new {
             HStack(spacing: 8) {
-                Text("Sent without the quoted history (Mail Settings → Send As → Replying).").font(.caption).foregroundStyle(.secondary)
-                if c.savedAt == nil { Button("Include history") { c.omitHistory = false }.nvButton(app.skin, .quiet).font(.caption) }
+                Text(L("Sent without the quoted history (Mail Settings → Send As → Replying).")).font(.caption).foregroundStyle(.secondary)
+                if c.savedAt == nil { Button(L("Include history")) { c.omitHistory = false }.nvButton(app.skin, .quiet).font(.caption) }
                 Spacer()
             }
         } else if c.kind != .new || e.historyHTML != nil {
@@ -36,8 +36,8 @@ struct ComposerHistoryBlock: View {
                     }
                     .nvButton(app.skin, .quiet).font(.caption)
                     .disabled(gate != nil)
-                    .help(gate ?? (e.historyExpanded ? "Hide the quoted history" : "Show the quoted history (read-only; sent exactly as it is)"))
-                    .accessibilityLabel(e.historyExpanded ? "Hide quoted history" : "Show quoted history")
+                    .help(gate ?? (e.historyExpanded ? L("Hide the quoted history") : L("Show the quoted history (read-only; sent exactly as it is)")))
+                    .accessibilityLabel(e.historyExpanded ? L("Hide quoted history") : L("Show quoted history"))
                     Spacer()
                 }
                 if let gate { Text(gate).font(.caption).foregroundStyle(.secondary) }
@@ -48,9 +48,9 @@ struct ComposerHistoryBlock: View {
                                     allowRemote: false, allowCopy: allowCopy, onKey: { _ in false })
                             .frame(minHeight: 180, idealHeight: 280)
                             .overlay { Rectangle().strokeBorder(app.skin.hair2, lineWidth: 1) }
-                            .accessibilityLabel("Quoted history, read-only")
+                            .accessibilityLabel(L("Quoted history, read-only"))
                     } else {
-                        HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Saving the draft to fetch the history…").font(.caption) }
+                        HStack(spacing: 6) { ProgressView().controlSize(.small); Text(L("Saving the draft to fetch the history…")).font(.caption) }
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -60,10 +60,10 @@ struct ComposerHistoryBlock: View {
 
     private var title: String {
         if let o = composer.original, composer.editor.historyHTML == nil {
-            let who = originalPolicy?.redactDetails == true ? "the sender" : (o.from?.display ?? "the sender")
-            return "… history — \(who)'s message is quoted below your text when the draft is saved"
+            let who = originalPolicy?.redactDetails == true ? L("the sender") : (o.from?.display ?? L("the sender"))
+            return L("… history — %@'s message is quoted below your text when the draft is saved", who)
         }
-        return composer.editor.historyExpanded ? "Hide history" : "… history"
+        return composer.editor.historyExpanded ? L("Hide history") : L("… history")
     }
 
     private var originalPolicy: ContentPolicy? {
@@ -73,8 +73,8 @@ struct ComposerHistoryBlock: View {
     /// Expanding shows the original's content: not for private/redacted or protected originals (it still goes out).
     private var blockedReason: String? {
         guard let p = originalPolicy else { return nil }
-        if p.redactDetails { return "The quoted history of a private message isn't shown here. It's still included." }
-        if p.bodyIsProtected { return "The quoted history of a protected message isn't shown here. It's still included." }
+        if p.redactDetails { return L("The quoted history of a private message isn't shown here. It's still included.") }
+        if p.bodyIsProtected { return L("The quoted history of a protected message isn't shown here. It's still included.") }
         return nil
     }
 

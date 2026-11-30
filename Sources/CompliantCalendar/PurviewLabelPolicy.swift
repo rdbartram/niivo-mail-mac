@@ -206,28 +206,28 @@ struct PurviewComposerNotices: View {
         @Bindable var st = s
         VStack(alignment: .leading, spacing: 6) {
             if policy.settings.mandatory && composer.labelId == nil {
-                NLabel("Your organisation requires a sensitivity label on mail.", systemImage: "exclamationmark.shield")
+                NLabel(L("Your organisation requires a sensitivity label on mail."), systemImage: "exclamationmark.shield")
                     .font(.caption).foregroundStyle(.orange)
             }
             if case .encrypts(let n)? = LabelGate.sendBlock(labelId: composer.labelId, baseline: nil, justification: nil,
                                                             settings: policy.settings, tree: tree) {
-                NLabel("“\(n)” encrypts the message. niivo can't encrypt yet — send it from Outlook, or choose another label.",
+                NLabel(L("“%@” encrypts the message. niivo can't encrypt yet — send it from Outlook, or choose another label.", n),
                        systemImage: "lock.trianglebadge.exclamationmark")
                     .font(.caption).foregroundStyle(skin.danger)
             }
             if policy.needsJustification(composer, tree: tree) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Justify the label change").font(.callout.weight(.medium))
-                    Text("Your organisation needs a reason to lower or remove a label. It's recorded with Microsoft Purview.")
+                    Text(L("Justify the label change")).font(.callout.weight(.medium))
+                    Text(L("Your organisation needs a reason to lower or remove a label. It's recorded with Microsoft Purview."))
                         .font(.caption).foregroundStyle(.secondary)
                     ForEach(PurviewPolicy.JustificationChoice.allCases) { c in
                         Button { st.justificationChoice = c } label: {
-                            NLabel(c.title, systemImage: st.justificationChoice == c ? "largecircle.fill.circle" : "circle")
+                            NLabel(L(c.title), systemImage: st.justificationChoice == c ? "largecircle.fill.circle" : "circle")
                         }
                         .buttonStyle(.plain).font(.caption)
                     }
                     if st.justificationChoice == .other {
-                        TextField("Reason", text: $st.justificationText).textFieldStyle(.roundedBorder).font(.caption)
+                        TextField(L("Reason"), text: $st.justificationText).textFieldStyle(.roundedBorder).font(.caption)
                     }
                 }
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading)

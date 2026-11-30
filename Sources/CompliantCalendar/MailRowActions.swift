@@ -54,7 +54,7 @@ extension MailModel {
         case .toggleRead: triage(.markRead(!m.isRead), id: id)
         case .flag: triage(.flag(FollowUpFlag(status: m.flag.status == .flagged ? .notFlagged : .flagged)), id: id)
         case .archive: archive(id: id)
-        case .delete: triage(.delete, id: id, text: "Deleted")
+        case .delete: triage(.delete, id: id, text: L("Deleted"))
         case .snooze:
             // The picker acts on the selection, so select first.
             selectedMessageId = id

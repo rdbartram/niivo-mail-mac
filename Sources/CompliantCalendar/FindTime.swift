@@ -29,7 +29,7 @@ import CalendarCore
             }
             let local = FindMeetingTimes.localSlots(events: app.aiOwnBusyEvents(from: from, to: to), from: from, days: 7, minutes: minutes)
             result = MeetingTimeResult(suggestions: local, emptyReason: nil, isLocalFallback: true)
-            note = attendees.isEmpty ? "From your calendar." : "Outlook's suggestions weren't available — showing times free in your own calendar only."
+            note = attendees.isEmpty ? L("From your calendar.") : L("Outlook's suggestions weren't available — showing times free in your own calendar only.")
         }
     }
 
@@ -46,23 +46,23 @@ struct FindTimeSection: View {
         let hub = FindTimeHub.shared
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Button("Find a Time") { hub.find(app) }.disabled(hub.loading)
+                Button(L("Find a Time")) { hub.find(app) }.disabled(hub.loading)
                 if hub.loading { ProgressView().controlSize(.small) }
                 Spacer()
             }
             if let r = hub.result {
-                if r.suggestions.isEmpty { Text("No free time found in the next week.").font(.caption).foregroundStyle(.secondary) }
+                if r.suggestions.isEmpty { Text(L("No free time found in the next week.")).font(.caption).foregroundStyle(.secondary) }
                 ForEach(r.suggestions.prefix(6), id: \.self) { s in
                     Button { hub.apply(s, app) } label: {
                         HStack {
-                            Text(s.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
-                            Text("– " + s.end.formatted(date: .omitted, time: .shortened)).foregroundStyle(.secondary)
+                            Text((A11yPrefs.shared.regional.template(s.start, "EEEdMMM") + " " + A11yPrefs.shared.regional.shortTime(s.start)))
+                            Text("– " + A11yPrefs.shared.regional.shortTime(s.end)).foregroundStyle(.secondary)
                             Spacer()
                             if !r.isLocalFallback { Text("\(Int(s.confidence))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                         }
                     }
                     .buttonStyle(.plain)
-                    .help(s.reason ?? "Use this time")
+                    .help(s.reason ?? L("Use this time"))
                 }
             }
             if let n = hub.note { Text(n).font(.caption2).foregroundStyle(.tertiary) }

@@ -24,6 +24,8 @@ import MailCore
     }
     /// Date / time formats from the signed-in mailbox's `mailboxSettings` (system formats until read).
     var regional = MailRegionalFormat(nil)
+    /// CAL02-HOOK: the whole mailbox settings (working hours shade the calendar grid).
+    var mailboxSettings: MailboxRegionalSettings?
 
     init() {
         prefs = .load()
@@ -36,7 +38,7 @@ import MailCore
     /// Reads the mailbox's regional settings once mail is open. Failure keeps the system formats.
     func loadRegional(_ mail: MailModel) async {
         guard let sync = mail.sync, let r = try? await sync.regionalSettings() else { return }
-        regional = MailRegionalFormat(r)
+        regional = MailRegionalFormat(r); mailboxSettings = r
     }
 }
 
@@ -68,9 +70,27 @@ enum Loc {
 /// (folder, label, category names, senders, subjects) through this.
 func L(_ key: String) -> String { Loc.catalog.string(key, language: Loc.language) }
 
-/// Format key (`%@`, `%lld`), e.g. `L("%lld selected", n)`.
+/// Format key (`%@`, `%lld`), e.g. `L("%lld selected", n)`. Keys with two or more arguments are positional
+/// (`%1$@ … %2$lld`). A key with plural variations picks its form by the first integer argument.
 func L(_ key: String, _ args: CVarArg...) -> String {
-    String(format: Loc.catalog.string(key, language: Loc.language), locale: Loc.locale, arguments: args)
+    let cat = Loc.catalog
+    let format: String
+    if cat.isPlural(key), let n = args.lazy.compactMap(pluralCount).first {
+        format = cat.string(key, language: Loc.language, count: n)
+    } else {
+        format = cat.string(key, language: Loc.language)
+    }
+    return String(format: format, locale: Loc.locale, arguments: args)
+}
+
+private func pluralCount(_ a: CVarArg) -> Int? {
+    switch a {
+    case let i as Int: i
+    case let i as Int64: Int(i)
+    case let i as Int32: Int(i)
+    case let i as UInt: Int(i)
+    default: nil
+    }
 }
 
 // MARK: - Motion / transparency
@@ -274,7 +294,7 @@ enum MailA11y {
         parts.append(p.redactDetails ? L("Private message") : (m.subject.isEmpty ? L("(no subject)") : m.subject))
         if m.importance == .high { parts.append(L("High importance")) }
         if m.flag.status == .flagged { parts.append(L("Flagged")) }
-        if m.hasAttachments { parts.append(L("Has attachments")) }
+        if SMIME.showsPaperclip(m) { parts.append(L("Has attachments")) }
         if p.bodyIsProtected { parts.append(L("Encrypted")) }
         if case .labeled(let l) = p.labelState { parts.append(L("Label %@", l.name)) }
         if m.snoozedUntil != nil { parts.append(L("Snoozed")) }

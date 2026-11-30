@@ -15,6 +15,7 @@ import Foundation
 ///  * small attachments embedded in the create-message POST (see `saveDraft`).
 extension GraphMailService {
     static func fileAttachmentJSON(_ a: OutgoingAttachment) -> [String: Any] {
+        if a.isItem, let j = ForwardAsAttachment.attachmentJSON(a) { return j }   // READER02: never a file body for an item
         var o: [String: Any] = ["@odata.type": "#microsoft.graph.fileAttachment", "name": a.name, "contentType": a.contentType,
                                 "contentBytes": a.data.base64EncodedString(), "isInline": a.isInline]
         if let cid = a.contentId { o["contentId"] = cid }
@@ -29,6 +30,7 @@ extension GraphMailService {
     }
 
     public func addAttachment(_ a: OutgoingAttachment, toDraft draftId: String, mailbox: String) async throws -> AttachmentInfo {
+        if let src = a.itemSource { return try await addItemAttachment(a, source: src, toDraft: draftId, mailbox: mailbox) }   // READER02
         if let why = AttachmentUpload.invalidReason(size: a.size, name: a.name) { throw MailServiceError.http(413, why) }
         let base = "\(p(mailbox))/messages/\(draftId)/attachments"
         if AttachmentUpload.isSmall(a) {
@@ -88,3 +90,28 @@ struct GMAttachment: Decodable {
 }
 
 struct GMUploadSession: Decodable { var uploadUrl: String }
+
+// MARK: - READER02: message as an item attachment
+
+extension GraphMailService {
+    /// `POST …/attachments` with `#microsoft.graph.itemAttachment` (Learn: "Add attachment", item < 3 MB; upload
+    /// sessions are for files only). Too large, or refused with a 400 (the item shape is UNVERIFIED against a tenant)
+    /// → the original's MIME (`/$value`) is attached as `<subject>.eml` (`message/rfc822`) instead. The caller gated
+    /// the source message (forward right, label) before either form was built.
+    func addItemAttachment(_ a: OutgoingAttachment, source: ItemAttachmentSource, toDraft draftId: String, mailbox: String) async throws -> AttachmentInfo {
+        let base = "\(p(mailbox))/messages/\(draftId)/attachments"
+        if a.size < AttachmentUpload.smallLimit, let json = ForwardAsAttachment.attachmentJSON(a) {
+            do {
+                let r: GMAttachment = try await send(url(base), method: "POST", mailbox: mailbox, json: json)
+                AttachmentProgress.shared.report(a.id, sent: a.size, total: a.size)
+                return r.info(fallback: a)
+            } catch MailServiceError.http(400, _) {
+                // fall through to the .eml form
+            }
+        }
+        let mime = try await mimeSource(messageId: source.messageId, mailbox: source.mailbox)
+        var file = ForwardAsAttachment.emlFallback(a, mime: mime)
+        file.id = a.id   // progress + removal bookkeeping stay on the composer's id
+        return try await addAttachment(file, toDraft: draftId, mailbox: mailbox)
+    }
+}

@@ -29,7 +29,7 @@ enum ReaderFind {
             let found = r.matchFound
             Task { @MainActor in
                 guard x.findQuery == q else { return }
-                x.findStatus = found ? nil : "Not found"
+                x.findStatus = found ? nil : L("Not found")
             }
         }
     }
@@ -53,9 +53,9 @@ struct ReaderFindBar: View {
                     .frame(minWidth: 160, maxWidth: 260, maxHeight: 22)
                 if let s = x.findStatus { Text(s).font(.caption).foregroundStyle(.secondary) }
                 Spacer()
-                Button { ReaderFind.find(backwards: true) } label: { NSymbol("chevron.up", size: 12) }.help("Previous (⇧⌘G)")
-                Button { ReaderFind.find() } label: { NSymbol("chevron.down", size: 12) }.help("Next (⌘G / Return)")
-                Button("Done") { ReaderFind.close() }
+                Button { ReaderFind.find(backwards: true) } label: { NSymbol("chevron.up", size: 12) }.help(L("Previous (⇧⌘G)"))
+                Button { ReaderFind.find() } label: { NSymbol("chevron.down", size: 12) }.help(L("Next (⌘G / Return)"))
+                Button(L("Done")) { ReaderFind.close() }
             }
             .buttonStyle(.borderless).font(.caption)
             .padding(.horizontal, 18).padding(.vertical, 5)
@@ -75,7 +75,7 @@ struct FindField: NSViewRepresentable {
     func makeCoordinator() -> C { C(self) }
     func makeNSView(context: Context) -> NSSearchField {
         let f = NSSearchField()
-        f.placeholderString = "Find in message"
+        f.placeholderString = L("Find in message")
         f.delegate = context.coordinator
         f.sendsSearchStringImmediately = true
         f.controlSize = .small
@@ -142,7 +142,7 @@ final class ReaderPrint: NSObject, WKNavigationDelegate {
             bodyHTML: InlineImageStore.shared.html(for: r, base: rendered.html), subject: m.subject,
             from: m.from.map { $0.name.isEmpty ? $0.address : "\($0.name) <\($0.address)>" } ?? "",
             to: (m.toRecipients + m.ccRecipients).map(\.display).joined(separator: ", "),
-            date: m.received.formatted(date: .complete, time: .shortened),
+            date: A11yPrefs.shared.regional.dateTime(m.received),
             headerMarking: p.headerMarking, footerMarking: p.footerMarking, watermark: p.watermark)
         active = ReaderPrint(html: html, title: m.subject, window: NSApp.keyWindow ?? NSApp.mainWindow)
     }
@@ -159,7 +159,7 @@ final class ReaderPrint: NSObject, WKNavigationDelegate {
         info.horizontalPagination = .fit; info.verticalPagination = .automatic
         info.isHorizontallyCentered = false; info.isVerticallyCentered = false
         let op = web.printOperation(with: info)
-        op.jobTitle = jobTitle.isEmpty ? "Message" : jobTitle
+        op.jobTitle = jobTitle.isEmpty ? L("Message") : jobTitle
         op.showsPrintPanel = true; op.showsProgressPanel = true
         op.view?.frame = web.bounds   // WKWebView prints blank pages without a frame
         if let w = window { op.runModal(for: w, delegate: nil, didRun: nil, contextInfo: nil) } else { op.run() }
@@ -189,9 +189,9 @@ enum ReaderSource {
                 x.sourceHeaders = hh
                 let cap = 1_000_000
                 let text = String(decoding: mm.prefix(cap), as: UTF8.self)
-                x.sourceText = mm.count > cap ? text + "\n\n… (\(mm.count - cap) more bytes not shown)" : text
+                x.sourceText = mm.count > cap ? text + "\n\n" + L("… (%lld more bytes not shown)", mm.count - cap) : text
             } catch {
-                x.sourceError = "The source couldn't be loaded."
+                x.sourceError = L("The source couldn't be loaded.")
             }
         }
     }
@@ -208,9 +208,9 @@ enum ReaderSource {
             do {
                 let data = try await svc.mimeSource(messageId: id, mailbox: mb)
                 try data.write(to: url, options: .atomic)
-                app.mail.toast(MailToast(text: "Saved \(url.lastPathComponent)", symbol: "square.and.arrow.down"))
+                app.mail.toast(MailToast(text: L("Saved %@", url.lastPathComponent), symbol: "square.and.arrow.down"))
             } catch {
-                app.mail.toast(MailToast(text: "The message couldn't be saved", symbol: "exclamationmark.triangle", isError: true))
+                app.mail.toast(MailToast(text: L("The message couldn't be saved"), symbol: "exclamationmark.triangle", isError: true))
             }
         }
     }
@@ -221,9 +221,9 @@ struct SourceSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Source — \(x.sourceTitle.isEmpty ? "(no subject)" : x.sourceTitle)").font(.headline).lineLimit(1)
+                Text(L("Source — %@", x.sourceTitle.isEmpty ? L("(no subject)") : x.sourceTitle)).font(.headline).lineLimit(1)
                 Spacer()
-                Button("Close") { x.showSource = false; x.sourceText = ""; x.sourceHeaders = []; x.sourceReader = nil }
+                Button(L("Close")) { x.showSource = false; x.sourceText = ""; x.sourceHeaders = []; x.sourceReader = nil }
                     .keyboardShortcut(.cancelAction)
             }
             if x.sourceLoading { ProgressView().frame(maxWidth: .infinity) }
@@ -232,7 +232,7 @@ struct SourceSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         if x.sourceHeaders.isEmpty && !x.sourceLoading {
-                            Text("No internet headers (mail that never left Exchange has none).").foregroundStyle(.secondary)
+                            Text(L("No internet headers (mail that never left Exchange has none).")).foregroundStyle(.secondary)
                         }
                         ForEach(Array(x.sourceHeaders.enumerated()), id: \.offset) { _, h in
                             (Text(h.name + ": ").bold() + Text(h.value)).font(.system(size: 11, design: .monospaced))
@@ -241,7 +241,7 @@ struct SourceSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(8)
                     .modifier(SelectableIf(on: x.sourceAllowCopy))
                 }
-                .tabItem { Text("Headers") }
+                .tabItem { Text(L("Headers")) }
                 ScrollView([.vertical, .horizontal]) {
                     Text(x.sourceText).font(.system(size: 11, design: .monospaced))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(8)
@@ -268,6 +268,7 @@ struct ReaderExtrasBlock: View {
         VStack(spacing: 0) {
             InviteCard(reader: reader)
             UnsubscribeBar(reader: reader)
+            ReadReceiptBar(reader: reader)   // READER02-HOOK
             ReaderFindBar()
         }
     }
@@ -286,15 +287,15 @@ struct ReaderCommands: Commands {
     var model: AppModel
     var body: some Commands {
         CommandGroup(replacing: .printItem) {
-            Button("Print Message…") {
+            Button(L("Print Message…")) {
                 if model.section == .mail, let r = model.mail.reader { ReaderPrint.print(r, app: model) } else { NSSound.beep() }
             }
             .keyboardShortcut("p", modifiers: .command)
         }
         CommandGroup(after: .textEditing) {
-            Button("Find in Message…") { ReaderFind.open() }.keyboardShortcut("f", modifiers: [.command, .option])
-            Button("Find Next") { ReaderFind.find() }.keyboardShortcut("g", modifiers: .command)
-            Button("Find Previous") { ReaderFind.find(backwards: true) }.keyboardShortcut("g", modifiers: [.command, .shift])
+            Button(L("Find in Message…")) { ReaderFind.open() }.keyboardShortcut("f", modifiers: [.command, .option])
+            Button(L("Find Next")) { ReaderFind.find() }.keyboardShortcut("g", modifiers: .command)
+            Button(L("Find Previous")) { ReaderFind.find(backwards: true) }.keyboardShortcut("g", modifiers: [.command, .shift])
         }
     }
 }
@@ -305,7 +306,7 @@ enum MarkReadDelay: Int, CaseIterable, Identifiable {
     case immediately = 0, fiveSeconds = 5, never = -1
     var id: Int { rawValue }
     var title: String {
-        switch self { case .immediately: "Immediately"; case .fiveSeconds: "After 5 seconds"; case .never: "Never" }
+        switch self { case .immediately: L("Immediately"); case .fiveSeconds: L("After 5 seconds"); case .never: L("Never") }
     }
     static let key = "mail.markReadDelay"
     static var current: MarkReadDelay {
@@ -351,7 +352,7 @@ final class MarkReadSettingHolder {
 struct MarkReadSettingRow: View {
     @Bindable var holder = MarkReadSettingHolder.shared
     var body: some View {
-        Picker("Mark as read when viewed", selection: $holder.delay) {
+        Picker(L("Mark as read when viewed"), selection: $holder.delay) {
             ForEach(MarkReadDelay.allCases) { Text($0.title).tag($0) }
         }
     }

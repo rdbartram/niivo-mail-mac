@@ -116,6 +116,37 @@ func runVoiceTests() async {
         var refused = false
         do { _ = try await assistant(blocked).draftReplyInVoice(breq) } catch AIAssistError.notAllowed { refused = true } catch {}
         check(refused && blocked.calls.isEmpty, "voice: blocked original refused with zero provider calls")
+
+        // RELATED: other conversations on the matter go in as background, gated per own mailbox, never above the
+        // original's label, never private, never the same conversation, at most 3.
+        func rel(_ id: String, body: String, label: String? = nil, priv: Bool = false, conv: String? = nil, mailbox: String = "me") -> StoryMember {
+            var m = msg(id, from: "lena@northwind.example", body: body, label: label, priv: priv, minutes: -500)
+            m.conversationId = conv ?? "conv-\(id)"
+            return StoryMember(message: m, mailbox: mailbox)
+        }
+        let odr = FakeProvider(id: .onDevice, tier: .onDevice, reply: { _ in #"{"body":"ok"}"# })
+        var rreq = req
+        rreq.related = [rel("r1", body: "REL-LICENCE-FACT"), rel("r2", body: "REL-CONF-ABOVE-FLOOR", label: L[2].id),
+                        rel("r3", body: "REL-PRIVATE", priv: true), rel("r4", body: "REL-SAME-CONV", conv: "conv"),
+                        rel("r5", body: "REL-SHARED-MB", mailbox: "support@contoso.example"),
+                        rel("r6", body: "REL-SIX"), rel("r7", body: "REL-SEVEN-OVER-CAP")]
+        let dr = try await assistant(odr).draftReplyInVoice(rreq)
+        let ru = odr.calls.first?.user ?? ""
+        check(ru.contains("REL-LICENCE-FACT") && ru.contains("role=related") && ru.contains("OTHER conversations on the same matter"),
+              "related: content-allowed related mail goes in as role=related with background-only instructions")
+        check(!ru.contains("REL-CONF-ABOVE-FLOOR"), "related: higher label than the original is left out (even on-device where it'd be content)")
+        check(!ru.contains("REL-PRIVATE") && !ru.contains("REL-SAME-CONV"), "related: private and same-conversation mail left out")
+        check(ru.contains("REL-SHARED-MB") && ru.contains("REL-SIX") && !ru.contains("REL-SEVEN-OVER-CAP"),
+              "related: other mailbox gated on its own mailbox; capped at 3")
+        if let iA = ru.range(of: "role=answering")?.lowerBound, let iR = ru.range(of: "REL-LICENCE-FACT")?.lowerBound {
+            check(iA < iR, "related: after the answering message (size downgrade drops it first)")
+        } else { check(false, "related: ordering markers missing") }
+        check(dr.why.contains { $0.hasPrefix("Related: 3 messages") } && dr.why.contains { $0.contains("not used (label or policy)") }
+              && !dr.why.joined().contains("REL-"), "related: why lists counts only")
+        let noRel = FakeProvider(id: .onDevice, tier: .onDevice, reply: { _ in #"{"body":"ok"}"# })
+        _ = try await assistant(noRel).draftReplyInVoice(req)
+        check(!(noRel.calls.first?.user ?? "").contains("role=related") && !(noRel.calls.first?.user ?? "").contains("OTHER conversations"),
+              "related: no related → no related instructions")
     } catch { check(false, "voice prompt test threw \(error)") }
 
     // 4. Signature decision rules.

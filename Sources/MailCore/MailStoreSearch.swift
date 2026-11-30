@@ -17,7 +17,8 @@ enum SearchIndexVersion {
     static let key = "search-index-version"
     /// 2 = weighted tokens (w), doc length (dl), exact filter tokens (f:, r:, d:, c:, x:att).
     /// 3 (SEARCHQ) = every preview term, compound heads, attachment names, cached-body terms.
-    static let current = "3"
+    /// 4 (PREFETCH) = prefetched plain-text bodies (body_text) are indexed too.
+    static let current = "4"
     static let reindexCursorKey = "search-reindex-cursor"
     static let graphVersionKey = "graph-version"
     static let graphCursorKey = "graph-backfill-cursor"
@@ -136,10 +137,14 @@ extension MailStore {
     @discardableResult
     public func enableSemanticIndex(embedder: TextEmbedder?, windowDays: Int = 90, policy: SemanticIndex.EmbedPolicy?) -> SemanticIndex {
         locked {
-            if let s = semantic { s.configure(embedder: embedder, windowDays: windowDays, policy: policy); return s }
-            let s = SemanticIndex(store: self)
+            let s = semantic ?? SemanticIndex(store: self)
             s.configure(embedder: embedder, windowDays: windowDays, policy: policy)
             semantic = s
+            // Another model (or text recipe) than the stored vectors were made with → re-embed the window once.
+            if let id = embedder?.embedderId, (try? value(for: SemanticIndex.embedderKey)) != id {
+                try? s.reset()
+                try? setValue(id, for: SemanticIndex.embedderKey)
+            }
             return s
         }
     }
@@ -149,33 +154,48 @@ extension MailStore {
     public var searchIndexCurrent: Bool { (try? value(for: SearchIndexVersion.key)) == SearchIndexVersion.current }
 
     /// Re-tokenise rows written by an older build (resumable, newest rows last). Returns true when current.
+    /// NO-BEACHBALL: the store lock is held only for short reads and one short write per step. Decrypting, body
+    /// lookup and tokenising happen outside it, so UI reads on the main thread never wait behind a whole batch
+    /// (a 2,000-row step used to hold the lock for seconds on a background-QoS thread: priority inversion + beachball).
+    /// A row rewritten meanwhile (its payload changed) is skipped: `upsert` already indexed it.
     @discardableResult
-    public func reindexStep(maxRows: Int = 5_000) throws -> Bool {
+    public func reindexStep(maxRows: Int = 200) throws -> Bool {
         if searchIndexCurrent { return true }
+        let cursor = Int64(try value(for: SearchIndexVersion.reindexCursorKey) ?? "0") ?? 0
+        let rows = try query("SELECT rid, payload FROM messages WHERE rid > ? ORDER BY rid LIMIT ?", [.int(cursor), .int(Int64(maxRows))]) { s in
+            (sqlite3_column_int64(s, 0), storeBlob(s, 1))
+        }
+        var computed: [(rid: Int64, payload: Data, tokens: [Data: UInt8], dl: Int64)] = []
+        computed.reserveCapacity(rows.count)
+        for (rid, payload) in rows {
+            guard let m = try? unseal(MailMessage.self, payload) else { continue }
+            let pol = locked { persistablePolicy(m) }
+            let details = pol.allowOfflineDetails && !pol.redactDetails
+            let ib = details ? indexBody(m.id) : nil
+            let ix = BlindIndex.weighted(for: m, details: details, key: indexKey, body: ib?.text, bodyIsHTML: ib?.isHTML,
+                                         attachments: details ? indexAttachments(m.id) : nil)
+            computed.append((rid, payload, ix.tokens, ix.dl))
+        }
         var done = false
         try transaction {
-            let cursor = Int64(try value(for: SearchIndexVersion.reindexCursorKey) ?? "0") ?? 0
-            let rows = try query("SELECT rid, payload FROM messages WHERE rid > ? ORDER BY rid LIMIT ?", [.int(cursor), .int(Int64(maxRows))]) { s in
-                (sqlite3_column_int64(s, 0), storeBlob(s, 1))
-            }
+            // Another step may have advanced the cursor meanwhile: never move it backwards.
+            let now = Int64(try value(for: SearchIndexVersion.reindexCursorKey) ?? "0") ?? 0
+            guard now == cursor, !searchIndexCurrent else { return }
+            let cur = try prepare("SELECT payload FROM messages WHERE rid=?"); defer { sqlite3_finalize(cur) }
             let del = try prepare("DELETE FROM tokens WHERE rid=?"); defer { sqlite3_finalize(del) }
             let ins = try prepare("INSERT OR IGNORE INTO tokens(h,rid,w) VALUES(?,?,?)"); defer { sqlite3_finalize(ins) }
-            var last = cursor
-            for (rid, payload) in rows {
-                last = rid
-                guard let m = try? unseal(MailMessage.self, payload) else { continue }
-                let pol = persistablePolicy(m)
-                let details = pol.allowOfflineDetails && !pol.redactDetails
-                let ix = BlindIndex.weighted(for: m, details: details, key: indexKey, body: details ? indexBody(m.id) : nil)
-                try bindAndStep(del, [.int(rid)])
-                for (h, w) in ix.tokens { try bindAndStep(ins, [.blob(h), .int(rid), .int(Int64(w))]) }
-                try run("UPDATE messages SET dl=? WHERE rid=?", [.int(ix.dl), .int(rid)])
+            for c in computed {
+                sqlite3_reset(cur); sqlite3_clear_bindings(cur); bind(cur, [.int(c.rid)])
+                guard sqlite3_step(cur) == SQLITE_ROW, storeBlob(cur, 0) == c.payload else { continue }   // changed or gone
+                try bindAndStep(del, [.int(c.rid)])
+                for (h, w) in c.tokens { try bindAndStep(ins, [.blob(h), .int(c.rid), .int(Int64(w))]) }
+                try run("UPDATE messages SET dl=? WHERE rid=?", [.int(c.dl), .int(c.rid)])
             }
             if rows.count < maxRows {
                 try setValue(nil, for: SearchIndexVersion.reindexCursorKey)
                 try setValue(SearchIndexVersion.current, for: SearchIndexVersion.key)
                 done = true
-            } else { try setValue(String(last), for: SearchIndexVersion.reindexCursorKey) }
+            } else if let last = rows.last?.0 { try setValue(String(last), for: SearchIndexVersion.reindexCursorKey) }
         }
         bumpSearchGeneration()
         return done
@@ -313,8 +333,13 @@ extension MailStore {
         }
     }
 
-    /// Cached body for the index (SEARCHQ), without touching the LRU order. nil when not cached.
-    func indexBody(_ id: String) -> String? { try? body(messageId: id, touch: false) }
+    /// Body for the index (SEARCHQ), without touching the LRU order: the reader's cached body, else the prefetched
+    /// plain text (PREFETCH-HOOK). nil when neither is stored. `isHTML` is nil for the cached body (follow the header).
+    func indexBody(_ id: String) -> (text: String, isHTML: Bool?)? {
+        if let b = try? body(messageId: id, touch: false), !b.isEmpty { return (b, nil) }
+        if let t = try? bodyText(messageId: id), !t.isEmpty { return (t, false) }
+        return nil
+    }
 
     func persistablePolicy(_ m: MailMessage) -> ContentPolicy {
         let p = persistPolicyValue
@@ -351,7 +376,8 @@ extension BlindIndex {
     /// packed doc length. SEARCHQ: v3 indexes every preview term, German compound heads ("serverumzug" → "umzug"),
     /// attachment names and the first `bodyIndexChars` of a cached body — all only when `details` (the persist policy
     /// allows offline details), so nothing the policy keeps off disk becomes searchable.
-    static func weighted(for m: MailMessage, details: Bool, key: SymmetricKey, body: String? = nil) -> (tokens: [Data: UInt8], dl: Int64) {
+    static func weighted(for m: MailMessage, details: Bool, key: SymmetricKey, body: String? = nil,
+                         bodyIsHTML: Bool? = nil, attachments: String? = nil) -> (tokens: [Data: UInt8], dl: Int64) {
         var metaTf: [String: Int] = [:], prevTf: [String: Int] = [:]
         var metaLen = 0, prevLen = 0
         func addMeta(_ ts: [String]) { for t in ts { metaTf[t, default: 0] += 1; metaLen += 1; for h in SearchLexicon.heads(of: t) { metaTf[h, default: 0] += 1 } } }
@@ -361,7 +387,9 @@ extension BlindIndex {
             addMeta(tokenize(m.subject))
             addMeta(m.attachments.filter { !$0.isInline }.prefix(10).flatMap { tokenize($0.name) })
             if let p = m.preview { addPrev(Array(tokenize(p).prefix(maxPreviewTokens))) }
-            if let body, !body.isEmpty { addPrev(Array(tokenize(SearchText.indexableBody(body, isHTML: m.bodyIsHTML)).prefix(maxBodyTokens))) }
+            if let body, !body.isEmpty { addPrev(Array(tokenize(SearchText.indexableBody(body, isHTML: bodyIsHTML ?? m.bodyIsHTML)).prefix(maxBodyTokens))) }
+            // ATTACH-TEXT: extracted attachment text is plain text; its own token budget.
+            if let attachments, !attachments.isEmpty { addPrev(Array(tokenize(attachments).prefix(maxAttachmentTokens))) }
         }
         var acc: [Data: (Int, Int)] = [:]
         for (t, n) in metaTf {

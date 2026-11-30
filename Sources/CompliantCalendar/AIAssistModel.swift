@@ -103,9 +103,11 @@ final class AIAssistModel {
     @ObservationIgnored private(set) var lastGate: AIGatePolicy?
     @ObservationIgnored private var lastTier: AITier?
     @ObservationIgnored var agentAudit: AuditSink?
+    /// Related mail for the open message (context pack). Filled off-main by `refreshRelatedCache`.
+    @ObservationIgnored var relatedCache: (id: String, members: [StoryMember])?
 
     /// Lock, settings change: drop in-memory results (the sealed cache stays in the encrypted store).
-    func reset() { inbox.reset(); promises.reset(); triageTask?.cancel(); triageTask = nil; triage = [:]; summaries = [:]; answer = nil; bulk = nil; VoiceLearnModel.shared.reset() }   // VOICE2-HOOK
+    func reset() { inbox.reset(); promises.reset(); triageTask?.cancel(); triageTask = nil; triage = [:]; summaries = [:]; answer = nil; bulk = nil; VoiceLearnModel.shared.reset(); MeetingBriefModel.shared.close() }   // VOICE2-HOOK, CAL02-HOOK
 
     init() {
         if let d = UserDefaults.standard.data(forKey: "ai.settings"), let s = try? JSONDecoder().decode(AIAssistSettings.self, from: d) {
@@ -206,9 +208,9 @@ final class AIAssistModel {
     }
 
     func testConnection() async {
-        testResult = "Testing…"
-        guard let a = assistant else { testResult = "AI is off"; return }
-        do { testResult = "OK: “\(try await a.testConnection())”" } catch { testResult = "\(error)" }
+        testResult = L("Testing…")
+        guard let a = assistant else { testResult = L("AI is off"); return }
+        do { testResult = L("OK: “%@”", try await a.testConnection()) } catch { testResult = "\(error)" }
     }
 
     // MARK: 1. Triage (background, cached in the sealed store)
@@ -227,14 +229,14 @@ final class AIAssistModel {
         if usesConversationTriage { inbox.rerun(); return }   // TRIAGE2-HOOK
         guard let mail else { return }
         triageForce = Set(mail.visibleRows.prefix(30).map(\.id))
-        triageStatus = "Re-triaging…"
+        triageStatus = L("Re-triaging…")
         scheduleTriage()
     }
 
     func scheduleTriage() {
         guard !usesConversationTriage else { return }   // TRIAGE2-HOOK: the conversation path has its own loop
         guard settings.precomputeTriage, let mail, mail.isInbox, let a = assistant, let p = a.route(.triage),
-              let store = mail.store else { triageStatus = triageForce.isEmpty ? triageStatus : "AI triage is off"; triageForce = []; return }
+              let store = mail.store else { triageStatus = triageForce.isEmpty ? triageStatus : L("AI triage is off"); triageForce = []; return }
         let rows = Array(mail.visibleRows.prefix(30))
         var todo: [(MailMessage, String)] = []
         for r in rows {
@@ -345,7 +347,7 @@ final class AIAssistModel {
     /// Why AI can't draft a reply in this composer (nil = it can). Same MailCore check as the call itself.
     func replyRefusal(_ c: ComposerState) -> String? {
         if preview != nil { return nil }
-        guard let o = c.original else { return "Drafting a reply needs a message to reply to. Use Ask AI to write new mail." }
+        guard let o = c.original else { return L("Drafting a reply needs a message to reply to. Use Ask AI to write new mail.") }
         guard let a = assistant else { return unavailableReason }
         return a.replyRefusal(original: o, mailbox: mail?.store?.mailbox(forFolder: o.folderId) ?? "me")
     }
@@ -359,9 +361,9 @@ final class AIAssistModel {
     }
 
     private var unavailableReason: String {
-        if settings.choice == .off { return "AI is off (Settings → AI)" }
-        if app?.trust.hidesContent == true { return "AI is unavailable while content is hidden" }
-        return "AI isn't available right now"
+        if settings.choice == .off { return L("AI is off (Settings → AI)") }
+        if app?.trust.hidesContent == true { return L("AI is unavailable while content is hidden") }
+        return L("AI isn't available right now")
     }
 
     /// The voice for this composer's recipients (Me → Organisation → Contact), minus the layers switched off for the
@@ -383,7 +385,7 @@ final class AIAssistModel {
 
     func draft(intent: AIReplyIntent? = nil, retryPlacement: AIAppliedEdit.Placement? = nil) {
         guard let mail, let c = mail.composer, let o = c.original, let a = assistant else {
-            composer.error = mail?.composer.flatMap { replyRefusal($0) } ?? "AI drafting needs a reply to an existing message"; return
+            composer.error = mail?.composer.flatMap { replyRefusal($0) } ?? L("AI drafting needs a reply to an existing message"); return
         }
         if let why = replyRefusal(c) { composer.error = why; return }   // never a silent call
         let mb = mail.store?.mailbox(forFolder: o.folderId) ?? "me"
@@ -395,8 +397,9 @@ final class AIAssistModel {
             slotText = AISlots.describe(AISlots.propose(events: evs, from: .now))
         }
         let name = mail.me?.name.split(separator: " ").first.map(String.init)
-        // VOICE: every draft goes through the voice path (single shot on AIPromptBuilder: the label gate sees every
-        // message). The tool-loop path (`draftReplyAgent`) is no longer used for drafting; slots come from the local calendar.
+        // VOICE: every draft goes through the voice path (AIPromptBuilder: the label gate sees every message it carries).
+        // RELATED: up to 3 other conversations on the same matter go in as background (gated per own mailbox, never
+        // above the original's label). TOOLS: with Claude + the niivo mail relay the same prompt may look things up.
         let me = ([mail.me?.address] + mail.settings.identities.map(\.address)).compactMap { $0 }
         let all = ((try? mail.store?.conversation(id: o.conversationId, limit: 500)) ?? []).filter { !$0.isDraft }
         let newest = Array(all.filter { $0.id != o.id }.sorted { $0.received > $1.received }.prefix(6))
@@ -419,17 +422,28 @@ final class AIAssistModel {
         let target = AIEditText.target(body: c.body, selection: nil, signaturePlain: sigPlain)
         let placement: AIAppliedEdit.Placement = target.scope == .empty ? .replace : .insertBelow
         if retryPlacement == nil || state.applied == nil { state.anchor = AIEditAnchor(body: c.body, range: target.range) }
-        run("Drafting…", on: composer) { [weak self] in
+        let store = mail.store
+        let toolbox = a.route(.draftReply).flatMap { agentCapable($0) ? toolbox() : nil }
+        run(L("Drafting…"), on: composer) { [weak self] in
             let full = await self?.withBodies([o] + newest, mailbox: mb, feature: .draftReply, limit: 6) ?? [o]
             let examples = await self?.withBodies(sent, mailbox: mb, feature: .draftReply, limit: 3) ?? []
-            let req = AIVoiceRequest(original: full[0], mailbox: mb, thread: Array(full.dropFirst()), styleExamples: examples,
+            var req = AIVoiceRequest(original: full[0], mailbox: mb, thread: Array(full.dropFirst()), styleExamples: examples,
                                      contextLines: contextLines, voice: voice, intent: intent, options: opts, slots: slotText, userName: name)
-            let r = try await a.draftReplyInVoice(req, signaturePlain: sigPlain.isEmpty ? nil : sigPlain)
+            if let store { req.related = await Self.relatedForAI(store: store, messageId: o.id, limit: 3, withBodies: true) }
+            // FOLLOWUP-0.2: stored attachment text, gated like the body (decrypt off the main thread).
+            if let store, let tier = a.route(.draftReply)?.tier {
+                let g = a.gate, orig = full[0]
+                req.attachmentText = await Task.detached(priority: .userInitiated) {
+                    AIAttachmentContext.load(store: store, message: orig, mailbox: mb, gate: g, tier: tier)
+                }.value
+            }
+            let progress: @Sendable (String) -> Void = { s in Task { @MainActor in if state.busy != nil { state.busy = s } } }
+            let r = try await a.draftReplyInVoice(req, signaturePlain: sigPlain.isEmpty ? nil : sigPlain, toolbox: toolbox, progress: progress)
             guard let self, self.mail?.composer === c, self.composer === state else { return }   // that draft is gone
             let used = voice.formality != .auto ? voice.formality : (r.formalityUsed ?? .auto)
             let facts = VoiceSignatureFacts.from(counterpart: who?.address, thread: all, me: me, formality: used)
             state.voice = r.voice; state.why = r.why
-            state.notes = r.notes + (slotText.isEmpty ? [] : ["Planned: hold these slots as tentative (not created yet)"])
+            state.notes = r.notes + (slotText.isEmpty ? [] : [L("Planned: hold these slots as tentative (not created yet)")])
             self.land(r.text, in: c, origin: .draft, placement: retryPlacement ?? placement, retry: retryPlacement != nil,
                       separate: true, signaturePlan: VoiceSignature.decide(model: r.wantsSignature, facts: facts))
             if let m = self.mail { VoiceLearnModel.shared.refineWithAI(mail: m) }   // VOICE2-HOOK: the user asked for AI here
@@ -456,16 +470,16 @@ final class AIAssistModel {
             target = AIEditText.target(body: c.body, selection: sel, signaturePlain: c.editor.signaturePlain)
         }
         if target.scope == .empty, !action.isCustom {
-            s.error = "Write something first, or ask AI to write it (⌘J)"; return
+            s.error = L("Write something first, or ask AI to write it (⌘J)"); return
         }
         if AIEditText.tooLong(target) { s.error = AIEditText.tooLongMessage; return }
         let voice = self.voice(for: c)
         s.voiceOff = []   // one request only
         s.retry = .edit(action, source: target.text, scope: target.scope)
         s.voice = voice
-        var why = [target.scope == .selection ? "Sent: only your selection (\(target.text.count) characters)"
-                   : target.scope == .body ? "Sent: only your text (signature and quoted history not included)"
-                   : "Sent: only your instruction"]
+        var why = [target.scope == .selection ? L("Sent: only your selection (%lld characters)", target.text.count)
+                   : target.scope == .body ? L("Sent: only your text (signature and quoted history not included)")
+                   : L("Sent: only your instruction")]
         why += voice?.summary ?? []
         s.why = why
         s.notes = []
@@ -503,7 +517,7 @@ final class AIAssistModel {
         c.editor.reconcile(c.body)   // storage and body in step before any signature switch
         if retry {
             guard var prev = s.applied, case .land(let placement) = AIRetryLanding.decide(applied: s.applied, requested: placement) else {
-                s.notes.append("The AI text was undone or kept before the new version arrived, so nothing was changed.")
+                s.notes.append(L("The AI text was undone or kept before the new version arrived, so nothing was changed."))
                 return
             }
             prev.track(c.body)
@@ -539,9 +553,9 @@ final class AIAssistModel {
         let spot = anchor.placement(requested: placement)
         guard let next = AIAppliedEdit.apply(body: c.body, target: spot.range, text: out, placement: spot.placement,
                                              origin: origin, separateFromFollowing: separate) else {
-            s.error = "The text changed too much while AI was working; nothing was changed"; return
+            s.error = L("The text changed too much while AI was working; nothing was changed"); return
         }
-        if spot.moved { s.notes.append("You edited that text while AI was working, so the result was added below it.") }
+        if spot.moved { s.notes.append(L("You edited that text while AI was working, so the result was added below it.")) }
         s.applied = next
         c.body = next.body
         if let mail { VoiceLearnModel.shared.accepted(c, voiceDraft: origin == .draft, mail: mail) }   // VOICE2-HOOK: edits after this feed VoiceEdit
@@ -728,7 +742,7 @@ final class AIAssistModel {
         bulk = AIBulkState(request: request)
         Task { @MainActor [weak self] in
             do {
-                guard let plan = try await a.bulkPlan(request) else { self?.bulk?.error = "That isn't a supported bulk action (archive, mark read, flag, unflag)."; return }
+                guard let plan = try await a.bulkPlan(request) else { self?.bulk?.error = L("That isn't a supported bulk action (archive, mark read, flag, unflag)."); return }
                 self?.bulk?.plan = plan
                 self?.bulk?.matches = await self?.localSearch(plan.query, limit: 200) ?? []
             } catch { self?.bulk?.error = "\(error)" }
@@ -763,16 +777,16 @@ final class AIAssistModel {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard enabled, !q.isEmpty else { return [] }
         var items: [MailModel.PaletteItem] = []
-        if available(.ask) { items.append(.init(id: "ai-ask", title: "Ask AI: \(q)", subtitle: "answers with sources", symbol: "sparkles", kind: .section("ai-ask"))) }
-        items.append(.init(id: "ai-search", title: "Search: \(q)", subtitle: "natural language", symbol: "sparkle.magnifyingglass", kind: .section("ai-search")))
-        if available(.bulkPlan) { items.append(.init(id: "ai-bulk", title: "Do: \(q)", subtitle: "preview first", symbol: "checklist", kind: .section("ai-bulk"))) }
+        if available(.ask) { items.append(.init(id: "ai-ask", title: L("Ask AI: %@", q), subtitle: L("answers with sources"), symbol: "sparkles", kind: .section("ai-ask"))) }
+        items.append(.init(id: "ai-search", title: L("Search: %@", q), subtitle: L("natural language"), symbol: "sparkle.magnifyingglass", kind: .section("ai-search")))
+        if available(.bulkPlan) { items.append(.init(id: "ai-bulk", title: L("Do: %@", q), subtitle: L("preview first"), symbol: "checklist", kind: .section("ai-bulk"))) }
         return items
     }
 
     static let fixedPalette: [MailModel.PaletteItem] = [
-        .init(id: "ai-reply", title: "AI reply…", subtitle: "⇧⌘R", symbol: "sparkles", kind: .section("ai-reply")),
-        .init(id: "ai-summary", title: "Summarise thread", subtitle: "⇧⌘S", symbol: "text.append", kind: .section("ai-summary")),
-        .init(id: "ai-briefing", title: "Briefing", subtitle: "⌃⌘B", symbol: "sun.horizon", kind: .section("ai-briefing")),
+        .init(id: "ai-reply", title: L("AI reply…"), subtitle: "⇧⌘R", symbol: "sparkles", kind: .section("ai-reply")),
+        .init(id: "ai-summary", title: L("Summarise thread"), subtitle: "⇧⌘S", symbol: "text.append", kind: .section("ai-summary")),
+        .init(id: "ai-briefing", title: L("Briefing"), subtitle: "⌃⌘B", symbol: "sun.horizon", kind: .section("ai-briefing")),
     ]
 
     func runPalette(_ id: String, query: String) {
@@ -799,12 +813,16 @@ final class AIAssistModel {
 // MARK: - Agent tools + context pack (shared OfficeTools layer over the live store)
 
 extension AIAssistModel {
-    /// A real tool loop exists: OpenAI-style function calling, or Claude with the relay binary AND the opt-in
-    /// `ai.claudeAgent` default (off until the live agent run has verified isolation). Everything else keeps the
-    /// richer single-shot paths (bodies of the original + thread, parsed search query).
+    /// `claude -p` gets the niivo mail tools (our OfficeMCP relay, nothing else). On by default since the live
+    /// isolation run (CC_AI_LIVE=agent: only the office server, no plugins / CLAUDE.md / memory); Settings → AI.
+    static let claudeAgentKey = "ai.claudeAgent"
+    static var claudeAgentEnabled: Bool { UserDefaults.standard.object(forKey: claudeAgentKey) as? Bool ?? true }
+
+    /// A real tool loop exists: OpenAI-style function calling, or Claude with the relay binary and `claudeAgentEnabled`.
+    /// Everything else keeps the richer single-shot paths (bodies of the original + thread, parsed search query).
     func agentCapable(_ p: any AIProvider) -> Bool {
         if p is any AIToolCallingProvider { return true }
-        if p is ClaudeCLIProvider { return UserDefaults.standard.bool(forKey: "ai.claudeAgent") && ClaudeMCPServer.locateOfficeMCP() != nil }
+        if p is ClaudeCLIProvider { return Self.claudeAgentEnabled && ClaudeMCPServer.locateOfficeMCP() != nil }
         return false
     }
 
@@ -847,6 +865,7 @@ extension AIAssistModel {
         }
         if let (m, mb) = openMsg {
             i.open = (m, mb)
+            refreshRelatedCache(for: m.id)   // ready for this request when cached, else for the next one
             if let store = mail.store, let from = m.from?.address, from.lowercased() != i.me.address.lowercased() {
                 let domains: Set<String> = i.me.address.split(separator: "@").last.map { [String($0).lowercased()] } ?? []
                 let vis: (MailMessage) -> Bool = { gate.exposure($0, mailbox: mb, tier: tier) != .excluded }
@@ -859,7 +878,41 @@ extension AIAssistModel {
         }
         i.folderName = mail.selectedFolder?.displayName
         if let c = mail.composer { i.draft = (c.body, c.labelId) }
+        i.related = relatedCache.flatMap { $0.id == i.open?.message.id ? $0.members : nil } ?? []
         return AIContextPack.build(i, gate: gate, tier: tier)
+    }
+
+    /// Related mail for AI use: other conversations, above `StoryEngine.aiRelatedMin`, best first. Off the main
+    /// thread (the semantic neighbour scan covers the whole window). Bodies from the local body-text cache only
+    /// (never a network fetch); gating happens where they are used (prompt builder / context pack).
+    nonisolated static func relatedForAI(store: MailStore, messageId: String, limit: Int, withBodies: Bool) async -> [StoryMember] {
+        await Task.detached(priority: .userInitiated) {
+            let t0 = Date(); defer { PerfLog.log("ai.related", since: t0) }
+            guard let stories = store.stories, let snap = stories.related(messageId: messageId, limit: 8) else { return [] }
+            let seedConv = snap.members.first { $0.message.id == messageId }?.message.conversationId
+            var out = snap.members
+                .filter { $0.message.id != messageId && $0.message.conversationId != seedConv
+                          && (snap.scores[$0.message.id] ?? 0) >= StoryEngine.aiRelatedMin }
+                .sorted { (snap.scores[$0.message.id] ?? 0) > (snap.scores[$1.message.id] ?? 0) }
+            out = Array(out.prefix(limit))
+            if withBodies {
+                for k in out.indices where out[k].message.body == nil {
+                    if let t = try? store.bodyText(messageId: out[k].message.id), !t.isEmpty {
+                        out[k].message.body = t; out[k].message.bodyIsHTML = false
+                    }
+                }
+            }
+            return out
+        }.value
+    }
+
+    /// Refreshes the related cache for the open message (the context pack is built synchronously).
+    func refreshRelatedCache(for messageId: String) {
+        guard let store = mail?.store, relatedCache?.id != messageId else { return }
+        Task { [weak self] in
+            let members = await Self.relatedForAI(store: store, messageId: messageId, limit: 4, withBodies: false)
+            self?.relatedCache = (messageId, members)
+        }
     }
 }
 

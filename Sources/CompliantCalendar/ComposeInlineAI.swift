@@ -37,6 +37,7 @@ struct ComposerEditorBox: View {
                            aiMark: mark.map { NSRange(location: $0.lowerBound, length: $0.count) })
                 .id(c.id)
                 .frame(minHeight: minHeight, maxHeight: .infinity)
+                .overlay(alignment: .topLeading) { MentionPopup(composer: c) }   // COMPOSE02: @mentions (Composer02.swift)
                 .overlay(alignment: .bottom) {
                     // Floating format bar at the bottom: at the top it covered the first lines of the reply.
                     if mode == .floating {
@@ -352,7 +353,7 @@ struct AIComposeMenu: View {
                 Button(L("Ask AI to Change… (⌘J)")) { s.showActions = true }
                     .disabled(editWhy != nil)
             }
-            Section(layers.isEmpty ? L("Voice") : "Voice: " + layers.map(\.title).joined(separator: " · ")) {
+            Section(layers.isEmpty ? L("Voice") : L("Voice: %@", layers.map(\.title).joined(separator: " · "))) {
                 ForEach(layers, id: \.kind) { l in
                     Toggle(L("Use %@ (next request)", l.title), isOn: Binding(get: { !s.voiceOff.contains(l.kind) },
                                                                               set: { on in if on { s.voiceOff.remove(l.kind) } else { s.voiceOff.insert(l.kind) } }))
@@ -400,8 +401,8 @@ struct ComposerFooter: View {
                     NButton(L("Cancel"), kind: .quiet) { c.showSendLater = false }
                 }
                 Text(mail.settings.serverDeferredSend
-                     ? "Exchange holds the message and sends it at that time (deferred send, unverified path)."
-                     : "Sent by this Mac when it's due: the draft waits in Drafts, and if the Mac is off or asleep it goes out the next time Mail is opened.")
+                     ? L("Exchange holds the message and sends it at that time (deferred send, unverified path).")
+                     : L("Sent by this Mac when it's due: the draft waits in Drafts, and if the Mac is off or asleep it goes out the next time Mail is opened."))
                     .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 10) {
@@ -418,9 +419,10 @@ struct ComposerFooter: View {
                 .help(ui.formatPinned ? L("Hide the formatting bar") : L("Show the formatting bar (it also appears when you select text)"))
                 .accessibilityLabel(L("Formatting bar"))
                 .accessibilityAddTraits(ui.formatPinned ? .isSelected : [])
+                ComposerEmojiButton(editor: c.editor)   // COMPOSE02
                 if primary && (mail.ai.enabled || mail.ai.settings.choice != .off) { AIComposeMenu(composer: c) }   // AI-HOOK: visible (with reasons) when policy blocks
                 if let at = c.savedAt {
-                    Text(L("Saved %@", at.formatted(date: .omitted, time: .shortened))).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(L("Saved %@", A11yPrefs.shared.regional.shortTime(at))).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 6)
                 Button { mail.discardComposer(c) } label: { NSymbol("trash", size: 14) }
@@ -434,6 +436,7 @@ struct ComposerFooter: View {
         .background {
             // Esc: discard a pending suggestion → hide the original → close (empty closes silently, else saved).
             Button("") { escape(c) }.keyboardShortcut(.cancelAction).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+            ComposerImageSizeWatcher(composer: c)   // COMPOSE02: image size on send (Composer02.swift)
             // ⌘J from a header field (the editor handles it itself in ComposerTextView). Outlook's ⌘J (Forward) is
             // disabled while a composer is open.
             if primary && (mail.ai.enabled || mail.ai.settings.choice != .off) {
@@ -454,7 +457,7 @@ struct ComposerFooter: View {
                 .help(enabled ? L("Send (⌘↩) — 10 seconds to undo") : L("AI is still working on this draft. Wait for it or cancel it"))
             Menu {
                 ForEach(TimePreset.sendLater, id: \.title) { p in
-                    Button("\(p.title) — \(p.date().formatted(date: .abbreviated, time: .shortened))") { mail.send(c, at: p.date()) }
+                    Button(p.title + " — " + A11yPrefs.shared.regional.dateTime(p.date())) { mail.send(c, at: p.date()) }
                 }
                 Divider()
                 Button(L("Custom…")) { c.showSendLater = true }
@@ -469,6 +472,8 @@ struct ComposerFooter: View {
 
     private func escape(_ c: ComposerState) {
         let mail = app.mail
+        if MentionHub.shared.dismissIfOpen(c.editor) { return }   // COMPOSE02: Esc closes the @mention list first
+        if GhostTextHub.shared.dismissIfVisible(c.editor) { return }   // EXTRAS02: Esc drops the ghost-text suggestion first
         let s = mail.ai.composer
         let marked = mail.composer === c && s.applied?.markRange != nil
         switch ComposeLayout.escape(aiMarked: marked, originalExpanded: ui.strip.expanded) {

@@ -38,6 +38,7 @@ final class SearchHub {
     /// Background index status ("Building graph… 40%") for the footer.
     private(set) var status: String?
     var labelNames: [String: String] = [:]
+    @ObservationIgnored private var semanticLoad: Task<Void, Never>?
 
     /// SEARCH-HOOK target (MailModel.afterOpen): attach graph + semantic index to the open store and keep them
     /// current in the background (graph backfill, BM25 reindex of rows from older builds, on-device embedding).
@@ -49,17 +50,29 @@ final class SearchHub {
         labelNames = Dictionary(compliance.availableLabels().map { ($0.id.lowercased(), $0.name) }, uniquingKeysWith: { a, _ in a })
         _ = try? store.enableCommGraph(owners: Set([me] + mailboxes.filter { $0 != "me" }).subtracting([""]), internalDomains: internalDomains)
         let gate = AIGatePolicy(engine: compliance, cloudAccess: .off, onDeviceAccess: onDeviceAccess)
-        store.enableSemanticIndex(embedder: onDeviceAccess == .off ? nil : AppleSentenceEmbedder(), windowDays: 90,
-                                  policy: { m, mb in gate.exposure(m, mailbox: mb, tier: .onDevice) == .content })
+        // E5 (bundled, multilingual, one space for every language); NLEmbedding only when the model isn't in the bundle.
+        let embedPolicy: SemanticIndex.EmbedPolicy = { m, mb in gate.exposure(m, mailbox: mb, tier: .onDevice) == .content }
         StoryHub.shared.attach(store: store, gate: gate, compliance: compliance)   // STORY-HOOK
+        // NO-BEACHBALL: the model loads off the main thread (it took ~20 s on the main thread after an unlock); until
+        // then there is simply no semantic index (keyword search and Related's other signals still work).
+        if onDeviceAccess == .off { store.enableSemanticIndex(embedder: nil, windowDays: 365, policy: embedPolicy) }
+        else {
+            semanticLoad = Task.detached(priority: .utility) {
+                let t0 = Date()
+                let e: (any TextEmbedder)? = E5Embedder.sharedBundled() ?? AppleSentenceEmbedder()
+                PerfLog.log("semantic.modelLoad", since: t0)
+                guard !Task.isCancelled else { return }
+                store.enableSemanticIndex(embedder: e, windowDays: 365, policy: embedPolicy)
+            }
+        }
         maintenance = Task.detached(priority: .background) { [weak self] in
             while !Task.isCancelled {
                 var idle = true
-                if !store.searchIndexCurrent { _ = try? store.reindexStep(maxRows: 2_000); idle = false }
+                if !store.searchIndexCurrent { _ = try? store.reindexStep(maxRows: 200); idle = false }
                 if !store.graphBackfillDone { _ = try? store.graphBackfillStep(maxRows: 2_000); idle = false }
                 if let s = store.semantic, ((try? s.catchUp(maxItems: 64)) ?? 0) > 0 { idle = false }
-                let st: String? = !store.graphBackfillDone ? "Building the people & projects graph…"
-                    : (store.semantic?.pendingCount ?? 0) > 0 ? "Indexing for meaning on this Mac…" : nil
+                let st: String? = !store.graphBackfillDone ? L("Building the people & projects graph…")
+                    : (store.semantic?.pendingCount ?? 0) > 0 ? L("Indexing for meaning on this Mac…") : nil
                 await MainActor.run { self?.status = st }
                 try? await Task.sleep(for: idle ? .seconds(20) : .milliseconds(50))
             }
@@ -69,7 +82,7 @@ final class SearchHub {
 
     /// SEARCH-HOOK target (MailModel.suspendForLock / sign-out): drop the store and every decrypted result.
     func close() {
-        maintenance?.cancel(); running?.cancel()
+        maintenance?.cancel(); running?.cancel(); semanticLoad?.cancel(); semanticLoad = nil
         store?.semantic?.dropMemory()
         StoryHub.shared.close()   // STORY-HOOK
         store = nil; result = nil; page = .results; back = []; people = []; companies = []; projects = []; status = nil
@@ -138,7 +151,7 @@ struct SearchCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     var body: some Commands {
         CommandGroup(after: .textEditing) {
-            Button("Search People, Companies & Projects") {
+            Button(L("Search People, Companies & Projects")) {
                 // TODAY-HOOK: ⌘⇧F in Today starts Flow; elsewhere it opens the search window.
                 if let app = AppLifecycle.shared.model, app.section == .mail, TodayModel.shared.isActive(app.mail) {
                     TodayModel.shared.startFlow(app.mail)
@@ -172,7 +185,7 @@ struct SearchScreen: View {
             header
             Rectangle().fill(skin.hair).frame(height: 1)
             if hub.store == nil {
-                emptyState("Mail isn't open yet.", glyph: .search)
+                emptyState(L("Mail isn't open yet."), glyph: .search)
             } else {
                 switch hub.page {
                 case .results: resultsPage
@@ -190,20 +203,20 @@ struct SearchScreen: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            if !hub.back.isEmpty { NButton("Back", systemImage: "chevron.left", kind: .ghost) { hub.goBack() } }
-            NField("Search mail, people, companies, projects — from: company: project: has:attachment after:30d",
+            if !hub.back.isEmpty { NButton(L("Back"), systemImage: "chevron.left", kind: .ghost) { hub.goBack() } }
+            NField(L("Search mail, people, companies, projects — from: company: project: has:attachment after:30d"),
                    text: $hub.query, symbol: "magnifyingglass",
                    onSubmit: { if let id = hub.selectedHitId ?? hub.result?.hits.first?.message.id { hub.selectedHitId = id; SearchReaderState.shared.opened = id } })   // ORG2-HOOK: reader in place
                 .onKeyPress(.downArrow) { hub.moveSelection(1); return .handled }
                 .onKeyPress(.upArrow) { hub.moveSelection(-1); return .handled }
             if hub.mailboxes.count > 1 {
-                NPicker("Mailbox", selection: $hub.mailbox, options: hub.mailboxes, label: { $0 == "me" ? "My mailbox" : $0 })
+                NPicker(L("Mailbox"), selection: $hub.mailbox, options: hub.mailboxes, label: { $0 == "me" ? L("My mailbox") : $0 })
                     .frame(width: 200)
             }
-            NMenuButton(label: "Browse", symbol: "line.3.horizontal.decrease", items: [
-                NMenuItem(title: "People", action: { hub.query = ""; hub.scope = .people; hub.refreshDirectory() }),
-                NMenuItem(title: "Companies", action: { hub.query = ""; hub.scope = .companies; hub.refreshDirectory() }),
-                NMenuItem(title: "Projects", action: { hub.query = ""; hub.scope = .projects; hub.refreshDirectory() }),
+            NMenuButton(label: L("Browse"), symbol: "line.3.horizontal.decrease", items: [
+                NMenuItem(title: L("People"), action: { hub.query = ""; hub.scope = .people; hub.refreshDirectory() }),
+                NMenuItem(title: L("Companies"), action: { hub.query = ""; hub.scope = .companies; hub.refreshDirectory() }),
+                NMenuItem(title: L("Projects"), action: { hub.query = ""; hub.scope = .projects; hub.refreshDirectory() }),
             ])
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -214,7 +227,7 @@ struct SearchScreen: View {
             FacetRail(hub: hub).frame(width: 240)
             Rectangle().fill(skin.hair).frame(width: 1)
             VStack(spacing: 0) {
-                NTabs(title: "Scope", items: SearchHub.Scope.allCases, selection: $hub.scope, label: { $0.rawValue },
+                NTabs(title: L("Scope"), items: SearchHub.Scope.allCases, selection: $hub.scope, label: { L($0.rawValue) },
                       count: { s in count(s) }, divider: true, horizontalPadding: 16)
                 ScrollViewReader { proxy in
                 ScrollView {
@@ -222,13 +235,13 @@ struct SearchScreen: View {
                         switch hub.scope {
                         case .all: messageRows
                         case .people: ForEach(hub.people, id: \.address) { p in
-                            EntityRow(glyph: .person, title: p.displayName, subtitle: p.address, detail: "\(p.total.n) messages") { hub.openPerson(p.address) }
+                            EntityRow(glyph: .person, title: p.displayName, subtitle: p.address, detail: L("%lld messages", Int(p.total.n))) { hub.openPerson(p.address) }
                         }
                         case .companies: ForEach(hub.companies, id: \.domain) { c in
-                            EntityRow(glyph: .company, title: c.displayName, subtitle: c.domain, detail: "\(c.people.count) people · \(c.total.n) messages") { hub.openCompany(c.domain) }
+                            EntityRow(glyph: .company, title: c.displayName, subtitle: c.domain, detail: L("%lld people", c.people.count) + " · " + L("%lld messages", Int(c.total.n))) { hub.openCompany(c.domain) }
                         }
                         case .projects: ForEach(hub.projects) { p in
-                            EntityRow(glyph: .project, title: p.name, subtitle: p.kind.rawValue.capitalized, detail: "\(p.conversations) conversations") { hub.openProject(p.id) }
+                            EntityRow(glyph: .project, title: p.name, subtitle: p.kind.rawValue.capitalized, detail: L("%lld conversations", Int(p.conversations))) { hub.openProject(p.id) }
                         }
                         }
                     }
@@ -259,10 +272,10 @@ struct SearchScreen: View {
 
     @ViewBuilder private var messageRows: some View {
         if let r = hub.result {
-            if r.hits.isEmpty { emptyState(hub.searching ? "Searching…" : "No matches in the local cache.", glyph: .search) }
+            if r.hits.isEmpty { emptyState(hub.searching ? L("Searching…") : L("No matches in the local cache."), glyph: .search) }
             ForEach(r.hits) { h in ResultRow(hit: h, hub: hub).id("hit:" + h.message.id) }
         } else {
-            emptyState("Type to search. Ranked by words and meaning, on this Mac.", glyph: .search)
+            emptyState(L("Type to search. Ranked by words and meaning, on this Mac."), glyph: .search)
         }
     }
 
@@ -288,13 +301,13 @@ struct ResultRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(m.from?.display ?? "").font(.system(size: 13, weight: .semibold)).foregroundStyle(skin.ink).lineLimit(1)
-                    if m.hasAttachments { NGlyph(.archive, size: 11, label: "Attachment") }
-                    if hit.semanticRank != nil && hit.keywordRank == nil { NChip("Similar", tone: .accent) }
+                    if SMIME.showsPaperclip(m) { NGlyph(.archive, size: 11, label: L("Attachment")) }
+                    if hit.semanticRank != nil && hit.keywordRank == nil { NChip(L("Similar"), tone: .accent) }
                     ForEach(m.categories.prefix(2), id: \.self) { NChip($0, tone: .muted) }
                     Spacer()
                     Text(m.received, format: .dateTime.day().month().year()).font(.caption).foregroundStyle(skin.muted)
                 }
-                Text(m.subject.isEmpty ? "(no subject)" : m.subject).font(.system(size: 13)).foregroundStyle(skin.ink).lineLimit(1)
+                Text(m.subject.isEmpty ? L("(no subject)") : m.subject).font(.system(size: 13)).foregroundStyle(skin.ink).lineLimit(1)
                 if let p = m.preview, !p.isEmpty { Text(p).font(.caption).foregroundStyle(skin.muted).lineLimit(1) }
             }
         }
@@ -306,9 +319,9 @@ struct ResultRow: View {
         .onTapGesture { hub.selectedHitId = m.id; SearchReaderState.shared.opened = m.id }   // ORG2-HOOK: reader in place
         .simultaneousGesture(TapGesture(count: 2).onEnded { openWindow(id: "message", value: m.id) })
         .contextMenu {
-            Button("Show in Mail") { app.openMailMessage(m.id, raise: true) }   // ORG2-HOOK
-            if let a = m.from?.address { Button("Show person") { hub.openPerson(a) } }
-            if let d = m.from.flatMap({ MailDomains.companyKey(for: $0.address) }) { Button("Show company") { hub.openCompany(d) } }
+            Button(L("Show in Mail")) { app.openMailMessage(m.id, raise: true) }   // ORG2-HOOK
+            if let a = m.from?.address { Button(L("Show person")) { hub.openPerson(a) } }
+            if let d = m.from.flatMap({ MailDomains.companyKey(for: $0.address) }) { Button(L("Show company")) { hub.openCompany(d) } }
         }
     }
 }
@@ -344,8 +357,8 @@ struct ThreadRow: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         HStack(spacing: 8) {
-            if t.awaitingMe { NChip("Awaiting you", tone: .warning) } else { NChip("Awaiting them", tone: .muted) }
-            Text(t.latest.subject.isEmpty ? "(no subject)" : t.latest.subject).foregroundStyle(skin.ink).lineLimit(1)
+            if t.awaitingMe { NChip(L("Awaiting you"), tone: .warning) } else { NChip(L("Awaiting them"), tone: .muted) }
+            Text(t.latest.subject.isEmpty ? L("(no subject)") : t.latest.subject).foregroundStyle(skin.ink).lineLimit(1)
             Spacer()
             Text("\(t.count)").font(.caption).foregroundStyle(skin.muted)
             Text(t.latest.received, format: .dateTime.day().month()).font(.caption).foregroundStyle(skin.muted)
@@ -376,7 +389,7 @@ struct FacetRail: View {
                     group("Folders", f.folders, glyph: .mail)
                     if f.mailboxes.count > 1 { group("Mailboxes", f.mailboxes, glyph: .mail) }
                 } else {
-                    Text("Facets appear with results.").font(.caption).foregroundStyle(skin.muted)
+                    Text(L("Facets appear with results.")).font(.caption).foregroundStyle(skin.muted)
                 }
             }.padding(14)
         }
@@ -386,7 +399,7 @@ struct FacetRail: View {
     @ViewBuilder private func group(_ title: String, _ values: [FacetValue], glyph: NGlyphKind) -> some View {
         if !values.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) { NGlyph(glyph, size: 12, label: ""); Text(title.uppercased()).font(.caption2).foregroundStyle(skin.muted) }
+                HStack(spacing: 6) { NGlyph(glyph, size: 12, label: ""); Text(L(title).uppercased()).font(.caption2).foregroundStyle(skin.muted) }
                 ForEach(values) { v in
                     HStack {
                         Text(v.label).font(.system(size: 12)).foregroundStyle(skin.ink).lineLimit(1)
@@ -398,9 +411,9 @@ struct FacetRail: View {
                     .contentShape(Rectangle())
                     .onTapGesture { if let r = v.refinement { hub.refine(r) } }
                     .contextMenu {
-                        if title == "People" { Button("Show person") { hub.openPerson(v.key) } }
-                        if title == "Companies" { Button("Show company") { hub.openCompany(v.key) } }
-                        if title == "Projects" { Button("Show project") { hub.openProject(v.key) } }
+                        if title == "People" { Button(L("Show person")) { hub.openPerson(v.key) } }
+                        if title == "Companies" { Button(L("Show company")) { hub.openCompany(v.key) } }
+                        if title == "Projects" { Button(L("Show project")) { hub.openProject(v.key) } }
                     }
                 }
             }
@@ -450,25 +463,25 @@ struct PersonPageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PageHeader(glyph: .person, title: page.name, subtitle: page.address,
-                           chips: [page.isInternal ? "Internal" : "External", "\(page.received) received", "\(page.sent) sent"]
-                               + (page.lastContact.map { ["Last " + $0.formatted(date: .abbreviated, time: .omitted)] } ?? []))
+                           chips: [page.isInternal ? L("Internal") : L("External"), L("%lld received", Int(page.received)), L("%lld sent", Int(page.sent))]
+                               + (page.lastContact.map { [L("Last %@", A11yPrefs.shared.regional.shortDate($0))] } ?? []))
                 if let c = page.company {
                     HStack { NButton(c.name, systemImage: "building.2", kind: .ghost) { hub.openCompany(c.domain) }; Spacer() }.padding(.horizontal, 16)
                 }
-                if !page.openThreads.isEmpty { Section_(title: "Open threads (30 days)") { ForEach(page.openThreads) { ThreadRow(t: $0) } } }
-                Section_(title: "History") {
+                if !page.openThreads.isEmpty { Section_(title: L("Open threads (30 days)")) { ForEach(page.openThreads) { ThreadRow(t: $0) } } }
+                Section_(title: L("History")) {
                     ForEach(page.months) { m in
                         HStack { Text(m.month).monospacedDigit(); Spacer(); NChip("↓ \(m.received)", tone: .muted); NChip("↑ \(m.sent)", tone: .muted) }
                             .padding(.horizontal, 16).padding(.vertical, 3)
                     }
                 }
                 if !page.projects.isEmpty {
-                    Section_(title: "Related projects") {
-                        ForEach(page.projects) { p in EntityRow(glyph: .project, title: p.name, subtitle: p.kind.rawValue.capitalized, detail: "\(p.conversations) threads") { hub.openProject(p.id) } }
+                    Section_(title: L("Related projects")) {
+                        ForEach(page.projects) { p in EntityRow(glyph: .project, title: p.name, subtitle: p.kind.rawValue.capitalized, detail: L("%lld threads", Int(p.conversations))) { hub.openProject(p.id) } }
                     }
                 }
                 if !page.relatedPeople.isEmpty {
-                    Section_(title: "Often with") {
+                    Section_(title: L("Often with")) {
                         ForEach(page.relatedPeople) { r in EntityRow(glyph: .person, title: r.name, subtitle: r.address, detail: "\(r.count)") { hub.openPerson(r.address) } }
                     }
                 }
@@ -484,17 +497,17 @@ struct CompanyPageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PageHeader(glyph: .company, title: page.name, subtitle: page.domain,
-                           chips: [page.isInternal ? "Internal" : "External", "\(page.people.count) people", "\(page.messageCount) messages"])
-                if !page.openThreads.isEmpty { Section_(title: "Open threads (30 days)") { ForEach(page.openThreads.prefix(10)) { ThreadRow(t: $0) } } }
-                Section_(title: "People") {
+                           chips: [page.isInternal ? L("Internal") : L("External"), L("%lld people", page.people.count), L("%lld messages", Int(page.messageCount))])
+                if !page.openThreads.isEmpty { Section_(title: L("Open threads (30 days)")) { ForEach(page.openThreads.prefix(10)) { ThreadRow(t: $0) } } }
+                Section_(title: L("People")) {
                     ForEach(page.people) { p in EntityRow(glyph: .person, title: p.name, subtitle: p.address, detail: "\(p.count)") { hub.openPerson(p.address) } }
                 }
                 if !page.projects.isEmpty {
-                    Section_(title: "Projects") {
-                        ForEach(page.projects) { p in EntityRow(glyph: .project, title: p.name, subtitle: p.kind.rawValue.capitalized, detail: "\(p.conversations) threads") { hub.openProject(p.id) } }
+                    Section_(title: L("Projects")) {
+                        ForEach(page.projects) { p in EntityRow(glyph: .project, title: p.name, subtitle: p.kind.rawValue.capitalized, detail: L("%lld threads", Int(p.conversations))) { hub.openProject(p.id) } }
                     }
                 }
-                Section_(title: "Recent threads") { ForEach(page.threads) { ThreadRow(t: $0) } }
+                Section_(title: L("Recent threads")) { ForEach(page.threads) { ThreadRow(t: $0) } }
             }
         }
     }
@@ -507,13 +520,13 @@ struct ProjectPageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PageHeader(glyph: .project, title: page.project.name, subtitle: page.project.kind.rawValue.capitalized,
-                           chips: ["\(page.messageCount) messages"] + (page.lastActivity.map { ["Last " + $0.formatted(date: .abbreviated, time: .omitted)] } ?? []))
-                Section_(title: "Threads") { ForEach(page.threads) { ThreadRow(t: $0) } }
-                Section_(title: "People") {
+                           chips: [L("%lld messages", Int(page.messageCount))] + (page.lastActivity.map { [L("Last %@", A11yPrefs.shared.regional.shortDate($0))] } ?? []))
+                Section_(title: L("Threads")) { ForEach(page.threads) { ThreadRow(t: $0) } }
+                Section_(title: L("People")) {
                     ForEach(page.people) { p in EntityRow(glyph: .person, title: p.name, subtitle: p.address, detail: "\(p.count)") { hub.openPerson(p.address) } }
                 }
                 if !page.companies.isEmpty {
-                    Section_(title: "Companies") {
+                    Section_(title: L("Companies")) {
                         ForEach(page.companies) { c in EntityRow(glyph: .company, title: c.name, subtitle: c.domain, detail: "\(c.count)") { hub.openCompany(c.domain) } }
                     }
                 }

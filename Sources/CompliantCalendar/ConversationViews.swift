@@ -149,7 +149,7 @@ struct ConversationCard: View {
             LabelGlyphMark(policy: p, mark: ListRowLayout.labelMark(LabelDisplay.decide(p, origin: nil), rank: nil,
                                                                    confidentialRank: ListLabelRanks.shared.confidential(mail.compliance),
                                                                    showChips: false))   // same rule as the list
-            if m.hasAttachments { NSymbol("paperclip", size: 10, label: L("Attachment")).foregroundStyle(.secondary) }
+            if SMIME.showsPaperclip(m) { NSymbol("paperclip", size: 10, label: L("Attachment")).foregroundStyle(.secondary) }
             Text(MessageRowView.time(m.received)).font(b ? app.skin.mono(NV.Size.labelSm) : .caption).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 18).padding(.vertical, 9)
@@ -198,9 +198,12 @@ struct ConversationCard: View {
         return HStack(alignment: .top, spacing: 10) {
             SenderAvatar(who: p.redactDetails ? nil : m.from, size: 30)
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.redactDetails ? L("Private") : (m.from?.display ?? L("(no sender)")))
-                    .font(b ? app.skin.sans(NV.Size.body, .medium) : .callout.weight(.semibold))
-                    .personCard(p.redactDetails ? nil : m.from)
+                HStack(spacing: 5) {
+                    Text(p.redactDetails ? L("Private") : (m.from?.display ?? L("(no sender)")))
+                        .font(b ? app.skin.sans(NV.Size.body, .medium) : .callout.weight(.semibold))
+                        .personCard(p.redactDetails ? nil : m.from)
+                    if !p.redactDetails { SMIMEBadge(messageId: m.id) }   // SMIME: signed-mail seal
+                }
                 if !p.redactDetails, !to.isEmpty {
                     Text(L("to %@", to.joined(separator: ", "))).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -220,13 +223,13 @@ struct ConversationCard: View {
                 // Reply / Reply all / Forward on THIS message, gated by its own usage rights.
                 Button { hub.focusedId = m.id; mail.reply(.reply, to: m.id) } label: { NSymbol("arrowshape.turn.up.left", size: 13) }
                     .disabled(!MailActionRights.allows(.reply, policy: p)).accessibilityLabel(L("Reply"))
-                    .help(MailActionRights.help(.reply, policy: p, otherwise: "Reply"))
+                    .help(MailActionRights.help(.reply, policy: p, otherwise: L("Reply")))
                 Button { hub.focusedId = m.id; mail.reply(.replyAll, to: m.id) } label: { NSymbol("arrowshape.turn.up.left.2", size: 13) }
                     .disabled(!MailActionRights.allows(.replyAll, policy: p)).accessibilityLabel(L("Reply All"))
-                    .help(MailActionRights.help(.replyAll, policy: p, otherwise: "Reply all"))
+                    .help(MailActionRights.help(.replyAll, policy: p, otherwise: L("Reply all")))
                 Button { hub.focusedId = m.id; mail.reply(.forward, to: m.id) } label: { NSymbol("arrowshape.turn.up.right", size: 13) }
                     .disabled(!MailActionRights.allows(.forward, policy: p)).accessibilityLabel(L("Forward"))
-                    .help(MailActionRights.help(.forward, policy: p, otherwise: "Forward"))
+                    .help(MailActionRights.help(.forward, policy: p, otherwise: L("Forward")))
             }
             .buttonStyle(.borderless) }
         }

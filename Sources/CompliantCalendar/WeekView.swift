@@ -32,7 +32,9 @@ struct WeekView: View {
 
     private func events(in c: GridColumn) -> [CalendarEvent] {
         guard let cal = c.calendar else { return model.weekEvents }
-        return model.weekEvents.filter { $0.calendarId == cal.id }
+        // CAL02: overlay calendars (holidays, feeds, birthdays) show once per day, in the first visible calendar's lane.
+        let first = model.visibleCalendars.first?.id
+        return model.weekEvents.filter { $0.calendarId == cal.id || (cal.id == first && OverlayCalendar.isOverlay($0)) }
     }
 
     var body: some View {
@@ -51,7 +53,8 @@ struct WeekView: View {
                     ScrollView(.vertical) {
                         ZStack(alignment: .topLeading) {
                             GridCanvas(hourHeight: hourHeight, gutter: gutter, colW: colW, columns: cols, tints: model.tints, theme: model.theme,
-                                       secondZone: CalendarExtras.shared.secondZone)
+                                       secondZone: CalendarExtras.shared.secondZone,
+                                       offHours: CalendarGridExtras.offHours(cols), hourLabels: CalendarGridExtras.hourLabels())   // CAL02-HOOK
                                 .frame(height: hourHeight * 24)
                             VStack(spacing: 0) {
                                 ForEach(0..<24, id: \.self) { h in Color.clear.frame(height: hourHeight).id(h) }
@@ -170,9 +173,9 @@ struct WeekView: View {
     private func dayLabel(_ d: Date) -> some View {
         let today = Calendar.current.isDateInToday(d)
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(d, format: .dateTime.weekday(model.dayCount == 1 ? .wide : .abbreviated))
+            Text(A11yPrefs.shared.regional.template(d, model.dayCount == 1 ? "EEEE" : "EEE"))   // CAL02: regional
                 .font(model.theme.brand ? NiivoFonts.mono(NV.Size.label) : .callout).textCase(model.theme.brand ? .uppercase : nil).foregroundStyle(.secondary)
-            Text(d, format: .dateTime.day())
+            Text(A11yPrefs.shared.regional.template(d, "d"))
                 .font(model.theme.brand ? model.theme.font(17, today ? .medium : .regular) : .title3.weight(today ? .bold : .regular))
                 .fixedSize()
                 .foregroundStyle(today ? model.theme.todayText : .primary)
@@ -183,18 +186,18 @@ struct WeekView: View {
 
     private func allDayStrip(_ cols: [GridColumn], _ colW: CGFloat) -> some View {
         HStack(alignment: .top, spacing: 0) {
-            Text("all-day").font(.caption2).foregroundStyle(.tertiary).frame(width: gutter, alignment: .trailing).padding(.trailing, 6)
+            Text(L("all-day")).font(.caption2).foregroundStyle(.tertiary).frame(width: gutter, alignment: .trailing).padding(.trailing, 6)
             ForEach(Array(cols.enumerated()), id: \.offset) { _, col in
                 let next = Calendar.current.date(byAdding: .day, value: 1, to: col.day)!
                 VStack(spacing: 2) {
                     ForEach(events(in: col).filter { $0.isAllDay && $0.start < next && $0.end > col.day }) { e in
                         let c = model.tint(for: e)
-                        Text(model.policy(for: e).redactDetails ? "Private" : e.subject)
+                        Text(model.policy(for: e).redactDetails ? L("Private") : e.subject)
                             .font(.caption.weight(.medium)).lineLimit(1)
                             .padding(.horizontal, colW > 40 ? 6 : 2).padding(.vertical, 2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(c.opacity(0.22), in: RoundedRectangle(cornerRadius: 4))
-                            .help(model.policy(for: e).redactDetails ? "Private" : e.subject)
+                            .help(model.policy(for: e).redactDetails ? L("Private") : e.subject)
                             .meetingActions(e, model.policy(for: e))
                             .onTapGesture { model.selectedEventId = e.id }
                     }
@@ -236,8 +239,8 @@ struct CompactDayLabel: View {
     var body: some View {
         let today = Calendar.current.isDateInToday(day)
         HStack(spacing: 3) {
-            if width > 44 { Text(day, format: .dateTime.weekday(.abbreviated)).foregroundStyle(.secondary) }
-            Text(day, format: .dateTime.day())
+            if width > 44 { Text(A11yPrefs.shared.regional.template(day, "EEE")).foregroundStyle(.secondary) }   // CAL02: regional
+            Text(A11yPrefs.shared.regional.template(day, "d"))
                 .fontWeight(today ? (model.theme.brand ? .medium : .bold) : .regular)
                 .foregroundStyle(today ? model.theme.todayText : .primary)
                 .padding(.horizontal, today ? 4 : 0)
@@ -245,7 +248,7 @@ struct CompactDayLabel: View {
         }
         .font(.caption2)
         .frame(maxWidth: .infinity)
-        .help(day.formatted(date: .complete, time: .omitted))
+        .help(A11yPrefs.shared.regional.dayTitle(day))
     }
 }
 
@@ -278,6 +281,10 @@ struct GridCanvas: View {
     var theme: Theme = .classic
     /// Secondary time zone: its hour labels in a column left of the primary ones (zone names at the top).
     var secondZone: TimeZone? = nil
+    /// CAL02: non-working minute ranges per column (nil = no working hours known → no shading).
+    var offHours: [[Range<Int>]?] = []
+    /// CAL02: 24 hour labels in the mailbox's regional format (precomputed; nil → "HH:00").
+    var hourLabels: [String]? = nil
 
     var body: some View {
         let multiDay = Set(columns.map { Calendar.current.startOfDay(for: $0.day) }).count > 1
@@ -287,6 +294,13 @@ struct GridCanvas: View {
                 if Calendar.current.isDateInWeekend(c.day) { ctx.fill(Path(rect), with: .color(theme.brand ? NV.ink.opacity(0.03) : .primary.opacity(0.025))) }
                 if multiDay, Calendar.current.isDateInToday(c.day) { ctx.fill(Path(rect), with: .color(theme.todayColumn)) }
                 if let cal = c.calendar { ctx.fill(Path(rect), with: .color((tints[cal.id] ?? .gray).opacity(0.035))) }
+                if i < offHours.count, let off = offHours[i] {   // CAL02: outside working hours
+                    for r in off {
+                        let band = CGRect(x: rect.minX, y: CGFloat(r.lowerBound) / 60 * hourHeight, width: colW,
+                                          height: CGFloat(r.count) / 60 * hourHeight)
+                        ctx.fill(Path(band), with: .color(theme.brand ? NV.ink.opacity(0.045) : .primary.opacity(0.04)))
+                    }
+                }
             }
             for h in 0..<24 {
                 let y = CGFloat(h) * hourHeight
@@ -296,8 +310,9 @@ struct GridCanvas: View {
                 var half = Path(); half.move(to: .init(x: gutter, y: y + hourHeight / 2)); half.addLine(to: .init(x: size.width, y: y + hourHeight / 2))
                 ctx.stroke(half, with: .color(theme.brand ? NV.hair.opacity(0.5) : .primary.opacity(0.04)), style: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
                 if h > 0 {
-                    let label = theme.brand ? Text(String(format: "%02d:00", h)).font(NiivoFonts.mono(9.5)).foregroundStyle(NV.muted)
-                                            : Text(String(format: "%02d:00", h)).font(.caption2).foregroundStyle(.secondary)
+                    let hl = hourLabels.map { $0.indices.contains(h) ? $0[h] : String(format: "%02d:00", h) } ?? String(format: "%02d:00", h)
+                    let label = theme.brand ? Text(hl).font(NiivoFonts.mono(9.5)).foregroundStyle(NV.muted)
+                                            : Text(hl).font(.caption2).foregroundStyle(.secondary)
                     ctx.draw(label, at: .init(x: gutter - 8, y: y), anchor: .trailing)
                     if let z = secondZone {
                         let s = SecondaryZone.label(hour: h, day: columns.first?.day ?? .now, zone: z)
@@ -393,13 +408,13 @@ struct EventBlock: View {
                     if let l = policy.label { LabelGlyph(label: l) }
                     // Unknown label id: not proven ours (events carry no provenance) → no glyph (LabelProvenance.swift).
                     if width > 34 {
-                        Text(policy.redactDetails ? "Private appointment" : e.subject)
+                        Text(policy.redactDetails ? L("Private appointment") : e.subject)
                             .font(t.font(11.5, t.titleWeight)).lineLimit(width > 90 ? 2 : 1)
                     }
                     if !policy.redactDetails, width > 70 { EventCategoryDots(names: e.categories ?? []) }   // CALENDAR-HOOK
                 }
                 if placed.endMinute - placed.startMinute >= 45 && width > 60 {
-                    Text(e.start, format: .dateTime.hour().minute()).font(t.brand ? NiivoFonts.mono(9.5) : .system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(A11yPrefs.shared.regional.shortTime(e.start)).font(t.brand ? NiivoFonts.mono(9.5) : .system(size: 10.5))   // CAL02-HOOK.foregroundStyle(.secondary).lineLimit(1)
                     if !policy.redactDetails, let loc = e.location {
                         Text(loc).font(t.brand ? NiivoFonts.sans(10.5) : .system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
                     }
@@ -419,9 +434,9 @@ struct EventBlock: View {
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 3) {
                 if !policy.redactDetails, e.onlineMeetingURL != nil, width > 50 {
-                    NSymbol("video.fill", size: 8.5, label: "Online meeting").foregroundStyle(tint)
+                    NSymbol("video.fill", size: 8.5, label: L("Online meeting")).foregroundStyle(tint)
                 }
-                if e.pendingSync { Circle().fill(.orange).frame(width: 6, height: 6).help("Waiting to sync") }
+                if e.pendingSync { Circle().fill(.orange).frame(width: 6, height: 6).help(L("Waiting to sync")) }
             }.padding(4)
         }
         .clipShape(RoundedRectangle(cornerRadius: t.corner, style: .continuous))
@@ -442,7 +457,7 @@ struct EventBlock: View {
         .overlay(alignment: .topLeading) {
             if drag != .zero {
                 let st = Calendar.current.date(byAdding: .minute, value: Int(snapped), to: e.start)!
-                Text(st, format: .dateTime.hour().minute())
+                Text(A11yPrefs.shared.regional.shortTime(st))   // CAL02: regional
                     .font(.caption2.weight(.semibold).monospacedDigit())
                     .padding(.horizontal, 5).padding(.vertical, 2)
                     .background(.regularMaterial, in: Capsule())
@@ -462,7 +477,7 @@ struct EventBlock: View {
                     onDrop(Int((v.translation.width / colW).rounded()), mins)
                 }
         )
-        .help("\(owner?.ownerDisplay ?? "") · " + (policy.redactDetails ? "Private appointment" : e.subject) + (editable ? " — drag to move, drag the bottom edge to resize" : (model.canRemove(e) ? " — invitation (decline only)" : " — view only")))
+        .help("\(owner?.ownerDisplay ?? "") · " + (policy.redactDetails ? L("Private appointment") : e.subject) + (editable ? " — " + L("drag to move, drag the bottom edge to resize") : (model.canRemove(e) ? " — " + L("invitation (decline only)") : " — " + L("view only"))))
         .animation(.snappy(duration: 0.18), value: snapped)
     }
 }
@@ -499,7 +514,7 @@ struct CreateLane: View {
                         model.newEvent(start: date(g.startMinute), end: date(g.endMinute), calendar: target)
                     }
             )
-            .help(target == nil ? "View only" : "Drag to create an event in \(target!.ownerDisplay)’s calendar")
+            .help(target == nil ? L("View only") : L("Drag to create an event in %@’s calendar", target!.ownerDisplay))
     }
 }
 

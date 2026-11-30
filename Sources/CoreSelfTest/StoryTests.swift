@@ -60,7 +60,7 @@ func runStoryTests() async {
         mk("s3", subject: "Slides for the workshop", from: siena, preview: "deck for next week", day: 4.25),
     ]
     let eng = mailEngine()
-    func newStore(url: URL? = nil, contentGate: Bool = true) throws -> MailStore {
+    func newStore(url: URL? = nil, contentGate: Bool = true, known: [String] = ["siena", "hotel duomo", "firenze"]) throws -> MailStore {
         let s = try MailStore(url: url, key: SymmetricKey(size: .bits256))
         s.setPersistPolicy { m, mb in MailContentPolicy.policy(for: m, mailbox: mb, engine: eng) }
         try s.replace(folders: [MailFolder(id: "inbox", displayName: "Inbox", wellKnown: .inbox),
@@ -72,7 +72,7 @@ func runStoryTests() async {
         s.enableSemanticIndex(embedder: StubEmbedder(), windowDays: 90, policy: { m, mb in gate.exposure(m, mailbox: mb, tier: .onDevice) == .content })
         let content: StoryEngine.ContentGate = { m, mb in gate.exposure(m, mailbox: mb, tier: .onDevice) == .content }
         try s.enableStories(gate: contentGate ? content : nil,
-                            tagger: StubStoryTagger(known: ["siena", "hotel duomo", "firenze"]))
+                            tagger: StubStoryTagger(known: known))
         return s
     }
     func drain(_ s: MailStore) throws {
@@ -98,6 +98,15 @@ func runStoryTests() async {
         check(!trip.contains("u1") && !trip.contains("u2") && ids("u1").count <= 1 && ids("u2").count <= 1, "unrelated mail stays out")
         check(ids("s1") == ["s1", "s2", "s3"], "burst from one person on one day groups across conversations (\(ids("s1").sorted()))")
         check(!ids("s1").contains("t1"), "the burst and the trip stay separate stories")
+        // Related strip (conversation view 2.0): ranked against THIS message, topic evidence only.
+        let rel = { (id: String) in st.related(messageId: id)?.members.map(\.id) ?? [] }
+        let r1 = rel("t1")
+        check(r1.first == "t1" && ["t2", "t3", "t4", "t5"].allSatisfy(r1.contains), "related: the trip's other conversations (\(r1))")
+        check(!r1.contains("p1") && !r1.contains("p2"), "related: protected mail never matched by topic (metadata isn't a topic)")
+        check(!r1.contains("u1") && !r1.contains("u2") && !r1.contains("s1"), "related: unrelated mail stays out")
+        check(rel("s1") == ["s1"], "related: same sender, same day, different topics → nothing shown (\(rel("s1")))")
+        check(st.related(messageId: "t1")?.size == r1.count, "related: size counts the related conversations + the seed")
+        check(rel("p1") == ["p1"], "related: a protected seed (no content features) shows nothing")
         // Correspondent boilerplate: one frequent sender, unrelated topics every other day, same signature block →
         // no story chain; two of their mails on one real topic still link.
         do {
@@ -116,6 +125,47 @@ func runStoryTests() async {
             check(bids("b2").count <= 1 && bids("b3").count <= 1 && (0..<4).allSatisfy { bids("b\($0)").count <= 2 },
                   "same sender + same signature, different topics → no story chain (\((0..<4).map { bids("b\($0)").count }))")
             check(bids("b4") == ["b4", "b5"], "same sender, shared topic terms → linked (\(bids("b4").sorted()))")
+        }
+        // Chain: A~B (Aurora), B~C (Zephyr), A and C share nothing. The story may hold all three; Related for A must
+        // not show C. B's conversation has two messages → one row.
+        do {
+            let c = try newStore(known: ["aurora", "zephyr"])
+            func cm(_ id: String, conv: String, subject: String, from: (String, String), preview: String, day: Double, att: [String]) -> MailMessage {
+                var m = mk(id, subject: subject, from: from, preview: preview, day: day, att: att); m.conversationId = conv; return m
+            }
+            try c.upsert(messages: [
+                cm("c1", conv: "conv-c1", subject: "Aurora cutover plan", from: ("ops@northwind-it.example", "Ops"),
+                   preview: "Aurora cutover runbook for the weekend.", day: 0, att: ["Aurora_cutover_runbook.pdf"]),
+                cm("c2", conv: "conv-c2", subject: "Aurora cutover and Zephyr budget", from: ("pm@tailspin-pm.example", "PM"),
+                   preview: "Aurora cutover runbook attached, Zephyr budget sheet too.", day: 0.5, att: ["Aurora_cutover_runbook.pdf", "Zephyr_budget.xlsx"]),
+                cm("c2b", conv: "conv-c2", subject: "RE: Aurora cutover and Zephyr budget", from: ("pm@tailspin-pm.example", "PM"),
+                   preview: "Updated Aurora cutover runbook and Zephyr budget.", day: 0.7, att: ["Aurora_cutover_runbook.pdf", "Zephyr_budget.xlsx"]),
+                cm("c3", conv: "conv-c3", subject: "Zephyr budget figures", from: ("cfo@woodgrove-fin.example", "CFO"),
+                   preview: "Zephyr budget sheet with the figures.", day: 1.0, att: ["Zephyr_budget.xlsx"]),
+            ])
+            try drain(c)
+            let chain = Set(c.stories?.story(messageId: "c1")?.members.map(\.id) ?? [])
+            let r = c.stories?.related(messageId: "c1")?.members.map(\.id) ?? []
+            check(chain.contains("c3"), "chain precondition: the wider story links A through B to C (\(chain.sorted()))")
+            check(r.contains("c2") || r.contains("c2b"), "related: A shows B, the conversation it shares a topic with (\(r))")
+            check(!r.contains("c3"), "related: A does NOT show C (only chained through B)")
+            check(r.filter { $0 == "c2" || $0 == "c2b" }.count == 1, "related: one row per conversation")
+            let r3 = c.stories?.related(messageId: "c3")?.members.map(\.id) ?? []
+            check((r3.contains("c2") || r3.contains("c2b")) && !r3.contains("c1"), "related: C shows B, not A (\(r3))")
+        }
+        // Long-running matter: same project, months apart, different people → related (stories fade after ~2 weeks).
+        do {
+            let c = try newStore(known: ["easylearn"])
+            try c.upsert(messages: [
+                mk("e1", subject: "easylearn SAML configuration", from: ("it@agro-verband.example", "IT"),
+                   preview: "easylearn SSO login with the SAML metadata attached.", day: -95, att: ["easylearn_SAML_metadata.xml"]),
+                mk("e2", subject: "Login problem easylearn", from: ("member@agro-verband.example", "Member"),
+                   preview: "Cannot log in to easylearn since the SAML change.", day: 0),
+                mk("e3", subject: "Lunch on Friday?", from: ("friend@elsewhere.example", "Friend"), preview: "are you free", day: -1),
+            ])
+            try drain(c)
+            let r = c.stories?.related(messageId: "e2")?.members.map(\.id) ?? []
+            check(r.contains("e1") && !r.contains("e3"), "related: the same project three months earlier (\(r))")
         }
         let keys = st.storyKeys(messageIds: corpus.map(\.id))
         check(keys["t1"]?.id == keys["t5"]?.id && keys["t1"]?.id != keys["s1"]?.id && keys["u1"] == nil, "storyKeys groups by story; singletons have none")

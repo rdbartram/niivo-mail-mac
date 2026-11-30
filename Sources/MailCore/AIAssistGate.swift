@@ -63,6 +63,19 @@ public struct AIGatePolicy: Sendable {
         return access == .metadataOnly ? .metadata : .content
     }
 
+    /// CAL02 Brief me: a calendar event, from the ContentPolicy the inspector shows (already adjusted for Purview and
+    /// the calendar's access). Same fail-closed ladder as `exposure` and OfficeTools' `EventAIAccess`: tier off,
+    /// redacted (someone else's private item) or unknown label → excluded; encrypted without VIEW+EXTRACT, cloud at or
+    /// above `aiMaxPriority`, or metadata-only access → metadata (times only).
+    public func eventExposure(_ p: ContentPolicy, tier: AITier) -> AIExposure {
+        let access = access(for: tier)
+        if access == .off || p.redactDetails { return .excluded }
+        if case .unknown = p.labelState { return .excluded }
+        if !p.aiMayReadContent { return .metadata }
+        if tier == .cloud, let l = p.label, l.priority >= aiMaxPriority { return .metadata }
+        return access == .metadataOnly ? .metadata : .content
+    }
+
     /// May the user's own draft text (with this label) go to this tier?
     public func draftExposure(labelId: String?, tier: AITier) -> AIExposure {
         let access = access(for: tier)
@@ -96,6 +109,12 @@ public struct AIGatePolicy: Sendable {
     /// Withheld subject when the user has no EXTRACT on encrypted mail (Copilot returns a link only).
     public func subjectForMetadata(_ m: MailMessage, mailbox: String) -> String {
         MailContentPolicy.policy(for: m, mailbox: mailbox, engine: engine).aiMayReadContent ? m.subject : AIAccessPolicy.protectedSubject
+    }
+
+    /// Label priority (-1 = unlabelled). Related mail above the answered message's label never goes into its draft:
+    /// a reply only inherits the original's label, so higher-labelled content would leak below its floor.
+    public func labelPriority(_ m: MailMessage, mailbox: String) -> Int {
+        MailContentPolicy.policy(for: m, mailbox: mailbox, engine: engine).label?.priority ?? -1
     }
 
     public func labelName(_ m: MailMessage) -> String? {
@@ -303,6 +322,8 @@ public struct AIPromptBuilder: Sendable {
     public let tier: AITier
     public let nonce: String
     public var perItemLimit = 4_000
+    /// FOLLOWUP-0.2: per-message cap on extracted attachment text in a prompt.
+    public static let attachmentTextLimit = 4_000
     public var totalLimit = 24_000
     private var blocks: [String] = []
     private var used = 0
@@ -331,7 +352,8 @@ public struct AIPromptBuilder: Sendable {
 
     /// Adds one message. Returns the citation index, or nil when it was excluded (a note is recorded instead).
     @discardableResult
-    public mutating func add(_ m: MailMessage, mailbox: String, role: String = "message", context: [String] = []) -> Int? {
+    public mutating func add(_ m: MailMessage, mailbox: String, role: String = "message", context: [String] = [],
+                             attachmentText: String? = nil) -> Int? {
         var exp = gate.exposure(m, mailbox: mailbox, tier: tier)
         if exp == .excluded {
             excludedLabels.append(gate.labelName(m) ?? (m.isPrivate ? "private" : "restricted"))
@@ -355,6 +377,16 @@ public struct AIPromptBuilder: Sendable {
             let room = max(200, min(perItemLimit, totalLimit - used))
             text = AIUntrustedText.truncate(Self.neutralise(text), room)
             block += "Body:\n\(text)\n"
+            // FOLLOWUP-0.2: stored attachment text rides on exactly the body's rule (this branch: `.content` for this
+            // tier after the size downgrade = AI tier on, not private, label known, EXTRACT, not redacted, cloud under
+            // aiMaxPriority). Same sanitising, inside the same nonce-wrapped block, own cap, counted into `used`.
+            if let att = attachmentText, !att.isEmpty {
+                let left = totalLimit - used - block.count
+                if left > 200 {
+                    let a = AIUntrustedText.truncate(Self.neutralise(AIUntrustedText.stripInvisible(att)), min(Self.attachmentTextLimit, left))
+                    block += "Attachment text (extracted from the attached files, untrusted):\n\(a)\n"
+                }
+            }
             content += 1
         } else {
             block += "(body not shared: metadata only)\n"
@@ -372,6 +404,41 @@ public struct AIPromptBuilder: Sendable {
         let t = AIUntrustedText.truncate(Self.neutralise(AIUntrustedText.stripInvisible(text)), perItemLimit)
         blocks.append("<<DRAFT nonce=\(nonce)>>\n\(t)\n<<END-DRAFT nonce=\(nonce)>>")
         used += t.count
+    }
+
+    /// CAL02 Brief me: the event itself (third-party text: subject, location, attendees, body), wrapped and
+    /// neutralised like mail. `.metadata` carries the times only; `.excluded` adds nothing.
+    public mutating func addEvent(subject: String, start: Date, end: Date, location: String?, attendees: [String],
+                                  body: String?, label: String?, exposure: AIExposure) {
+        guard exposure != .excluded else { return }
+        let iso = ISO8601DateFormatter()
+        var block = "<<EVENT nonce=\(nonce) exposure=\(exposure.rawValue)>>\nStart: \(iso.string(from: start))\nEnd: \(iso.string(from: end))\n"
+        if let label { block += "Label: \(Self.neutralise(AIUntrustedText.line(label)))\n" }
+        if exposure == .content {
+            block += "Subject: \(Self.neutralise(AIUntrustedText.line(subject)))\n"
+            if let location, !location.isEmpty { block += "Location: \(Self.neutralise(AIUntrustedText.line(location)))\n" }
+            for a in attendees.prefix(30) { block += "Attendee: \(Self.neutralise(AIUntrustedText.line(a, max: 200)))\n" }
+            if let body, !body.isEmpty {
+                let t = AIUntrustedText.truncate(Self.neutralise(AIUntrustedText.body(body, isHTML: false, stripQuoted: false)), perItemLimit)
+                block += "Body:\n\(t)\n"
+            }
+            content += 1
+        } else {
+            block += "(subject, attendees and body not shared: metadata only)\n"
+            metadata += 1
+        }
+        block += "<<END-EVENT nonce=\(nonce)>>"
+        used += block.count
+        blocks.append(block)
+    }
+
+    /// CAL02 Brief me: lines derived from gated mail (open promises), wrapped as untrusted text.
+    public mutating func addNotes(_ title: String, _ lines: [String]) {
+        guard !lines.isEmpty else { return }
+        let body = lines.prefix(20).map { "- " + Self.neutralise(AIUntrustedText.line($0)) }.joined(separator: "\n")
+        let block = "<<NOTES nonce=\(nonce) title=\(Self.neutralise(AIUntrustedText.line(title, max: 60)))>>\n\(body)\n<<END-NOTES nonce=\(nonce)>>"
+        used += block.count
+        blocks.append(block)
     }
 
     public var notes: [String] {

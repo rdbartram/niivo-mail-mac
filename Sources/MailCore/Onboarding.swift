@@ -6,12 +6,15 @@ import CryptoKit
 // No model is downloaded by niivo: Apple's on-device model is managed by macOS, a local server manages its own models.
 
 public enum OnboardingStep: String, Codable, Sendable, CaseIterable, Identifiable {
-    case welcome, ai, localModels, voice, signatures, done
+    // PLATFORM02-HOOK: mailboxes (shared / delegated), offline window, notifications (OnboardingPlatform.swift).
+    // Declaration order is the step order; stored progress keys by raw value, so older progress still decodes.
+    case welcome, mailboxes, offline, notifications, ai, localModels, voice, signatures, done
     public var id: String { rawValue }
     public var title: String {
         switch self {
         case .welcome: "Welcome"; case .ai: "AI"; case .localModels: "Local models"; case .voice: "Voice"
         case .signatures: "Signatures"; case .done: "Done"
+        case .mailboxes: "Mailboxes"; case .offline: "Offline"; case .notifications: "Notifications"
         }
     }
 }

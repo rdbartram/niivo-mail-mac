@@ -62,9 +62,9 @@ final class AppUpdater {
     var offReason: String? {
         switch policy.off {
         case nil: nil
-        case .notConfigured: "This build has no update feed (built without SPARKLE_PUBLIC_KEY). Install new versions manually."
-        case .disabled(forced: true): "Updates are managed by your organisation."
-        case .disabled(forced: false): "Updates are turned off on this Mac (disableUpdates)."
+        case .notConfigured: L("This build has no update feed (built without SPARKLE_PUBLIC_KEY). Install new versions manually.")
+        case .disabled(forced: true): L("Updates are managed by your organisation.")
+        case .disabled(forced: false): L("Updates are turned off on this Mac (disableUpdates).")
         }
     }
 
@@ -89,7 +89,7 @@ struct UpdateCommands: Commands {
 private struct CheckForUpdatesButton: View {
     var body: some View {
         let u = AppUpdater.shared
-        Button("Check for Updates…") { u.checkForUpdates() }.disabled(!u.canCheckForUpdates)
+        Button(L("Check for Updates…")) { u.checkForUpdates() }.disabled(!u.canCheckForUpdates)
     }
 }
 
@@ -97,21 +97,21 @@ private struct CheckForUpdatesButton: View {
 struct UpdateSettingsSection: View {
     var body: some View {
         let u = AppUpdater.shared
-        Section("Updates") {
-            LabeledContent("Version") { Text(u.versionString) }
+        Section(L("Updates")) {
+            LabeledContent(L("Version")) { Text(u.versionString) }
             if let why = u.offReason {
                 Text(why).font(.caption).foregroundStyle(.secondary)
             } else {
-                Toggle("Check for updates automatically",
+                Toggle(L("Check for updates automatically"),
                        isOn: Binding(get: { u.automaticallyChecks }, set: { u.automaticallyChecks = $0 }))
                     .disabled(u.policy.forcedAutomaticChecks != nil)
                 if u.policy.forcedAutomaticChecks != nil {
-                    Text("Set by your organisation.").font(.caption).foregroundStyle(.secondary)
+                    Text(L("Set by your organisation.")).font(.caption).foregroundStyle(.secondary)
                 }
                 HStack {
-                    Button("Check Now") { u.checkForUpdates() }.disabled(!u.canCheckForUpdates)
+                    Button(L("Check Now")) { u.checkForUpdates() }.disabled(!u.canCheckForUpdates)
                     if let d = u.lastCheck {
-                        Text("Last checked \(d.formatted(date: .abbreviated, time: .shortened))")
+                        Text(L("Last checked %@", A11yPrefs.shared.regional.dateTime(d)))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

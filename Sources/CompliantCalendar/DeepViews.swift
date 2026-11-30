@@ -80,7 +80,7 @@ struct DeepItemCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Text(L("Work item · %@", L(x.kind.tag).lowercased())).font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.muted)
                     HStack(spacing: 6) {
-                        NChip(L(x.state == .inProgress ? "In progress" : x.state == .scheduled ? "Scheduled" : x.state == .done ? "Done" : "Open"), tone: .ink)
+                        NChip(x.state == .inProgress ? L("In progress") : x.state == .scheduled ? L("Scheduled") : x.state == .done ? L("Done") : L("Open (to do)"), tone: .ink)
                         if let s = x.slot { NChip(WhenText.slot(s.interval), tone: .muted) }
                         if let d = x.due { NChip(WhenText.due(d), tone: d < Date() ? .danger : .muted) }
                     }
@@ -112,7 +112,7 @@ struct DeepTimerCard: View {
                     HStack {
                         MonoLabel(L("Block · %@", WhenText.minutes(m.blockMinutes)), wide: true)
                         Spacer()
-                        if let end = m.deepItem?.slot?.end { MonoLabel(L("ends %@", end.formatted(date: .omitted, time: .shortened)), size: NV.Size.labelSm) }
+                        if let end = m.deepItem?.slot?.end { MonoLabel(L("ends %@", A11yPrefs.shared.regional.shortTime(end)), size: NV.Size.labelSm) }
                     }
                     Text(Self.clock(abs(left))).font(skin.mono(30, .medium)).foregroundStyle(skin.ink).monospacedDigit()
                         .accessibilityLabel(left >= 0 ? L("%@ left", Self.clock(left)) : L("%@ over", Self.clock(-left)))
@@ -141,7 +141,7 @@ struct DeepDoneWhenCard: View {
                 HStack {
                     MonoLabel(L("Done when"), wide: true)
                     Spacer()
-                    if let x = m.deepItem { MonoLabel(L("%lld of %lld", x.criteriaDone, x.criteria.count), size: NV.Size.labelSm) }
+                    if let x = m.deepItem { MonoLabel(L("%1$lld of %2$lld", x.criteriaDone, x.criteria.count), size: NV.Size.labelSm) }
                 }
                 if let x = m.deepItem {
                     ForEach(x.criteria) { c in

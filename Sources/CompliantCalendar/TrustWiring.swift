@@ -288,7 +288,7 @@ extension AppModel {
             let next = accounts.accounts.first { $0.id != id && !trust.wipeLayout.isTombstoned(account: $0.id) }
             trust.showWipe(.init(reason: reason, at: Date(), account: title, nextAccountId: next?.id, nextAccountTitle: next?.title))
         } else if mail.started {
-            mail.toast(MailToast(text: "Your organisation removed \(title ?? "another account")'s data from this Mac", symbol: "trash.slash"))
+            mail.toast(MailToast(text: L("Your organisation removed %@'s data from this Mac", title ?? L("another account")), symbol: "trash.slash"))
         }
     }
 
@@ -302,23 +302,23 @@ extension AppModel {
 extension TrustModel {
     static func wipeReasonText(_ code: String, policy: TrustPolicy) -> String {
         switch code {
-        case "userDisabled": "Your account was disabled by your organisation."
-        case "userNotFound", "userDeleted": "Your account no longer exists in your organisation."
-        case "appNotFound": "Your organisation removed niivo mail from its directory."
-        case "userNotAssigned": "Your account is no longer assigned to niivo mail."
-        case "wipeGroupMember": "Your organisation asked for its data to be removed from this Mac."
-        case "offlineTooLong": "niivo mail couldn't confirm your access for longer than your organisation allows (\(policy.offlineWipeDays) days)."
+        case "userDisabled": L("Your account was disabled by your organisation.")
+        case "userNotFound", "userDeleted": L("Your account no longer exists in your organisation.")
+        case "appNotFound": L("Your organisation removed niivo mail from its directory.")
+        case "userNotAssigned": L("Your account is no longer assigned to niivo mail.")
+        case "wipeGroupMember": L("Your organisation asked for its data to be removed from this Mac.")
+        case "offlineTooLong": L("niivo mail couldn't confirm your access for longer than your organisation allows (%lld days).", policy.offlineWipeDays)
         default: code
         }
     }
 
     static func sessionLockText(_ code: String, policy: TrustPolicy) -> String {
         switch code {
-        case "reauth:grantRevoked": "Your sign-in was revoked, for example after a password change. Sign in again to continue."
-        case "reauth:revocationUnconfirmed": "Your organisation may have revoked your access. Sign in again to continue."
-        case "offlineGraceExceeded": "niivo mail hasn't been able to confirm your access for more than \(policy.offlineGraceDays) days. Connect to the internet and sign in again."
-        case "wipedAwaitingSignIn": "This account's data was removed from this Mac. Sign in again so your organisation can confirm your access."
-        default: "Sign in again to continue."
+        case "reauth:grantRevoked": L("Your sign-in was revoked, for example after a password change. Sign in again to continue.")
+        case "reauth:revocationUnconfirmed": L("Your organisation may have revoked your access. Sign in again to continue.")
+        case "offlineGraceExceeded": L("niivo mail hasn't been able to confirm your access for more than %lld days. Connect to the internet and sign in again.", policy.offlineGraceDays)
+        case "wipedAwaitingSignIn": L("This account's data was removed from this Mac. Sign in again so your organisation can confirm your access.")
+        default: L("Sign in again to continue.")
         }
     }
 }

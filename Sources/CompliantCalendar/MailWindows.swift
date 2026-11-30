@@ -51,8 +51,8 @@ struct ComposerPopButton: View {
     var body: some View {
         let host = ComposeHost.shared
         NIconButton(host.placement == .inline ? "arrow.up.right.square" : "arrow.down.left.square",
-                    label: host.placement == .inline ? "Pop out" : "Pop back in",
-                    help: host.placement == .inline ? "Open this draft in its own window (⌥↩ or ⇧⌘P)" : "Move this draft back into the reading pane (⌥↩ or ⇧⌘P)",
+                    label: host.placement == .inline ? L("Pop out") : L("Pop back in"),
+                    help: host.placement == .inline ? L("Open this draft in its own window (⌥↩ or ⇧⌘P)") : L("Move this draft back into the reading pane (⌥↩ or ⇧⌘P)"),
                     size: 24) { host.toggle() }
             .background {
                 Group {
@@ -77,8 +77,8 @@ struct SecondaryWindow<Content: View>: View {
             if model.trust.hidesContent {
                 VStack(spacing: 12) {
                     NiivoMark().frame(height: 26).accessibilityHidden(true)
-                    MonoLabel("Locked", color: model.skin.ink, bracket: true)
-                    Text("Unlock niivo mail in the main window.").font(model.skin.sans(NV.Size.body)).foregroundStyle(model.skin.muted)
+                    MonoLabel(L("Locked"), color: model.skin.ink, bracket: true)
+                    Text(L("Unlock niivo mail in the main window.")).font(model.skin.sans(NV.Size.body)).foregroundStyle(model.skin.muted)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityElement(children: .combine)
@@ -128,13 +128,13 @@ struct ComposerWindowRoot: View {
         SecondaryWindow(captureBlocked: false) {
             if let c = mail.composer {
                 VStack(spacing: 0) {
-                    WindowHeader(eyebrow: "Message", title: c.subject.isEmpty ? "New message" : c.subject) {
+                    WindowHeader(eyebrow: L("Message"), title: c.subject.isEmpty ? L("New message") : c.subject) {
                         if c.kind != .new { ComposerPopButton() }
                     }
                     ComposerView(composer: c, inline: true)
                 }
             } else {
-                BrandEmptyState(symbol: "square.and.pencil", eyebrow: "Message", title: "No draft open.")
+                BrandEmptyState(symbol: "square.and.pencil", eyebrow: L("Message"), title: L("No draft open."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -171,16 +171,16 @@ struct MessageWindowRoot: View {
         // Only this message's rights decide (not whatever the main window shows).
         SecondaryWindow(captureBlocked: r.map { $0.policy.preventScreenCapture } ?? false) {
             VStack(spacing: 0) {
-                WindowHeader(eyebrow: r.map { MailboxDisplay.title($0.mailbox) } ?? "Message",
-                             title: r.map { $0.policy.redactDetails ? "Private message" : $0.header.subject } ?? "Message") {
+                WindowHeader(eyebrow: r.map { MailboxDisplay.title($0.mailbox) } ?? L("Message"),
+                             title: r.map { $0.policy.redactDetails ? L("Private message") : $0.header.subject } ?? L("Message")) {
                     if let r {
                         HStack(spacing: 2) {
                             // Usage rights (label or, once decrypted, the item's licence) gate these as in the pane.
-                            NIconButton("arrowshape.turn.up.left", label: "Reply", help: "Reply (R)") { reply(.reply, r) }
+                            NIconButton("arrowshape.turn.up.left", label: L("Reply"), help: L("Reply (R)")) { reply(.reply, r) }
                                 .disabled(!MailActionRights.allows(.reply, policy: r.policy))
-                            NIconButton("arrowshape.turn.up.left.2", label: "Reply all", help: "Reply all (A)") { reply(.replyAll, r) }
+                            NIconButton("arrowshape.turn.up.left.2", label: L("Reply all"), help: L("Reply all (A)")) { reply(.replyAll, r) }
                                 .disabled(!MailActionRights.allows(.replyAll, policy: r.policy))
-                            NIconButton("arrowshape.turn.up.right", label: "Forward", help: "Forward (F)") { reply(.forward, r) }
+                            NIconButton("arrowshape.turn.up.right", label: L("Forward"), help: L("Forward (F)")) { reply(.forward, r) }
                                 .disabled(!MailActionRights.allows(.forward, policy: r.policy))
                         }
                     }
@@ -232,29 +232,29 @@ struct InlineEventEditor: View {
         let ed = InlineEventEdit.shared
         @Bindable var e = ed
         VStack(alignment: .leading, spacing: 10) {
-            MonoLabel("Edit", bracket: true)
-            NField("Title", text: $e.draft.subject, label: "Title", style: .underline)
+            MonoLabel(L("Edit"), bracket: true)
+            NField(L("Title"), text: $e.draft.subject, label: L("Title"), style: .underline)
             HStack(spacing: 8) {
-                MonoLabel("Starts", size: NV.Size.labelSm).frame(width: 46, alignment: .leading)
-                DatePicker("Starts", selection: $e.draft.start).labelsHidden().datePickerStyle(.compact)
+                MonoLabel(L("Starts"), size: NV.Size.labelSm).frame(width: 46, alignment: .leading)
+                DatePicker(L("Starts"), selection: $e.draft.start).labelsHidden().datePickerStyle(.compact)
             }
             HStack(spacing: 8) {
-                MonoLabel("Ends", size: NV.Size.labelSm).frame(width: 46, alignment: .leading)
-                DatePicker("Ends", selection: $e.draft.end, in: ed.draft.start...).labelsHidden().datePickerStyle(.compact)
+                MonoLabel(L("Ends"), size: NV.Size.labelSm).frame(width: 46, alignment: .leading)
+                DatePicker(L("Ends"), selection: $e.draft.end, in: ed.draft.start...).labelsHidden().datePickerStyle(.compact)
             }
-            NField("Location", text: $e.draft.location, label: "Location", style: .underline)
+            NField(L("Location"), text: $e.draft.location, label: L("Location"), style: .underline)
             HStack(spacing: 8) {
-                NButton("Save") { ed.save(event, model: model) }.keyboardShortcut(.return, modifiers: .command)
+                NButton(L("Save")) { ed.save(event, model: model) }.keyboardShortcut(.return, modifiers: .command)
                     .disabled(ed.draft.subject.trimmingCharacters(in: .whitespaces).isEmpty)
-                NButton("Cancel", kind: .quiet) { ed.cancel() }.keyboardShortcut(.cancelAction)
+                NButton(L("Cancel"), kind: .quiet) { ed.cancel() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                NIconButton("arrow.up.right.square", label: "Open full editor", help: "All fields: attendees, repeat, show as… (⇧⌘P)", size: 24) {
+                NIconButton("arrow.up.right.square", label: L("Open full editor"), help: L("All fields: attendees, repeat, show as… (⇧⌘P)"), size: 24) {
                     ed.popOut(event, model: model)
                 }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
             }
             if !event.attendees.isEmpty {
-                MonoLabel("Attendees get an update when you save", size: NV.Size.labelSm)
+                MonoLabel(L("Attendees get an update when you save"), size: NV.Size.labelSm)
             }
         }
         .padding(14)
@@ -333,11 +333,11 @@ struct ExtraComposerWindowRoot: View {
         SecondaryWindow(captureBlocked: false) {
             if let c {
                 VStack(spacing: 0) {
-                    WindowHeader(eyebrow: "Message", title: c.subject.isEmpty ? "New message" : c.subject) { EmptyView() }
+                    WindowHeader(eyebrow: L("Message"), title: c.subject.isEmpty ? L("New message") : c.subject) { EmptyView() }
                     ComposerView(composer: c, inline: true)
                 }
             } else {
-                BrandEmptyState(symbol: "square.and.pencil", eyebrow: "Message", title: "This draft is closed. Open it from Drafts.")
+                BrandEmptyState(symbol: "square.and.pencil", eyebrow: L("Message"), title: L("This draft is closed. Open it from Drafts."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }

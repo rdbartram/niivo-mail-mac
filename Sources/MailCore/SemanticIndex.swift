@@ -17,6 +17,12 @@ public protocol TextEmbedder: Sendable {
     func embed(_ text: String) -> EmbeddedText?
     /// Query vectors, one per space that should be searched.
     func embedQuery(_ text: String, spaces: Set<UInt8>) -> [EmbeddedText]
+    /// Identifies the model + text recipe; a change re-embeds every row (stored as `semantic-embedder`).
+    var embedderId: String { get }
+}
+
+extension TextEmbedder {
+    public var embedderId: String { "apple-nl-1" }
 }
 
 /// Apple on-device sentence embeddings (`NLEmbedding.sentenceEmbedding(for:)`). Checked on macOS 27.0.1:
@@ -84,6 +90,7 @@ public final class AppleSentenceEmbedder: TextEmbedder, @unchecked Sendable {
 public final class SemanticIndex: @unchecked Sendable {
     public typealias EmbedPolicy = @Sendable (MailMessage, String) -> Bool
     public static let dimension = 640
+    static let embedderKey = "semantic-embedder"
     static let payloadBytes = 1 + 4 + dimension
 
     unowned let store: MailStore
@@ -117,6 +124,15 @@ public final class SemanticIndex: @unchecked Sendable {
         pendingVersion[rid] = pendingGen
     }
     private var pendingVersion: [Int64: Int64] = [:]
+
+    /// PREFETCH-HOOK: a prefetched body arrived (MailStore+BodyText.swift). Queue the row again WITHOUT dropping its
+    /// current vector: `put` upserts, so the message stays findable while the backfill re-embeds it.
+    func bodyChanged(rid: Int64, received: Date) throws {
+        guard received >= Date().addingTimeInterval(-Double(windowDays) * 86_400) else { return }
+        pendingGen += 1
+        try store.run("INSERT INTO vec_pending(rid) VALUES(?) ON CONFLICT(rid) DO NOTHING", [.int(rid)])
+        pendingVersion[rid] = pendingGen
+    }
 
     func remove(rid: Int64) throws {
         try store.run("DELETE FROM vecs WHERE rid=?", [.int(rid)])
@@ -159,7 +175,7 @@ public final class SemanticIndex: @unchecked Sendable {
         for (rid, gen, m, mb) in batch {
             var e: EmbeddedText?
             if let m, let emb, let pol, m.received >= cutoff, pol(m, mb) {
-                e = emb.embed(Self.text(of: m))
+                e = emb.embed(indexText(of: m, maxChars: 1_500))   // subject + prefetched body (MRR 0.57 vs 0.46 for preview)
             }
             out.append((rid, gen, mb, e))
         }
@@ -178,6 +194,13 @@ public final class SemanticIndex: @unchecked Sendable {
         let s = SubjectTerms.normalisedSubject(m.subject)
         guard let p = m.preview, !p.isEmpty else { return s }
         return s + ". " + String(p.prefix(400))
+    }
+
+    /// PREFETCH-HOOK: subject + the prefetched plain-text body when one is stored (the gate already ran at write time),
+    /// else `text(of:)`. Not used by `catchUp` yet; the embedder switch is a separate change.
+    public func indexText(of m: MailMessage, maxChars: Int = 4_000) -> String {
+        guard let b = try? store.bodyText(messageId: m.id), !b.isEmpty else { return Self.text(of: m) }
+        return SubjectTerms.normalisedSubject(m.subject) + ". " + String(b.prefix(maxChars))
     }
 
     /// Store one vector (nil → padded marker). Public for benches/tests that bring their own vectors.
@@ -272,25 +295,47 @@ public final class SemanticIndex: @unchecked Sendable {
 
     func storyHasVector(_ rid: Int64) -> Bool { store.locked { (try? loadMatrix())?.index[rid] != nil } }
 
-    /// Cosine of two stored rows (nil: either has no vector, or they're in different language spaces).
-    func storyCosine(_ a: Int64, _ b: Int64) -> Float? {
+    /// Raw cosine → topic similarity 0...1, per model: cosines live in different bands (NLEmbedding spreads 0...1;
+    /// e5 packs everything into 0.75...1). E5 band measured on a real mailbox (2026-11-27, one mail per
+    /// sender+subject): random pairs p50 0.80 / p90 0.84 / p99 0.89; same-thread pairs p25 0.89 / p50 0.92.
+    static func calibration(_ space: UInt8) -> (floor: Float, span: Float) {
+        space == E5Embedder.space ? (0.84, 0.10) : (0.45, 0.4)
+    }
+    static func similarity(_ cos: Float, space: UInt8) -> Double {
+        let c = calibration(space)
+        return Double(min(1, max(0, (cos - c.floor) / c.span)))
+    }
+
+    /// Topic similarity (0...1) of two stored rows (nil: either has no vector, or they're in different spaces).
+    func storySimilarity(_ a: Int64, _ b: Int64) -> Double? {
         store.locked {
             guard let m = try? loadMatrix(), let i = m.index[a], let j = m.index[b], m.space[i] == m.space[j] else { return nil }
-            return m.dot(i, j)
+            return Self.similarity(m.dot(i, j), space: m.space[i])
         }
     }
 
-    /// Top-k of `among` by cosine to `rid` (≥ minScore).
-    func storyNearest(to rid: Int64, among: [Int64], k: Int, minScore: Float) -> [(Int64, Float)] {
+    /// Top-k of `among` by similarity to `rid` (≥ minSimilarity, 0...1).
+    func storyNearest(to rid: Int64, among: [Int64], k: Int, minSimilarity: Double) -> [(Int64, Double)] {
         store.locked {
             guard let m = try? loadMatrix(), let i = m.index[rid] else { return [] }
-            var out: [(Int64, Float)] = []
+            var out: [(Int64, Double)] = []
             for r in among {
                 guard let j = m.index[r], m.space[j] == m.space[i] else { continue }
-                let s = m.dot(i, j)
-                if s >= minScore { out.append((r, s)) }
+                let s = Self.similarity(m.dot(i, j), space: m.space[i])
+                if s >= minSimilarity { out.append((r, s)) }
             }
             return Array(out.sorted { $0.1 > $1.1 }.prefix(k))
+        }
+    }
+
+    /// Top-k stored rows anywhere (any mailbox, any age) by similarity to `rid` (≥ minSimilarity), excluding `rid`.
+    func storyNearestAll(to rid: Int64, k: Int, minSimilarity: Double) -> [(Int64, Double)] {
+        store.locked {
+            guard let m = try? loadMatrix(), let i = m.index[rid] else { return [] }
+            let d = Self.dimension, sp = m.space[i], c = Self.calibration(sp)
+            let q = Array(m.data[(i * d)..<((i + 1) * d)])
+            return m.top(q: q, qScale: m.scale[i], space: sp, mailbox: nil, k: k + 1, minScore: c.floor + Float(minSimilarity) * c.span)
+                .filter { $0.0 != rid }.prefix(k).map { ($0.0, Self.similarity($0.1, space: sp)) }
         }
     }
 

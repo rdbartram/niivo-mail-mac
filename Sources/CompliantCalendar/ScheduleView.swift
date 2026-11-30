@@ -38,7 +38,7 @@ struct ScheduleView: View {
                     }
                     if model.showsTeammates {
                         HStack {
-                            Text("TEAMMATES · FREE/BUSY ONLY").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(L("TEAMMATES · FREE/BUSY ONLY")).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                             Spacer()
                         }
                         .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
@@ -66,13 +66,13 @@ struct ScheduleView: View {
     private func axis(_ w: (start: Int, end: Int), _ ppm: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             HStack(spacing: 6) {
-                Text(day, format: .dateTime.weekday(.wide)).foregroundStyle(.secondary)
-                Text(day, format: .dateTime.day().month(.wide)).font(.title3.weight(.semibold))
+                Text(A11yPrefs.shared.regional.template(day, "EEEE")).foregroundStyle(.secondary)   // CAL02: regional
+                Text(A11yPrefs.shared.regional.template(day, "dMMMM")).font(.title3.weight(.semibold))
             }
             .frame(width: nameW, height: 40)
             // First tick sits under the date label — start labels one hour in.
             ForEach(Array(stride(from: w.start + 60, through: w.end, by: 60)), id: \.self) { m in
-                Text(String(format: "%02d:00", m / 60)).font(.caption2).foregroundStyle(.secondary)
+                Text(A11yPrefs.shared.regional.clock(m)).font(.caption2).foregroundStyle(.secondary)
                     .fixedSize()
                     .offset(x: x(m, w, ppm) - 14, y: 14)
             }
@@ -97,8 +97,8 @@ struct ScheduleView: View {
             HStack(spacing: 8) {
                 NSymbol("person.3.fill", size: 13).foregroundStyle(.green)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Everyone free").font(.callout.weight(.semibold))
-                    Text("\(people) people & calendars").font(.caption2).foregroundStyle(.secondary)
+                    Text(L("Everyone free")).font(.callout.weight(.semibold))
+                    Text(L("%lld people & calendars", people)).font(.caption2).foregroundStyle(.secondary)
                 }
             }
             .frame(width: nameW, height: 44, alignment: .leading).padding(.leading, 12)
@@ -114,7 +114,7 @@ struct ScheduleView: View {
                     }
                     .frame(width: max(width - 2, 2), height: 26)
                     .offset(x: x(g.0, w, ppm) + 1, y: 9)
-                    .help("Free for everyone: \(Self.clock(g.0))–\(Self.clock(g.1)) (\(Self.duration(g.1 - g.0)))")
+                    .help(L("Free for everyone: %1$@–%2$@ (%3$@)", Self.clock(g.0), Self.clock(g.1), Self.duration(g.1 - g.0)))
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
@@ -166,7 +166,7 @@ struct ScheduleView: View {
                 TeammateBadge(teammate: t, size: 26)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(t.name).font(.callout.weight(.semibold)).lineLimit(1)
-                    Text("Availability only").font(.caption2).foregroundStyle(.secondary)
+                    Text(L("Availability only")).font(.caption2).foregroundStyle(.secondary)
                 }
             }
             .frame(width: nameW - 12, height: 44, alignment: .leading).padding(.leading, 12)
@@ -174,7 +174,7 @@ struct ScheduleView: View {
                 let a = max(Int(s.start.timeIntervalSince(dayStart) / 60), w.start)
                 let b = min(Int(s.end.timeIntervalSince(dayStart) / 60), w.end)
                 if b > a {
-                    let label = s.status == .oof ? "Away" : (s.status == .tentative ? "Tentative" : "Busy")
+                    let label = s.status == .oof ? L("Away") : (s.status == .tentative ? L("Tentative") : L("Busy"))
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(Color.secondary.opacity(s.status == .tentative ? 0.10 : 0.22))
                         .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -201,8 +201,9 @@ struct ScheduleView: View {
         }
     }
 
-    static func clock(_ m: Int) -> String { String(format: "%02d:%02d", m / 60, m % 60) }
-    static func duration(_ m: Int) -> String { m >= 60 ? (m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60)") : "\(m) min" }
+    /// CAL02: mailbox regional clock (12 / 24 h).
+    @MainActor static func clock(_ m: Int) -> String { A11yPrefs.shared.regional.clock(m) }
+    static func duration(_ m: Int) -> String { m >= 60 ? (m % 60 == 0 ? L("%lld h", m / 60) : L("%1$lld h %2$lld", m / 60, m % 60)) : L("%lld min", m) }
 }
 
 /// Horizontal event chip used by the schedule view; same policy, owner and meeting rules as grid blocks.
@@ -219,12 +220,12 @@ struct ScheduleChip: View {
         HStack(spacing: 4) {
             if let l = p.label, width > 40 { LabelGlyph(label: l) }
             if width > 28 {
-                Text(p.redactDetails ? "Private" : event.subject)
+                Text(p.redactDetails ? L("Private") : event.subject)
                     .font(.system(size: 11, weight: t.titleWeight, design: t.design)).lineLimit(1)
             }
             Spacer(minLength: 0)
             if !p.redactDetails, event.onlineMeetingURL != nil, width > 70 {
-                NSymbol("video.fill", size: 9, label: "Online meeting")
+                NSymbol("video.fill", size: 9, label: L("Online meeting"))
             }
         }
         .padding(.horizontal, 6)
@@ -234,8 +235,8 @@ struct ScheduleChip: View {
             if t.leadingBar > 0 { Rectangle().fill(tint).frame(width: t.leadingBar) }
         }
         .clipShape(RoundedRectangle(cornerRadius: t.corner, style: .continuous))
-        .help((p.redactDetails ? "Private appointment" : event.subject) + " · " +
-              event.start.formatted(date: .omitted, time: .shortened) + "–" + event.end.formatted(date: .omitted, time: .shortened))
+        .help((p.redactDetails ? L("Private appointment") : event.subject) + " · " +
+              A11yPrefs.shared.regional.shortTime(event.start) + "–" + A11yPrefs.shared.regional.shortTime(event.end))
         .meetingActions(event, p)
         .onTapGesture { model.selectedEventId = event.id }
     }

@@ -2,6 +2,7 @@ import SwiftUI
 import CryptoKit
 import CalendarCore
 import ProtectedContent
+import MailCore
 
 @MainActor @Observable
 final class AppModel {
@@ -24,7 +25,7 @@ final class AppModel {
         case grid, schedule, month, agenda
         var id: String { rawValue }
         var title: String {
-            switch self { case .grid: "Calendar"; case .schedule: "Schedule"; case .month: "Month"; case .agenda: "Agenda" }
+            switch self { case .grid: L("Calendar"); case .schedule: L("Schedule"); case .month: L("Month"); case .agenda: L("Agenda") }
         }
         var symbol: String {
             switch self { case .grid: "calendar"; case .schedule: "chart.bar.doc.horizontal"; case .month: "calendar.badge.clock"; case .agenda: "list.bullet.rectangle" }
@@ -81,7 +82,7 @@ final class AppModel {
     enum GridLayout: String, CaseIterable, Identifiable {
         case overlay, split
         var id: String { rawValue }
-        var title: String { self == .overlay ? "Overlay" : "Side by side" }
+        var title: String { self == .overlay ? L("Overlay") : L("Side by side") }
         var symbol: String { self == .overlay ? "square.stack" : "rectangle.split.3x1" }
     }
     /// Overlay = all calendars mixed per day. Side by side = one lane per visible calendar inside each day,
@@ -92,7 +93,7 @@ final class AppModel {
     enum Grouping: String, CaseIterable, Identifiable {
         case byDay, byCalendar
         var id: String { rawValue }
-        var title: String { self == .byDay ? "Group by Day" : "Group by Calendar" }
+        var title: String { self == .byDay ? L("Group by Day") : L("Group by Calendar") }
         var symbol: String { self == .byDay ? "calendar.day.timeline.left" : "person.2" }
     }
     /// Only meaningful side by side: day → calendars (compare calendars on the same day) or
@@ -183,8 +184,8 @@ final class AppModel {
     /// Loads the bridge (dlopen) — only asked for while the switch is on.
     var protectedBridgeStatus: String {
         switch ProtectedContentService.bridgeStatus() {
-        case .success(let s): "Loaded (SDK \(s.sdkVersion))"
-        case .failure(let e): "Not available in this build (\(e)) — protected mail stays Outlook-only"
+        case .success(let s): L("Loaded (SDK %@)", s.sdkVersion)
+        case .failure(let e): L("Not available in this build (%@) — protected mail stays Outlook-only", String(describing: e))
         }
     }
 
@@ -203,7 +204,7 @@ final class AppModel {
         protectedContent = pc
         PurviewPolicy.shared.tree = { [weak self] in self?.compliance.labelTree() ?? LabelTree([]) }   // PURVIEW-HOOK
         LabelStampGuard.onRejected = { [weak self] _ in
-            Task { @MainActor in self?.mail.toast(MailToast(text: "Label couldn't be written by niivo — sent with Exchange's own labelling", symbol: "tag.slash")) }
+            Task { @MainActor in self?.mail.toast(MailToast(text: L("Label couldn't be written by niivo — sent with Exchange's own labelling"), symbol: "tag.slash")) }
         }
         PurviewPolicy.shared.providerFactory = { [weak pc] in pc?.labelPolicyProvider() }
         PurviewPolicy.shared.load()
@@ -213,7 +214,7 @@ final class AppModel {
     enum AppSection: String, CaseIterable, Identifiable {
         case mail, calendar
         var id: String { rawValue }
-        var title: String { self == .mail ? "Mail" : "Calendar" }
+        var title: String { self == .mail ? L("Mail") : L("Calendar") }
         var symbol: String { self == .mail ? "envelope" : "calendar" }
     }
     /// Defaults to Calendar so existing behaviour is unchanged until Mail is picked.
@@ -253,7 +254,9 @@ final class AppModel {
             let account = auth.accountKey
             guard !trust.wipeLayout.isTombstoned(account: account) else { return }   // TRUST-WIRING
             // Before startLive: it awaits the first full sync pass, and the sidebar needs these meanwhile.
+            let t0 = Date()
             await mail.configureLiveExtras(auth: auth)   // MAILBOXES-HOOK / GROUPS-HOOK (MailboxManager.swift)
+            PerfLog.log("unlock.mailExtras", since: t0)
             await mail.startLive(compliance: compliance, token: { try await auth.mailToken() }, account: account,
                                  keys: { try keyring.mailKeys(account: account) },
                                  shared: auth.ownsConfiguredMailboxes ? config.sharedMailboxes ?? [] : [],   // ACCOUNTS-HOOK
@@ -274,6 +277,7 @@ final class AppModel {
         trust.simulateRemoteWipe(executor: ex)
         guard trust.isWiped else { return }
         mail.clearAfterWipe()
+        OverlayCalendarsModel.shared.clear()   // CAL02-HOOK: wipe
         sync = nil; store = nil; service = nil; calendarReady = false
         calendars = []; weekEvents = []; searchResults = []; selectedEventId = nil
         showEditor = false; removal = nil
@@ -346,6 +350,7 @@ final class AppModel {
         trust.onLocked = { [weak self] in self?.suspendForLock() }
         mail.ai.app = self   // AI-HOOK
         trust.onUnlocked = { [weak self] in await self?.resumeAfterUnlock() }
+        PerfLog.startStallWatch()   // NO-BEACHBALL: main.stall lines in the perf log
         trust.onEnforcementTick = { [weak self] in await self?.enforcementTick() }   // TRUST-WIRING
         // Unconfigured (release, no client ID): nothing to protect yet, so no vault and no Keychain either.
         trust.start(fixtures: useFixtures || !config.isConfigured)
@@ -422,7 +427,7 @@ final class AppModel {
             wireSession(auth)
             trust.dismissWipeNotice()
             guard await confirmAccessAfterSignIn(auth) else {
-                lastError = "Your organisation couldn't confirm your access yet, so this account's data stays removed. Try again later."
+                lastError = L("Your organisation couldn't confirm your access yet, so this account's data stays removed. Try again later.")
                 auth.signOut()
                 return
             }
@@ -475,7 +480,7 @@ final class AppModel {
             open(service: service, key: key, url: url)
             let layout = trust.wipeLayout
             accounts.load(keyring: keyring, auth: auth, isTombstoned: { layout.isTombstoned(account: $0) })   // ACCOUNTS-HOOK: registry needs the unlocked keyring
-        } catch { lastError = "Cache key: \(error)" }
+        } catch { lastError = L("Cache key: %@", String(describing: error)) }
     }
 
     /// Lock (live): drop the stores, and with them the ciphers holding the keys, plus everything rendered from them.
@@ -483,6 +488,8 @@ final class AppModel {
     /// lock screen hides the content.
     func suspendForLock() {
         AttachmentPreviewStore.shared.clear()   // PREVIEW-HOOK: preview bytes + scratch files, fixtures too
+        ListThumbnailStore.shared.clear()   // UI02: list attachment thumbnails, fixtures too
+        OverlayCalendarsModel.shared.clear()   // CAL02-HOOK: subscriptions / feeds / birthdays leave memory on lock
         guard mode == .live else { return }
         resetProtectedContent()   // decrypted bodies + licence rights don't survive a lock
         sync = nil; store = nil; calendarReady = false
@@ -495,9 +502,13 @@ final class AppModel {
         // TRUST-WIRING: grace may have run out while locked; a lock / wipe decided here keeps the stores closed.
         // A bounded refresh first (as at launch), so an absence longer than the grace period doesn't lock a user who is
         // online and simply was away.
+        let t0 = Date()
         if mode == .live, let auth, let a = auth.account?.homeAccountId?.identifier { await probe(auth); enforce(account: a) }
+        PerfLog.log("unlock.probe", since: t0)
         guard mode == .live, store == nil, !trust.hidesContent else { return }
+        let t1 = Date()
         await openLiveStore()
+        PerfLog.log("unlock.calendarStore", since: t1)
         guard store != nil else { return }
         // Usable straight away from the encrypted cache: `open` already painted it. Sync and mail start in the
         // background instead of gating the UI on a full network round-trip of every calendar.
@@ -523,7 +534,7 @@ final class AppModel {
                 }
             }
             reload() // paint from cache immediately — offline launch is the same code path
-        } catch { lastError = "Cache: \(error)" }
+        } catch { lastError = L("Cache: %@", String(describing: error)) }
     }
 
     func signOut() async {
@@ -531,6 +542,7 @@ final class AppModel {
         let key = auth.accountKey
         try? await sync?.wipe()
         resetProtectedContent(); protectedContent = nil
+        OverlayCalendarsModel.shared.clear()   // CAL02-HOOK: sign-out
         mail.signOut()
         // Crypto-shred: the wrapped keys go (and any legacy plain keys), so a lingering file stays unreadable.
         trust.keyring?.remove(account: key)
@@ -596,6 +608,7 @@ final class AppModel {
         let t = Date()
         let range = visibleRange
         weekEvents = (try? store.events(from: range.start, to: range.end, calendarIds: enabledCalendars)) ?? []
+        weekEvents += OverlayCalendarsModel.shared.events(in: range)   // CAL02-HOOK: holiday / subscribed overlays (in memory)
         queryMillis = Date().timeIntervalSince(t) * 1000
         refreshFreeBusy()
     }
@@ -618,7 +631,7 @@ final class AppModel {
     enum Persona: String, CaseIterable, Identifiable {
         case personal, assistant
         var id: String { rawValue }
-        var title: String { self == .personal ? "My Calendar" : "Assistant" }
+        var title: String { self == .personal ? L("My Calendar") : L("Assistant") }
         var symbol: String { self == .personal ? "person.crop.circle" : "person.2.crop.square.stack" }
     }
     var persona: Persona = Persona(rawValue: UserDefaults.standard.string(forKey: "persona") ?? "") ?? .personal {
@@ -687,13 +700,13 @@ final class AppModel {
         let today = s.filter { Calendar.current.isDate($0.start, inSameDayAs: now) || ($0.start <= now && $0.end > now) }
             .filter { $0.status != .free }.sorted { $0.start < $1.start }
         if let cur = today.first(where: { $0.start <= now && $0.end > now }) {
-            if cur.status == .oof { return ("Out of office", true) }
+            if cur.status == .oof { return (L("Out of office"), true) }
             var end = cur.end
             for n in today where n.start <= end && n.end > end { end = n.end }
-            return ("\(cur.status == .tentative ? "Tentative" : "Busy") until \(end.formatted(date: .omitted, time: .shortened))", true)
+            return (cur.status == .tentative ? L("Tentative until %@", A11yPrefs.shared.regional.shortTime(end)) : L("Busy until %@", A11yPrefs.shared.regional.shortTime(end)), true)
         }
-        if let next = today.first(where: { $0.start > now }) { return ("Free until \(next.start.formatted(date: .omitted, time: .shortened))", false) }
-        return ("Free for the rest of today", false)
+        if let next = today.first(where: { $0.start > now }) { return (L("Free until %@", A11yPrefs.shared.regional.shortTime(next.start)), false) }
+        return (L("Free for the rest of today"), false)
     }
 
     /// Next meeting today on a principal's calendar, for the assistant sidebar. Policy-redacted.
@@ -702,7 +715,7 @@ final class AppModel {
         let end = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now))!
         let e = ((try? store.events(from: now, to: end, calendarIds: [c.id])) ?? [])
             .filter { !$0.isAllDay && !$0.isCancelled && $0.end > now }.min { $0.start < $1.start }
-        return e.map { (policy(for: $0).redactDetails ? "Private appointment" : $0.subject, $0.start) }
+        return e.map { (policy(for: $0).redactDetails ? L("Private appointment") : $0.subject, $0.start) }
     }
     func meetingsToday(_ c: CalendarInfo, now: Date = .now) -> Int {
         guard let store else { return 0 }
@@ -744,7 +757,7 @@ final class AppModel {
     func refreshMenuBar(now: Date = .now) {
         guard let e = upcomingToday(now: now).first else { menuBarTitle = ""; menuBarSymbol = "calendar"; return }
         let m = Int((e.start.timeIntervalSince(now) / 60).rounded(.up))
-        menuBarTitle = m <= 0 ? "Now" : (m < 60 ? "in \(m) min" : e.start.formatted(date: .omitted, time: .shortened))
+        menuBarTitle = m <= 0 ? L("Now") : (m < 60 ? L("in %lld min", m) : A11yPrefs.shared.regional.shortTime(e.start))
         menuBarSymbol = e.onlineMeetingURL != nil ? "video.fill" : "calendar"
     }
 
@@ -838,11 +851,11 @@ final class AppModel {
 
     static func describe(_ e: Error) -> String {
         switch e {
-        case SyncEngine.SeriesError.offline, ServiceError.offline: "offline"
-        case ServiceError.conflict: "it was changed by someone else"
-        case ServiceError.unauthorized: "sign-in expired"
+        case SyncEngine.SeriesError.offline, ServiceError.offline: L("offline")
+        case ServiceError.conflict: L("it was changed by someone else")
+        case ServiceError.unauthorized: L("sign-in expired")
         case ServiceError.http(let c, _): "HTTP \(c)"
-        default: "error"
+        default: L("error")
         }
     }
 
@@ -999,9 +1012,9 @@ final class AppModel {
         Task {
             if let o = original, scope == .series, o.seriesMasterId != nil {
                 do { try await sync?.editSeries(occurrenceId: o.id, to: d); wlog("edit series of \(o.id)") }
-                catch SyncEngine.SeriesError.changesDay { writeError = "A whole series can’t move to another day here — that changes its repeat pattern. Use Outlook, or edit just this occurrence." }
-                catch SyncEngine.SeriesError.offline, ServiceError.offline { writeError = "Editing every occurrence needs a connection. Nothing was changed." }
-                catch { writeError = "The series couldn’t be updated (\(Self.describe(error)))." }
+                catch SyncEngine.SeriesError.changesDay { writeError = L("A whole series can’t move to another day here — that changes its repeat pattern. Use Outlook, or edit just this occurrence.") }
+                catch SyncEngine.SeriesError.offline, ServiceError.offline { writeError = L("Editing every occurrence needs a connection. Nothing was changed.") }
+                catch { writeError = L("The series couldn’t be updated (%@).", Self.describe(error)) }
             } else if let o = original { try? await sync?.edit(eventId: o.id, to: d); wlog("edit \(o.id)") }
             else if let id = try? await sync?.create(d) {
                 wlog("create \(id) in \(d.calendarId) attendees=\(d.attendees.count)"); selectedEventId = id; anchor = d.start; weekStart = Self.rangeStart(containing: anchor, days: dayCount) }
@@ -1035,7 +1048,7 @@ final class AppModel {
         Task {
             if scope == .series, e.seriesMasterId != nil {
                 do { try await sync?.removeSeries(occurrenceId: e.id, mode: mode, comment: comment) }
-                catch { writeError = "The series couldn’t be removed (\(Self.describe(error))). Nothing was changed." }
+                catch { writeError = L("The series couldn’t be removed (%@). Nothing was changed.", Self.describe(error)) }
             } else {
                 try? await sync?.remove(eventId: e.id, mode: mode, comment: comment)
             }

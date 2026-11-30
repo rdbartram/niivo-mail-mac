@@ -42,22 +42,22 @@ struct ComposerExtrasRow: View {
             Text(a.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180, alignment: .leading)
             if a.size > 0 { Text(AttachmentUpload.formattedSize(a.size)).foregroundStyle(.secondary) }
             Button { app.mail.removeServerAttachment(a, from: composer) } label: { NSymbol("xmark").font(.caption2) }
-                .buttonStyle(.borderless).help("Remove from the draft")
+                .buttonStyle(.borderless).help(L("Remove from the draft"))
         }
         .font(.callout).padding(.horizontal, 8).padding(.vertical, 3).background { chipBackground }
-        .help("\(a.name) — already on the saved draft (not uploaded again)")
+        .help(L("%@ — already on the saved draft (not uploaded again)", a.name))
     }
 
     private func linkChip(_ r: CloudChipRef) -> some View {
         HStack(spacing: 5) {
             NSymbol("link")
             Text(r.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 200, alignment: .leading)
-            Text(r.type == .edit ? "Can edit" : "Can view").foregroundStyle(.secondary)
+            Text(r.type == .edit ? L("Can edit") : L("Can view")).foregroundStyle(.secondary)
             Button { composer.editor.removeCloudLink(SharingLink(url: r.url, type: r.type, scope: .organization)) } label: { NSymbol("xmark").font(.caption2) }
-                .buttonStyle(.borderless).help("Remove link")
+                .buttonStyle(.borderless).help(L("Remove link"))
         }
         .font(.callout).padding(.horizontal, 8).padding(.vertical, 3).background { chipBackground }
-        .help("OneDrive link from the saved draft. Its sharing scope was set when it was shared; share the file again to change it.")
+        .help(L("OneDrive link from the saved draft. Its sharing scope was set when it was shared; share the file again to change it."))
     }
 }
 
@@ -69,25 +69,25 @@ struct ComposerLanguageAndTemplates: View {
         let e = composer.editor
         let lib = app.mail.templateLibrary
         HStack(spacing: 8) {
-            NMenuButton(label: "Insert", symbol: "tablecells", items: [
-                NMenuItem(title: "Table 2 × 2") { e.insertTable(rows: 2, columns: 2) },
-                NMenuItem(title: "Table 3 × 3") { e.insertTable(rows: 3, columns: 3) },
-                NMenuItem(title: "Table 4 × 3") { e.insertTable(rows: 4, columns: 3) },
-                NMenuItem(title: "Table 5 × 4") { e.insertTable(rows: 5, columns: 4) },
-                NMenuItem(title: "Horizontal Line") { e.insertRule() },
+            NMenuButton(label: L("Insert"), symbol: "tablecells", items: [
+                NMenuItem(title: L("Table 2 × 2")) { e.insertTable(rows: 2, columns: 2) },
+                NMenuItem(title: L("Table 3 × 3")) { e.insertTable(rows: 3, columns: 3) },
+                NMenuItem(title: L("Table 4 × 3")) { e.insertTable(rows: 4, columns: 3) },
+                NMenuItem(title: L("Table 5 × 4")) { e.insertTable(rows: 5, columns: 4) },
+                NMenuItem(title: L("Horizontal Line")) { e.insertRule() },
             ])
-            .help("Insert a simple table (Tab moves between cells) or a horizontal line")
+            .help(L("Insert a simple table (Tab moves between cells) or a horizontal line"))
             if !lib.templates.isEmpty {
-                NMenuButton(label: "Templates", symbol: "text.badge.plus", items: lib.templates.map { t in
+                NMenuButton(label: L("Templates"), symbol: "text.badge.plus", items: lib.templates.map { t in
                     NMenuItem(title: t.name, hint: t.shortcut.isEmpty ? nil : ";" + t.shortcut) { app.mail.insertTemplate(t, in: composer) }
                 })
-                .help("Insert a template (or type ;shortcut then Space)")
+                .help(L("Insert a template (or type ;shortcut then Space)"))
             }
-            NMenuButton(label: e.spellChoice?.title ?? ("Auto" + (e.detectedLanguage.map { " · \($0.title)" } ?? "")),
+            NMenuButton(label: e.spellChoice?.title ?? (L("Auto") + (e.detectedLanguage.map { " · \($0.title)" } ?? "")),
                         symbol: "textformat.abc",
-                        items: [NMenuItem(title: "Detect Automatically", checked: e.spellChoice == nil) { e.spellChoice = nil; e.applySpellLanguage() }]
+                        items: [NMenuItem(title: L("Detect Automatically"), checked: e.spellChoice == nil) { e.spellChoice = nil; e.applySpellLanguage() }]
                         + DraftLanguage.allCases.map { l in NMenuItem(title: l.title, checked: e.spellChoice == l) { e.spellChoice = l; e.applySpellLanguage() } })
-                .help("Spelling language for this message")
+                .help(L("Spelling language for this message"))
         }
     }
 }
@@ -232,6 +232,12 @@ extension MailModel {
             guard let list = try? await svc.attachments(messageId: id, mailbox: mailbox), let c else { return }
             c.editor.serverAttachments = list.filter { !$0.isInline }
         }
+        if let flags = sync?.readReceiptFlags {   // READER02-HOOK: restore "Request Read Receipt" from the server
+            Task { @MainActor [weak c] in
+                guard let on = try? await flags.readReceiptRequested(messageId: id, mailbox: mailbox), let c else { return }
+                ReadReceiptModel.shared.adoptServer(c, on: on)
+            }
+        }
     }
 
     func removeServerAttachment(_ a: DraftServerAttachment, from c: ComposerState) {
@@ -240,7 +246,7 @@ extension MailModel {
         let mb = c.from.map { $0.mode == .selfSend ? "me" : $0.mailbox } ?? "me"
         Task { @MainActor in
             do { try await svc.deleteAttachment(messageId: draft, attachmentId: a.id, mailbox: mb) }
-            catch { c.editor.serverAttachments.append(a); c.error = "Couldn't remove \(a.name) from the draft." }
+            catch { c.editor.serverAttachments.append(a); c.error = L("Couldn't remove %@ from the draft.", a.name) }
         }
     }
 
@@ -256,8 +262,8 @@ extension MailModel {
         reply(kind, to: id)
         guard let c = composer, c.original?.id == id else { return }
         if let why = attachGateReason(c) { c.editor.notice = why; return }
-        guard let svc = ComposeHub.shared.service else { c.editor.notice = "The attachments couldn't be copied."; return }
-        c.editor.notice = "Copying the original's attachments…"
+        guard let svc = ComposeHub.shared.service else { c.editor.notice = L("The attachments couldn't be copied."); return }
+        c.editor.notice = L("Copying the original's attachments…")
         Task { @MainActor [weak c] in
             guard let c else { return }
             do {
@@ -269,10 +275,10 @@ extension MailModel {
                     if let out = try await svc.attachmentContent(messageId: id, attachment: a, mailbox: mb) { c.editor.add(out); copied += 1 }
                     else { skipped.append(a.name) }
                 }
-                c.editor.notice = !skipped.isEmpty ? "Not copied (Outlook items, links or over 150 MB): \(skipped.joined(separator: ", "))."
-                    : copied == 0 ? "The original has no file attachments." : nil
+                c.editor.notice = !skipped.isEmpty ? L("Not copied (Outlook items, links or over 150 MB): %@.", skipped.joined(separator: ", "))
+                    : copied == 0 ? L("The original has no file attachments.") : nil
             } catch {
-                c.editor.notice = "Couldn't copy the original's attachments."
+                c.editor.notice = L("Couldn't copy the original's attachments.")
             }
         }
     }

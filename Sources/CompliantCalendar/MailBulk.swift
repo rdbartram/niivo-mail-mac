@@ -11,9 +11,9 @@ enum KeymapStyle: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .niivo: "niivo (single keys)"
-        case .outlook: "Outlook compatible (⌘R, ⇧⌘R, ⌘J, ⇧⌘V)"
-        case .gmail: "Gmail shortcuts (j/k threads, n/p messages, o, x, u)"
+        case .niivo: L("niivo (single keys)")
+        case .outlook: L("Outlook compatible (⌘R, ⇧⌘R, ⌘J, ⇧⌘V)")
+        case .gmail: L("Gmail shortcuts (j/k threads, n/p messages, o, x, u)")
         }
     }
 }
@@ -94,14 +94,14 @@ enum KeymapStyle: String, CaseIterable, Identifiable {
     }
 
     func loadMentions(mail: MailModel) async {
-        guard let lookup = mail.sync?.mentionLookup else { mentionsNote = "Mentions aren't available here"; return }
+        guard let lookup = mail.sync?.mentionLookup else { mentionsNote = L("Mentions aren't available here"); return }
         var out: [String: Set<String>] = [:]
         var failed = false
         for mb in Set([mail.selectedMailbox, "me"]) {
             do { out[mb] = Set(try await lookup.mentionedMessageIds(mailbox: mb, top: 200)) } catch { failed = true }
         }
         mentioned = out
-        mentionsNote = failed ? "Mentions use a Microsoft Graph beta filter that this tenant refused" : nil
+        mentionsNote = failed ? L("Mentions use a Microsoft Graph beta filter that this tenant refused") : nil
         mail.reloadList()
     }
 
@@ -165,7 +165,7 @@ enum KeymapStyle: String, CaseIterable, Identifiable {
             categories = try await svc.masterCategories(mailbox: "me")
                 .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
             categoriesLoaded = true; categoryError = nil
-        } catch { categoryError = "Couldn't load your categories" }
+        } catch { categoryError = L("Couldn't load your categories") }
     }
 
     func createCategory(_ mail: MailModel) async {
@@ -175,21 +175,21 @@ enum KeymapStyle: String, CaseIterable, Identifiable {
             _ = try await svc.createCategory(displayName: name, color: newCategoryColor, mailbox: "me")
             newCategoryName = ""
             await loadCategories(mail, force: true)
-        } catch MasterCategoryError.duplicateName { categoryError = "A category with that name already exists" }
-        catch MasterCategoryError.emptyName { categoryError = "Enter a name" }
-        catch { categoryError = "Couldn't create the category" }
+        } catch MasterCategoryError.duplicateName { categoryError = L("A category with that name already exists") }
+        catch MasterCategoryError.emptyName { categoryError = L("Enter a name") }
+        catch { categoryError = L("Couldn't create the category") }
     }
 
     func recolour(_ c: OutlookCategory, _ color: CategoryColor, mail: MailModel) async {
         guard let svc = mail.sync?.masterCategoryService else { return }
         do { _ = try await svc.setCategoryColor(id: c.id, color: color, mailbox: "me"); await loadCategories(mail, force: true) }
-        catch { categoryError = "Couldn't change the colour" }
+        catch { categoryError = L("Couldn't change the colour") }
     }
 
     func delete(_ c: OutlookCategory, mail: MailModel) async {
         guard let svc = mail.sync?.masterCategoryService else { return }
         do { try await svc.deleteCategory(id: c.id, mailbox: "me"); await loadCategories(mail, force: true) }
-        catch { categoryError = "Couldn't delete the category" }
+        catch { categoryError = L("Couldn't delete the category") }
     }
 
     /// Graph can't rename (displayName is fixed): create the new name with the same colour, re-tag the cached
@@ -204,10 +204,10 @@ enum KeymapStyle: String, CaseIterable, Identifiable {
             try await svc.deleteCategory(id: c.id, mailbox: "me")
             await loadCategories(mail, force: true)
             renaming = nil
-            categoryError = r.failed > 0 ? "Renamed; \(r.failed) message(s) couldn't be re-tagged" : nil
+            categoryError = r.failed > 0 ? L("Renamed; %lld messages couldn't be re-tagged", r.failed) : nil
             mail.reloadList()
-        } catch MasterCategoryError.duplicateName { categoryError = "A category with that name already exists" }
-        catch { categoryError = "Couldn't rename the category" }
+        } catch MasterCategoryError.duplicateName { categoryError = L("A category with that name already exists") }
+        catch { categoryError = L("Couldn't rename the category") }
     }
 
     /// Row colour for a category: the master list's preset when known.
@@ -229,7 +229,7 @@ enum SweepModeChoice: String, CaseIterable, Identifiable {
     case all, keepLatest, older
     var id: String { rawValue }
     var title: String {
-        switch self { case .all: "All messages from this sender"; case .keepLatest: "All but the latest one"; case .older: "Messages older than…" }
+        switch self { case .all: L("All messages from this sender"); case .keepLatest: L("All but the latest one"); case .older: L("Messages older than…") }
     }
 }
 
@@ -261,7 +261,7 @@ extension MailModel {
     }
 
     var virtualFolder: VirtualFolder? { selectedFolderId.flatMap(VirtualFolder.init(id:)) }
-    var listTitle: String { selectedFolder?.displayName ?? virtualFolder?.title ?? "Mail" }
+    var listTitle: String { selectedFolder?.displayName ?? virtualFolder?.title ?? L("Mail") }
 
     func openVirtual(_ v: VirtualFolder) {
         if case .smart(.mentions, _) = v { Task { await MailListUI.shared.loadMentions(mail: self) } }
@@ -277,6 +277,6 @@ enum BulkDrag {
         marked.contains(row.id) && marked.count > 1 ? rows.filter { marked.contains($0.id) }.map(\.id).joined(separator: "\n") : row.id
     }
     static func title(row: MailRow, marked: Set<String>) -> String {
-        marked.contains(row.id) && marked.count > 1 ? "\(marked.count) messages" : (row.policy.redactDetails ? "Private message" : row.message.subject)
+        marked.contains(row.id) && marked.count > 1 ? L("%lld messages", marked.count) : (row.policy.redactDetails ? L("Private message") : row.message.subject)
     }
 }

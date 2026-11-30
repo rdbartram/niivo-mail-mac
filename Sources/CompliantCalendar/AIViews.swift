@@ -67,9 +67,9 @@ struct AIRowLine: View {
 
     /// Hover text: who decided (AI or rule), the model's reason, and the context it was given.
     static func explain(_ t: AITriage) -> String {
-        var s = t.aiGenerated ? "AI: \(t.tag.title)" : "Rule (AI unavailable): \(t.tag.title)"
-        if let w = t.why { s += "\nWhy: \(w)" }
-        if let c = t.context, !c.isEmpty { s += "\nContext given:\n• " + c.joined(separator: "\n• ") }
+        var s = t.aiGenerated ? L("AI: %@", L(t.tag.title)) : L("Rule (AI unavailable): %@", L(t.tag.title))
+        if let w = t.why { s += "\n" + L("Why: %@", w) }
+        if let c = t.context, !c.isEmpty { s += "\n" + L("Context given:") + "\n• " + c.joined(separator: "\n• ") }
         return s
     }
 }
@@ -96,20 +96,20 @@ struct AIReaderStrip: View {
 
     @ViewBuilder private func threadHeader(_ ai: AIAssistModel) -> some View {
         if ai.summarising == reader.header.conversationId {
-            HStack { ProgressView().controlSize(.small); Text("Summarising…").font(.caption) }
+            HStack { ProgressView().controlSize(.small); Text(L("Summarising…")).font(.caption) }
         } else if let s = ai.summary(for: reader) {
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 4) {
-                    section("Decisions", s.decisions, s)
-                    section("Open questions", s.openQuestions, s)
-                    section("Who owes what", s.owes, s)
+                    section(L("Decisions"), s.decisions, s)
+                    section(L("Open questions"), s.openQuestions, s)
+                    section(L("Who owes what"), s.owes, s)
                     ForEach(s.notes, id: \.self) { Text($0).font(.caption2).foregroundStyle(.secondary) }
-                    if ai.summaryIsStale(reader) { Button("New mail in this thread — refresh") { ai.summarise() }.font(.caption) }
+                    if ai.summaryIsStale(reader) { Button(L("New mail in this thread — refresh")) { ai.summarise() }.font(.caption) }
                 }
             } label: {
                 if skin.brand {
                     VStack(alignment: .leading, spacing: 4) {
-                        MonoLabel("Thread", size: NV.Size.labelSm, bracket: true)
+                        MonoLabel(L("Thread"), size: NV.Size.labelSm, bracket: true)
                         Text(s.tldr).font(skin.sans(NV.Size.body)).foregroundStyle(skin.ink).lineLimit(3)
                     }
                 } else { Text(s.tldr).font(.callout).lineLimit(3) }
@@ -159,18 +159,18 @@ struct AIDraftPopover: View {
         @Bindable var s = ai.composer
         if skin.brand {
             VStack(alignment: .leading, spacing: 12) {
-                MonoLabel("AI draft", color: skin.ink, bracket: true)
-                NPicker("Tone", selection: $s.options.tone, options: AITone.allCases, label: { $0.rawValue.capitalized })
-                NPicker("Length", selection: $s.options.length, options: AILength.allCases, label: { $0.rawValue.capitalized })
-                NPicker("Language", selection: $s.options.language, options: AILanguage.allCases, label: { $0.title })
-                NField("Decline politely, propose next Tuesday…", text: $s.options.instruction, label: "Instruction", style: .bordered)
+                MonoLabel(L("AI draft"), color: skin.ink, bracket: true)
+                NPicker(L("Tone"), selection: $s.options.tone, options: AITone.allCases, label: { L($0.rawValue.capitalized) })
+                NPicker(L("Length"), selection: $s.options.length, options: AILength.allCases, label: { L($0.rawValue.capitalized) })
+                NPicker(L("Language"), selection: $s.options.language, options: AILanguage.allCases, label: { L($0.title) })
+                NField(L("Decline politely, propose next Tuesday…"), text: $s.options.instruction, label: L("Instruction"), style: .bordered)
                 HStack {
-                    NMenuButton(label: "Intent", items: AIReplyIntent.allCases.map { i in
-                        NMenuItem(title: i.title, hint: "\(i.rawValue)") { s.showPopover = false; ai.draft(intent: i) } })
+                    NMenuButton(label: L("Intent"), items: AIReplyIntent.allCases.map { i in
+                        NMenuItem(title: L(i.title), hint: "\(i.rawValue)") { s.showPopover = false; ai.draft(intent: i) } })
                     Spacer()
-                    NButton("Draft") { s.showPopover = false; ai.draft() }.keyboardShortcut(.defaultAction)
+                    NButton(L("Draft")) { s.showPopover = false; ai.draft() }.keyboardShortcut(.defaultAction)
                 }
-                MonoLabel("AI writes a draft for you to edit. It never sends.", size: NV.Size.labelSm)
+                MonoLabel(L("AI writes a draft for you to edit. It never sends."), size: NV.Size.labelSm)
             }
             .padding(16).frame(width: 400).background(skin.card)
         } else { classic(ai) }
@@ -179,17 +179,17 @@ struct AIDraftPopover: View {
     private func classic(_ ai: AIAssistModel) -> some View {
         @Bindable var s = ai.composer
         return Form {
-            Picker("Tone", selection: $s.options.tone) { ForEach(AITone.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) } }
-            Picker("Length", selection: $s.options.length) { ForEach(AILength.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) } }
-            Picker("Language", selection: $s.options.language) { ForEach(AILanguage.allCases, id: \.self) { Text($0.title).tag($0) } }
-            TextField("Instruction (e.g. decline politely, propose next Tuesday)", text: $s.options.instruction, axis: .vertical)
+            Picker(L("Tone"), selection: $s.options.tone) { ForEach(AITone.allCases, id: \.self) { Text(L($0.rawValue.capitalized)).tag($0) } }
+            Picker(L("Length"), selection: $s.options.length) { ForEach(AILength.allCases, id: \.self) { Text(L($0.rawValue.capitalized)).tag($0) } }
+            Picker(L("Language"), selection: $s.options.language) { ForEach(AILanguage.allCases, id: \.self) { Text(L($0.title)).tag($0) } }
+            TextField(L("Instruction (e.g. decline politely, propose next Tuesday)"), text: $s.options.instruction, axis: .vertical)
                 .lineLimit(2...4)
             HStack {
-                Menu("Intent") { ForEach(AIReplyIntent.allCases) { i in Button(i.title) { s.showPopover = false; ai.draft(intent: i) } } }
+                Menu(L("Intent")) { ForEach(AIReplyIntent.allCases) { i in Button(L(i.title)) { s.showPopover = false; ai.draft(intent: i) } } }
                 Spacer()
-                Button("Draft") { s.showPopover = false; ai.draft() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                Button(L("Draft")) { s.showPopover = false; ai.draft() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
-            Text("AI writes a draft for you to edit. It never sends.").font(.caption).foregroundStyle(.secondary)
+            Text(L("AI writes a draft for you to edit. It never sends.")).font(.caption).foregroundStyle(.secondary)
         }
         .padding(14).frame(width: 380)
     }
@@ -209,12 +209,12 @@ struct AIBriefingView: View {
             HStack(alignment: .bottom) {
                 if skin.brand {
                     VStack(alignment: .leading, spacing: 4) {
-                        MonoLabel("Briefing — \(groups.reduce(0) { $0 + $1.rows.count }) messages", bracket: true)
-                        Text("What needs you.").font(skin.sans(NV.Size.title)).tracking(skin.titleTrack(NV.Size.title))
+                        MonoLabel(L("Briefing — %lld messages", groups.reduce(0) { $0 + $1.rows.count }), bracket: true)
+                        Text(L("What needs you.")).font(skin.sans(NV.Size.title)).tracking(skin.titleTrack(NV.Size.title))
                     }
-                } else { Label("Briefing", systemImage: "sun.horizon").font(.title3.weight(.semibold)) }
+                } else { Label(L("Briefing"), systemImage: "sun.horizon").font(.title3.weight(.semibold)) }
                 Spacer()
-                Button("Done") { ai.showBriefing = false }.keyboardShortcut(.cancelAction).nvButton(skin, .ghost) }
+                Button(L("Done")) { ai.showBriefing = false }.keyboardShortcut(.cancelAction).nvButton(skin, .ghost) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(Array(groups.enumerated()), id: \.offset) { i, g in
@@ -230,7 +230,7 @@ struct AIBriefingView: View {
                             ForEach(g.rows.prefix(8)) { r in
                                 Button { open(r) } label: {
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text(r.policy.redactDetails ? "Private message" : r.message.subject).font(skin.brand ? skin.sans(NV.Size.body) : .body).lineLimit(1)
+                                        Text(r.policy.redactDetails ? L("Private message") : r.message.subject).font(skin.brand ? skin.sans(NV.Size.body) : .body).lineLimit(1)
                                         if let a = ai.display(for: r)?.ask { Text(a).font(skin.brand ? skin.sans(NV.Size.bodySm) : .caption).foregroundStyle(.secondary).lineLimit(1) }
                                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                                 }.buttonStyle(.plain)
@@ -243,7 +243,7 @@ struct AIBriefingView: View {
                     }
                 }
             }
-            Text("↑↓ group · ↩ open next reply-needed · E archive this group (FYI / bulk, with preview) · Esc close")
+            Text(L("↑↓ group · ↩ open next reply-needed · E archive this group (FYI / bulk, with preview) · Esc close"))
                 .font(skin.brand ? skin.mono(NV.Size.labelSm) : .caption).foregroundStyle(.secondary)
         }
         .padding(skin.brand ? 24 : 18).frame(width: 560, height: 520)
@@ -259,8 +259,8 @@ struct AIBriefingView: View {
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "eE")) { _ in
             guard groups.indices.contains(sel), [.fyi, .bulk].contains(groups[sel].tag) else { return .ignored }
-            var b = AIBulkState(request: "Archive \(groups[sel].title)")
-            b.plan = AIBulkPlan(action: .archive, query: AISearchQuery(), description: "Archive \(groups[sel].rows.count) \(groups[sel].title) messages")
+            var b = AIBulkState(request: L("Archive %@", groups[sel].title))
+            b.plan = AIBulkPlan(action: .archive, query: AISearchQuery(), description: L("Archive %1$lld messages: %2$@", groups[sel].rows.count, groups[sel].title))
             b.matches = groups[sel].rows.map(\.message)
             ai.showBriefing = false; ai.bulk = b
             return .handled
@@ -278,20 +278,20 @@ struct AIAnswerView: View {
         let ai = app.mail.ai
         VStack(alignment: .leading, spacing: 10) {
             if skin.brand {
-                MonoLabel("Ask", bracket: true)
+                MonoLabel(L("Ask"), bracket: true)
                 Text(ai.answer?.question ?? "").font(skin.sans(NV.Size.bodyLg, .medium))
             } else { Label(ai.answer?.question ?? "", systemImage: "sparkles").font(.headline) }
             if let e = ai.answer?.error { Text(e).foregroundStyle(.secondary) }
             else if let t = ai.answer?.text {
                 ScrollView { Text(t).modifier(Selectable(enabled: app.trust.effectivePolicy.allowCopyOut)).frame(maxWidth: .infinity, alignment: .leading) }
                 if let srcs = ai.answer?.sources, !srcs.isEmpty {
-                    HStack { Text("Sources:").font(.caption); ForEach(srcs, id: \.self) { s in Button("[\(s.index)]") { ai.jump(to: s) }.buttonStyle(.link) } }
+                    HStack { Text(L("Sources:")).font(.caption); ForEach(srcs, id: \.self) { s in Button("[\(s.index)]") { ai.jump(to: s) }.buttonStyle(.link) } }
                 }
                 ForEach(ai.answer?.notes ?? [], id: \.self) { Text($0).font(.caption2).foregroundStyle(.secondary) }
             } else if ai.answer?.error == nil {
-                HStack { ProgressView().controlSize(.small); Text(ai.answer?.progress ?? "Thinking…") }
+                HStack { ProgressView().controlSize(.small); Text(ai.answer?.progress ?? L("Thinking…")) }
             }
-            HStack { Spacer(); Button("Done") { ai.answer = nil }.keyboardShortcut(.cancelAction).nvButton(skin, .ghost) }
+            HStack { Spacer(); Button(L("Done")) { ai.answer = nil }.keyboardShortcut(.cancelAction).nvButton(skin, .ghost) }
         }
         .font(skin.brand ? skin.sans(NV.Size.body) : .body)
         .padding(skin.brand ? 24 : 18).frame(width: 520, height: 360)
@@ -308,24 +308,24 @@ struct AIBulkView: View {
         let b = ai.bulk
         VStack(alignment: .leading, spacing: 10) {
             if skin.brand {
-                MonoLabel("Do — preview", bracket: true)
+                MonoLabel(L("Do — preview"), bracket: true)
                 Text(b?.plan?.description ?? b?.request ?? "").font(skin.sans(NV.Size.bodyLg, .medium))
             } else { Label(b?.plan?.description ?? b?.request ?? "", systemImage: "checklist").font(.headline) }
             if let e = b?.error { Text(e).foregroundStyle(.secondary) }
             else if let p = b?.plan {
-                Text("\(p.action.rawValue) · \(b?.matches.count ?? 0) message(s)\(p.query.summary.isEmpty ? "" : " · " + p.query.summary)").font(.callout)
+                Text(p.action.rawValue + " · " + L("%lld messages", b?.matches.count ?? 0) + (p.query.summary.isEmpty ? "" : " · " + p.query.summary)).font(.callout)
                 List(b?.matches.prefix(10).map { $0 } ?? []) { m in
-                    Text(m.subject.isEmpty ? "(no subject)" : m.subject).lineLimit(1)
+                    Text(m.subject.isEmpty ? L("(no subject)") : m.subject).lineLimit(1)
                 }.frame(height: 200)
-            } else { HStack { ProgressView().controlSize(.small); Text("Planning…") } }
+            } else { HStack { ProgressView().controlSize(.small); Text(L("Planning…")) } }
             HStack {
                 Spacer()
                 if b?.done == true {
-                    Button("Undo all") { ai.undoBulk() }.nvButton(skin, .ghost)
-                    Button("Done") { ai.bulk = nil }.keyboardShortcut(.defaultAction).nvButton(skin, .primary)
+                    Button(L("Undo all")) { ai.undoBulk() }.nvButton(skin, .ghost)
+                    Button(L("Done")) { ai.bulk = nil }.keyboardShortcut(.defaultAction).nvButton(skin, .primary)
                 } else {
-                    Button("Cancel") { ai.bulk = nil }.keyboardShortcut(.cancelAction).nvButton(skin, .ghost)
-                    Button("Confirm") { ai.runBulk() }.nvButton(skin, .primary).keyboardShortcut(.defaultAction)
+                    Button(L("Cancel")) { ai.bulk = nil }.keyboardShortcut(.cancelAction).nvButton(skin, .ghost)
+                    Button(L("Confirm")) { ai.runBulk() }.nvButton(skin, .primary).keyboardShortcut(.defaultAction)
                         .disabled(b?.plan == nil || (b?.matches.isEmpty ?? true))
                 }
             }
@@ -340,70 +340,75 @@ struct AIBulkView: View {
 
 struct AISettingsView: View {
     @Environment(AppModel.self) private var app
+    @AppStorage(AIAssistModel.claudeAgentKey) private var claudeAgent = true
     var body: some View {
         let ai = app.mail.ai
         @Bindable var b = ai
         let t = ai.trustPolicy
         Form {
-            Section("Provider") {
-                Picker("AI", selection: $b.settings.choice) { ForEach(AIProviderChoice.allCases, id: \.self) { Text($0.title).tag($0) } }
-                LabeledContent("On-device model") { Text(OnDeviceProvider.status().title) }
-                Toggle("Use on-device for triage and summaries when available", isOn: $b.settings.onDeviceForLightTasks)
+            Section(L("Provider")) {
+                Picker(L("AI"), selection: $b.settings.choice) { ForEach(AIProviderChoice.allCases, id: \.self) { Text(L($0.title)).tag($0) } }
+                LabeledContent(L("On-device model")) { Text(OnDeviceProvider.status().title) }
+                Toggle(L("Use on-device for triage and summaries when available"), isOn: $b.settings.onDeviceForLightTasks)
                 switch ai.settings.choice {
                 case .claudeCLI:
-                    TextField("Model", text: $b.settings.claudeModel)
-                    LabeledContent("Binary") { Text(ai.settings.claudePath ?? ClaudeCLIProvider.locate()?.path ?? "not found") }
-                    Text("Runs `claude -p` isolated: no tools, no MCP, no settings, CLAUDE.md or memory, empty working folder.")
+                    TextField(L("Model"), text: $b.settings.claudeModel)
+                    LabeledContent(L("Binary")) { Text(ai.settings.claudePath ?? ClaudeCLIProvider.locate()?.path ?? L("not found")) }
+                    Toggle(L("Let Claude use niivo mail tools (search, threads, people, calendar)"), isOn: $claudeAgent)
+                        .disabled(ClaudeMCPServer.locateOfficeMCP() == nil)
+                    Text(LocalizedStringKey(claudeAgent && ClaudeMCPServer.locateOfficeMCP() != nil
+                         ? L("Runs `claude -p` isolated with only niivo mail's own tools (label rules and AI policy apply to every result): no other MCP servers, plugins, settings, CLAUDE.md or memory, empty working folder.")
+                         : L("Runs `claude -p` isolated: no tools, no MCP, no settings, CLAUDE.md or memory, empty working folder.")))
                         .font(.caption).foregroundStyle(.secondary)
                 case .openAICompatible:
-                    Picker("Kind", selection: $b.settings.openAI.flavor) {
+                    Picker(L("Kind"), selection: $b.settings.openAI.flavor) {
                         Text("OpenAI").tag(OpenAIConfig.Flavor.openAI); Text("Azure OpenAI").tag(OpenAIConfig.Flavor.azure)
-                        Text("Local (Ollama / LM Studio)").tag(OpenAIConfig.Flavor.local)
+                        Text(L("Local (Ollama / LM Studio)")).tag(OpenAIConfig.Flavor.local)
                     }
-                    TextField("Base URL", text: $b.settings.openAI.baseURL)
-                    TextField(ai.settings.openAI.flavor == .azure ? "Deployment" : "Model", text: $b.settings.openAI.model)
+                    TextField(L("Base URL"), text: $b.settings.openAI.baseURL)
+                    TextField(ai.settings.openAI.flavor == .azure ? L("Deployment") : L("Model"), text: $b.settings.openAI.model)
                     if ai.settings.openAI.flavor == .azure {
-                        TextField("API version", text: $b.settings.openAI.apiVersion)
-                        Text("Use a Switzerland North resource with a Standard deployment for Swiss data residency.").font(.caption).foregroundStyle(.secondary)
+                        TextField(L("API version"), text: $b.settings.openAI.apiVersion)
+                        Text(L("Use a Switzerland North resource with a Standard deployment for Swiss data residency.")).font(.caption).foregroundStyle(.secondary)
                     }
                     HStack {
-                        SecureField("API key (stored in the Keychain)", text: $b.keyDraft)
-                        Button("Save key") { AIKeychain.save(ai.keyDraft); ai.keyDraft = "" }.disabled(ai.keyDraft.isEmpty)
-                        Button("Remove") { AIKeychain.delete() }
+                        SecureField(L("API key (stored in the Keychain)"), text: $b.keyDraft)
+                        Button(L("Save key")) { AIKeychain.save(ai.keyDraft); ai.keyDraft = "" }.disabled(ai.keyDraft.isEmpty)
+                        Button(L("Remove")) { AIKeychain.delete() }
                     }
                 default: EmptyView()
                 }
                 HStack {
-                    Button("Test connection") { Task { await ai.testConnection() } }.disabled(ai.settings.choice == .off)
+                    Button(L("Test connection")) { Task { await ai.testConnection() } }.disabled(ai.settings.choice == .off)
                     if let r = ai.testResult { Text(r).font(.caption).foregroundStyle(.secondary) }
                 }
-                Text("The test sends only a synthetic prompt (\"Reply 'ok'\"), never mail.").font(.caption).foregroundStyle(.secondary)
+                Text(L("The test sends only a synthetic prompt (\"Reply 'ok'\"), never mail.")).font(.caption).foregroundStyle(.secondary)
             }
-            Section("Features") {
-                Toggle("Precompute “needs you” lines for the top of the inbox", isOn: $b.settings.precomputeTriage)
-                Toggle("Check before sending (⌘↩ twice to skip)", isOn: $b.settings.preSendCheck)
+            Section(L("Features")) {
+                Toggle(L("Precompute “needs you” lines for the top of the inbox"), isOn: $b.settings.precomputeTriage)
+                Toggle(L("Check before sending (⌘↩ twice to skip)"), isOn: $b.settings.preSendCheck)
             }
-            Section("Triage (who acts next)") {   // TRIAGE2-HOOK
-                Toggle("Conversation triage (rules first, AI only when unsure)", isOn: Binding(
+            Section(L("Triage (who acts next)")) {   // TRIAGE2-HOOK
+                Toggle(L("Conversation triage (rules first, AI only when unsure)"), isOn: Binding(
                     get: { ai.settings.usesConversationTriage }, set: { ai.settings.conversationTriage = $0 }))
-                Stepper("Waiting after \(ai.settings.triageSettings.waitingDays) working days without an answer", value: Binding(
+                Stepper(L("Waiting after %lld working days without an answer", ai.settings.triageSettings.waitingDays), value: Binding(
                     get: { ai.settings.triageSettings.waitingDays }, set: { ai.settings.waitingDays = $0 }), in: 1...15)
                     .disabled(!ai.settings.usesConversationTriage)
                 if let e = app.mail.store?.triage {
                     let c = e.learningCounts()
-                    LabeledContent("Learned on this account") { Text("\(c.overrides) corrections · \(c.senders) senders · \(c.truths) training answers") }
-                    Button("Reset Learning") { e.resetLearning(); ai.inbox.republish() }
+                    LabeledContent(L("Learned on this account")) { Text(L("%1$lld corrections · %2$lld senders · %3$lld training answers", c.overrides, c.senders, c.truths)) }
+                    Button(L("Reset Learning")) { e.resetLearning(); ai.inbox.republish() }
                 }
-                Text("Applies to direct (To) recipients only; plain FYI sends never count. Corrections stay on this Mac, per account.")
+                Text(L("Applies to direct (To) recipients only; plain FYI sends never count. Corrections stay on this Mac, per account."))
                     .font(.caption).foregroundStyle(.secondary)
             }
             VoiceSettingsSections()   // VOICE-HOOK
             VoiceLearnSettingsSections()   // ONBOARDING-HOOK: Learn my voice, Forget, Run setup again
-            Section("Organisation policy") {
-                LabeledContent("Cloud AI") { Text(t.aiAccess.rawValue) }
-                LabeledContent("On-device AI") { Text(t.effectiveOnDeviceAIAccess.rawValue) }
-                LabeledContent("Allowed providers") { Text(t.allowedAIProviders?.joined(separator: ", ") ?? "any") }
-                Text("Labels decide per message: encrypted mail without EXTRACT, private and unknown-label mail never reach AI. Every call is audited without content.")
+            Section(L("Organisation policy")) {
+                LabeledContent(L("Cloud AI")) { Text(t.aiAccess.rawValue) }
+                LabeledContent(L("On-device AI")) { Text(t.effectiveOnDeviceAIAccess.rawValue) }
+                LabeledContent(L("Allowed providers")) { Text(t.allowedAIProviders?.joined(separator: ", ") ?? L("any")) }
+                Text(L("Labels decide per message: encrypted mail without EXTRACT, private and unknown-label mail never reach AI. Every call is audited without content."))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -413,12 +418,12 @@ struct AISettingsView: View {
 
 /// Cheat-sheet rows for the AI keys (AI-HOOK in MailOverlays).
 struct AICheatSheetSection: View {
-    static let keys: [(String, String)] = [("⇧⌘R", "AI reply"), ("⇧⌘S", "Thread summary"), ("⌃⌘B", "Briefing"),
-                                           ("1–5", "Reply intents (message open)"), ("⌥↩", "Natural-language search"),
-                                           ("⌘K + text", "Ask / Search / Do"), ("⌘↩ ⌘↩", "Send past pre-send notes")]
+    static let keys: [(String, String)] = [("⇧⌘R", L("AI reply")), ("⇧⌘S", L("Thread summary")), ("⌃⌘B", L("Briefing")),
+                                           ("1–5", L("Reply intents (message open)")), ("⌥↩", L("Natural-language search")),
+                                           ("⌘K + text", L("Ask / Search / Do")), ("⌘↩ ⌘↩", L("Send past pre-send notes"))]
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("AI").font(.headline)
+            Text(L("AI")).font(.headline)
             ForEach(Self.keys, id: \.0) { k in
                 HStack { Text(k.0).font(.body.monospaced()).frame(width: 90, alignment: .leading); Text(k.1) }
             }

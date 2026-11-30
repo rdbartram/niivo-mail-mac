@@ -235,8 +235,9 @@ Gating and trimming:
 - To fit the size limit it drops, in order: the draft, then people, then agenda items, then the preview.
 
 **Rewired.** Applies only when a real tool loop exists (`agentCapable`): an OpenAI-style provider, or Claude with
-the relay binary AND `defaults write <bundle> ai.claudeAgent -bool YES`. That flag is off until a live run checks
-isolation without `--safe-mode`. Otherwise the richer single-shot paths stay.
+the relay binary (OfficeMCP next to the app) and Settings → AI → "Let Claude use niivo mail tools" (`ai.claudeAgent`,
+**on by default** since 2026-11-26: the live run `CC_AI_LIVE=agent` showed only the `office` server, 14 `mcp__office__`
+tools, no plugins, no CLAUDE.md / memory). Otherwise the richer single-shot paths stay.
 - **Ask** (palette ⌘K / search ⇧⌘A): full agent loop with live progress.
 - **Draft reply**, including all intents and **Propose a time** (the agent is told to use `calendar_find_free_slots`;
   locally computed slots are given as a hint): the agent loop, when the original is `content` for the routed tier.

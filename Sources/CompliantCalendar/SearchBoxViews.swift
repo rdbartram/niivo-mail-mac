@@ -131,14 +131,14 @@ struct SearchSuggestionsDropdown: View {
             .overlay { Rectangle().strokeBorder(skin.hair2, lineWidth: 1) }
             .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Search suggestions")
+            .accessibilityLabel(L("Search suggestions"))
         }
     }
     static func symbol(_ k: SearchSuggestion.Kind) -> String {
         switch k { case .recent: "clock.arrow.circlepath"; case .person: "person"; case .operator: "line.3.horizontal.decrease" }
     }
     static func kindLabel(_ k: SearchSuggestion.Kind) -> String {
-        switch k { case .recent: "Recent search"; case .person: "Person"; case .operator: "Search operator" }
+        switch k { case .recent: L("Recent search"); case .person: L("Person"); case .operator: L("Search operator") }
     }
 }
 
@@ -160,7 +160,7 @@ struct SearchSortToggle: View {
                 }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Sort results")
+            .accessibilityLabel(L("Sort results"))
         }
     }
 }

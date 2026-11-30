@@ -14,8 +14,10 @@ import MailCore
         InlineImageStore.shared.clear()
         AttachmentController.shared.closeAll()
         AttachmentPreviewStore.shared.clear()   // PREVIEW-HOOK
+        ListThumbnailStore.shared.clear()   // UI02: list attachment thumbnails (memory only)
         MailNotifier.shared.reset()
         ReaderTools.shared.clear()   // READER2-HOOK: invites, headers, source text (ReaderActions2.swift)
+        EMLViewer.closeAll(); ReadReceiptModel.shared.clear()   // READER02-HOOK
     }
 }
 
@@ -29,6 +31,8 @@ final class InlineImageStore {
     static let keepMessages = 6
 
     private var parts: [String: [String: InlineImages.Part]] = [:]
+    /// S/MIME verdict per message (badge next to the sender); nil while unchecked or not S/MIME.
+    private var smime: [String: SMIME.Result] = [:]
     @ObservationIgnored private var memo: [String: (key: Int, html: String)] = [:]
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var loading: Set<String> = []
@@ -44,17 +48,35 @@ final class InlineImageStore {
         return out
     }
 
+    func smimeResult(_ messageId: String) -> SMIME.Result? { smime[messageId] }
+
+    /// A verified signature's own body: the reader shows THIS instead of the server's copy, so the seal covers exactly
+    /// what is on screen (Exchange may rewrite HTML or add banners to its copy). Through the same sanitiser.
+    func signedBody(_ messageId: String) -> (text: String, isHTML: Bool)? { SMIME.signedBody(smime[messageId]) }
+
+    /// The p7m chip stays unless it held a signature we checked (encrypted, unreadable or not a signature: keep it).
+    func keepsContainer(_ messageId: String) -> Bool {
+        switch smime[messageId]?.status {
+        case .encrypted?, .unreadable?, .notSigned?: return true
+        default: return false
+        }
+    }
+
     /// Only called where the reader may show the body (ReaderBody's rendered branch): inline parts are part of the
-    /// message, so labelled mail gets them too. Never written to disk.
+    /// message, so labelled mail gets them too. Never written to disk. An S/MIME container is fetched and checked
+    /// off the main thread; its images join the cid map.
     func load(_ r: ReaderState, base: String, mail: MailModel) async {
         let id = r.header.id
-        guard parts[id] == nil, !loading.contains(id), let fetcher = mail.sync?.attachments else { return }
-        let cands = InlineImages.candidates(r.header.attachments, html: base)
-        guard !cands.isEmpty else { return }
+        let container = r.header.attachments.first(where: SMIME.isContainer)
+        let needParts = parts[id] == nil
+        let needSMIME = container != nil && smime[id] == nil
+        guard needParts || needSMIME, !loading.contains(id), let fetcher = mail.sync?.attachments else { return }
+        let cands = needParts ? InlineImages.candidates(r.header.attachments.filter { !SMIME.isContainer($0) }, html: base) : []
+        guard !cands.isEmpty || needSMIME else { return }
         loading.insert(id)
         defer { loading.remove(id) }
         let mb = r.mailbox
-        let got: [AttachmentContent] = await withTaskGroup(of: AttachmentContent?.self) { g in
+        async let fetched: [AttachmentContent] = withTaskGroup(of: AttachmentContent?.self) { g in
             for a in cands {
                 g.addTask { try? await fetcher.inlineAttachment(messageId: id, attachmentId: a.id, mailbox: mb) }
             }
@@ -62,17 +84,85 @@ final class InlineImageStore {
             for await c in g { if let c { out.append(c) } }
             return out
         }
+        async let signed: SMIME.Result? = needSMIME && container != nil
+            ? Self.checkSMIME(container!, messageId: id, mailbox: mb, from: r.header.from?.address,
+                              date: r.header.received, fetcher: fetcher)
+            : nil
+        let (got, res) = await (fetched, signed)
         guard !Task.isCancelled else { return }
-        parts[id] = InlineImages.parts(from: got)
+        // Verified with a signed body → the reader switches to that body (signedBody). Without one, the server's copy
+        // must match the signed content or the seal is withdrawn.
+        if let res { smime[id] = SMIME.hasSignedBody(res) ? res : SMIME.bound(res, displayed: base, displayedIsHTML: r.header.bodyIsHTML) }
+        var merged = needParts ? InlineImages.parts(from: got) : (parts[id] ?? [:])
+        if let res { merged.merge(res.inlineParts) { graph, _ in graph } }
+        if needParts || !(res?.inlineParts.isEmpty ?? true) {
+            parts[id] = merged
+            memo[id] = nil
+        }
         order.removeAll { $0 == id }
         order.append(id)
         while order.count > Self.keepMessages {
             let drop = order.removeFirst()
-            parts[drop] = nil; memo[drop] = nil
+            parts[drop] = nil; memo[drop] = nil; smime[drop] = nil
         }
     }
 
-    func clear() { parts = [:]; memo = [:]; order = []; loading = [] }
+    /// Bytes over the network, parse + CMS verification on a background task. nil when the bytes can't be had
+    /// (offline): checked again next time.
+    nonisolated private static func checkSMIME(_ a: AttachmentInfo, messageId: String, mailbox: String, from: String?, date: Date,
+                                               fetcher: any MailAttachmentFetching) async -> SMIME.Result? {
+        guard a.size <= SMIME.maxBytes else { return SMIME.Result(status: .unreadable(L("The signed message is too large to check"))) }
+        guard let data = try? await fetcher.attachmentBytes(messageId: messageId, attachmentId: a.id, mailbox: mailbox) else { return nil }
+        let ct = a.contentType
+        return await Task.detached(priority: .userInitiated) { SMIME.analyse(data, from: from, contentType: ct, at: date) }.value
+    }
+
+    func clear() { parts = [:]; smime = [:]; memo = [:]; order = []; loading = [] }
+}
+
+extension ReaderState {
+    /// File attachments for chips, previews and Save All: no inline parts, no S/MIME container (unless needed).
+    @MainActor var fileAttachments: [AttachmentInfo] {
+        SMIME.files(header.attachments, keepContainers: InlineImageStore.shared.keepsContainer(header.id))
+    }
+}
+
+/// Next to the sender: blue seal when the S/MIME signature is verified, an orange warning when it isn't, a quiet
+/// signature mark when it couldn't be checked. Nothing while checking or for unsigned mail.
+struct SMIMEBadge: View {
+    @Environment(AppModel.self) private var app
+    var messageId: String
+
+    var body: some View {
+        if let r = InlineImageStore.shared.smimeResult(messageId) {
+            switch r.status {
+            case .verified:
+                Image(systemName: "checkmark.seal.fill").font(.system(size: 13)).foregroundStyle(.blue)
+                    .help(L("Signed by %@ · certificate verified", r.signerEmail ?? ""))
+                    .accessibilityLabel(L("Signed by %@ · certificate verified", r.signerEmail ?? ""))
+            case .invalid(let why), .untrusted(let why):
+                HStack(spacing: 3) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11))
+                    Text(L("Signature not verified"))
+                        .font(app.theme.brand ? app.skin.sans(NV.Size.labelSm) : .caption)
+                }
+                .foregroundStyle(.orange)
+                .help(why)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(why)
+            case .unreadable(let why):
+                Image(systemName: "signature").font(.system(size: 11)).foregroundStyle(.secondary)
+                    .help(L("Signed · the signature couldn't be checked (%@)", why))
+                    .accessibilityLabel(L("Signed · the signature couldn't be checked (%@)", why))
+            case .encrypted:
+                Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(.secondary)
+                    .help(L("Encrypted with S/MIME · this app can't open it"))
+                    .accessibilityLabel(L("Encrypted with S/MIME · this app can't open it"))
+            case .notSigned:
+                EmptyView()
+            }
+        }
+    }
 }
 
 // MARK: - Remote images per sender + reveal
@@ -91,7 +181,7 @@ extension MailModel {
     func setAlwaysLoadImages(_ on: Bool, for r: ReaderState) {
         guard let a = r.header.from?.address.lowercased(), !a.isEmpty else { return }
         guard !on || r.policy.labelState == .unlabeled else {
-            toast(MailToast(text: "Remote images stay blocked for labelled mail", symbol: "photo.badge.exclamationmark"))
+            toast(MailToast(text: L("Remote images stay blocked for labelled mail"), symbol: "photo.badge.exclamationmark"))
             return
         }
         Task {
@@ -100,7 +190,7 @@ extension MailModel {
                 if on { set.insert(a) } else { set.remove(a) }
                 s.remoteImageSenders = set.isEmpty ? nil : set.sorted()
             }
-            toast(MailToast(text: on ? "Remote images from \(a) will load" : "Remote images from \(a) blocked again", symbol: "photo"))
+            toast(MailToast(text: on ? L("Remote images from %@ will load", a) : L("Remote images from %@ blocked again", a), symbol: "photo"))
         }
     }
 
@@ -111,7 +201,7 @@ extension MailModel {
         if !visibleRows.contains(where: { $0.id == id }) {
             if selectedFolderId != h.folderId { selectedFolderId = h.folderId }
             else if searchResults != nil || !searchText.isEmpty { searchText = "" }
-            if showsSplitTabs {
+            if showsSplitTabs, splitTab != nil {   // "All" already shows it
                 let b = SplitInbox.bucket(for: h)
                 if splitTab != b { splitTab = b }
             }
@@ -187,12 +277,12 @@ final class AttachmentController: NSObject, NSWindowDelegate {
     }
 
     private func fetch(_ a: AttachmentInfo, _ r: ReaderState, _ app: AppModel) async -> Data? {
-        guard let f = app.mail.sync?.attachments else { fail(app, "Attachments aren't available offline"); return nil }
+        guard let f = app.mail.sync?.attachments else { fail(app, L("Attachments aren't available offline")); return nil }
         busy.insert(a.id)
         defer { busy.remove(a.id) }
         do { return try await f.attachmentBytes(messageId: r.header.id, attachmentId: a.id, mailbox: r.mailbox) }
         catch {
-            fail(app, (error as? MailServiceError) == .offline ? "Offline: the attachment isn't on this Mac" : "Couldn't download the attachment")
+            fail(app, (error as? MailServiceError) == .offline ? L("Offline: the attachment isn't on this Mac") : L("Couldn't download the attachment"))
             return nil
         }
     }
@@ -247,7 +337,7 @@ final class AttachmentController: NSObject, NSWindowDelegate {
                 panels[w] = url
                 w.center()
                 w.makeKeyAndOrderFront(nil)
-            } catch { fail(app, "Couldn't prepare the preview") }
+            } catch { fail(app, L("Couldn't prepare the preview")) }
         }
     }
 
@@ -269,18 +359,18 @@ final class AttachmentController: NSObject, NSWindowDelegate {
         Task {
             guard let data = await fetch(a, r, app) else { return }
             do { try data.write(to: dest, options: .atomic); Self.quarantine(dest) }
-            catch { fail(app, "Couldn't save the attachment") }
+            catch { fail(app, L("Couldn't save the attachment")) }
         }
     }
 
     /// COMPOSE2 Save All: one folder, the same `.save` gate as a single Save As, inline images skipped, names made
     /// safe and unique (never overwriting a file already there).
     func saveAll(_ r: ReaderState, _ app: AppModel) {
-        let files = r.header.attachments.filter { !$0.isInline }
+        let files = r.fileAttachments
         guard !files.isEmpty, !denied(.save, r, app) else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
-        panel.prompt = "Save \(files.count) Attachments"
+        panel.prompt = L("Save %lld Attachments", files.count)
         guard panel.runModal() == .OK, let dir = panel.url else { return }
         let existing = Set((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
         let names = AttachmentFiles.uniqueNames(files.map(\.name), existing: existing)
@@ -290,9 +380,25 @@ final class AttachmentController: NSObject, NSWindowDelegate {
                 guard let data = await fetch(a, r, app) else { continue }
                 let dest = dir.appending(path: name)
                 do { try data.write(to: dest, options: [.withoutOverwriting]); Self.quarantine(dest); saved += 1 }
-                catch { fail(app, "Couldn't save \(name)") }
+                catch { fail(app, L("Couldn't save %@", name)) }
             }
-            if saved > 0 { app.mail.toast(MailToast(text: "Saved \(saved) of \(files.count) attachments", symbol: "square.and.arrow.down")) }
+            if saved > 0 { app.mail.toast(MailToast(text: L("Saved %1$lld of %2$lld attachments", saved, files.count), symbol: "square.and.arrow.down")) }
+        }
+    }
+
+    /// CAL02-HOOK: an .ics attachment → the calendar's import preview (nothing is created until the user confirms).
+    /// Gate: `ICSAttachment.refusal` (MailCore). Fetch and parse off the main thread.
+    func addToCalendar(_ a: AttachmentInfo, _ r: ReaderState, _ app: AppModel) {
+        if let why = ICSAttachment.refusal(r.policy, device: Self.device(app)) { fail(app, why); return }
+        Task {
+            guard let data = await fetch(a, r, app) else { return }
+            let parsed = await Task.detached(priority: .userInitiated) { () -> [ICSEvent]? in
+                guard data.count < 5_000_000, let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return nil }
+                return ICSParser.parse(text)
+            }.value
+            guard let parsed else { fail(app, L("That calendar file couldn't be read")); return }
+            app.section = .calendar
+            CalendarExtras.shared.loadParsed(parsed, name: AttachmentFiles.safeName(a.name), app)
         }
     }
 
@@ -308,7 +414,7 @@ final class AttachmentController: NSObject, NSWindowDelegate {
                 let cfg = NSWorkspace.OpenConfiguration()
                 cfg.promptsUserIfNeeded = false
                 _ = try await NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: cfg)
-            } catch { fail(app, "Couldn't open the attachment") }
+            } catch { fail(app, L("Couldn't open the attachment")) }
         }
     }
 
@@ -340,7 +446,7 @@ struct AttachmentChips: View {
     var reader: ReaderState
 
     var body: some View {
-        let visible = reader.header.attachments.filter { !$0.isInline }
+        let visible = reader.fileAttachments
         if !visible.isEmpty {
             let device = AttachmentController.device(app)
             let p = reader.policy
@@ -373,7 +479,7 @@ struct AttachmentChips: View {
         .opacity(previewReason == nil ? 1 : 0.65)
         .contentShape(Rectangle())
         .onTapGesture { ctl.preview(a, reader, app) }
-        .help(previewReason ?? "Quick Look (click) · more in the menu\(dragReason == nil ? " · drag to Finder" : "")")
+        .help(previewReason ?? L("Quick Look (click) · more in the menu") + (dragReason == nil ? L(" · drag to Finder") : ""))
         .contextMenu { menu(a, previewReason: previewReason, saveReason: saveReason, device: device, policy: p) }
         if dragReason == nil, let f = app.mail.sync?.attachments {
             base.draggable(AttachmentDragItem(messageId: reader.header.id, attachmentId: a.id, mailbox: reader.mailbox, name: a.name, fetcher: f))
@@ -385,19 +491,23 @@ struct AttachmentChips: View {
     @ViewBuilder private func menu(_ a: AttachmentInfo, previewReason: String?, saveReason: String?,
                                    device: AttachmentDeviceRules, policy p: ContentPolicy) -> some View {
         let ctl = AttachmentController.shared
-        Button("Quick Look") { ctl.preview(a, reader, app) }.disabled(previewReason != nil)
+        Button(L("Quick Look")) { ctl.preview(a, reader, app) }.disabled(previewReason != nil)
         let apps = AttachmentController.approvedApps(app)
-        Menu("Open With") {
-            if apps.isEmpty { Text("No approved apps on this Mac") }
+        Menu(L("Open With")) {
+            if apps.isEmpty { Text(L("No approved apps on this Mac")) }
             ForEach(apps, id: \.id) { x in
                 let reason = AttachmentRights.check(.openIn(bundleId: x.id), policy: p, device: device)
                 Button(x.name) { ctl.open(a, reader, with: x.id, app) }.disabled(reason != nil)
             }
         }
         .disabled(apps.isEmpty)
-        Button("Save As…") { ctl.save(a, reader, app) }.disabled(saveReason != nil)
-        if reader.header.attachments.filter({ !$0.isInline }).count > 1 {   // COMPOSE2
-            Button("Save All Attachments…") { ctl.saveAll(reader, app) }.disabled(saveReason != nil)
+        if ICSAttachment.isICS(name: a.name, contentType: a.contentType) {   // CAL02-HOOK
+            Button(L("Add to Calendar…")) { ctl.addToCalendar(a, reader, app) }
+                .disabled(ICSAttachment.refusal(p, device: device) != nil || app.writableCalendars.isEmpty)
+        }
+        Button(L("Save As…")) { ctl.save(a, reader, app) }.disabled(saveReason != nil)
+        if reader.fileAttachments.count > 1 {   // COMPOSE2
+            Button(L("Save All Attachments…")) { ctl.saveAll(reader, app) }.disabled(saveReason != nil)
         }
         if let why = saveReason ?? previewReason {
             Divider()

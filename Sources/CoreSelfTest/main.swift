@@ -219,12 +219,15 @@ await runSearchTests()   // SEARCH
 await runSearchQualityTests()   // SEARCHQ-HOOK: natural-mode search logic + privacy
 await runSearchBoxTests()   // SEARCHBOX-HOOK: main search box (operators, scope, sort, suggestions, privacy)
 await runReaderExtrasTests()   // READER: cid images, attachment rights, notifications
+runSMIMETests()   // SMIME: signed mail (p7m parse, inline images, CMS verification)
+runSMIMEBindingTests()   // SMIME: the seal only covers the body actually shown
 await runReaderGraphTests()   // READER2: invites, junk, source, print gates, unsubscribe
 runAttachmentPreviewTests()   // PREVIEW-HOOK: inline attachment previews (gate, renderer mapping, scratch cleanup)
 await runMailboxGroupsTests()   // MAILBOXES + GROUPS
 await runDriveTests()   // ONEDRIVE cloud attachments
 await runPeopleTodoPresenceTests()   // PEOPLE + TO DO + PRESENCE
 await runSearchBenchmark()   // SEARCH (CC_BENCH=1)
+runE5Tests()
 await runStoryTests()   // STORIES
 runLifecycleTests()   // LIFECYCLE: mailto, CAE claims, Retry-After, sync health, notification filters, cadence
 await runOrganiseTests()   // ORGANISE: bulk, undo remap, sweep, categories, smart views, scope, unified inbox
@@ -243,7 +246,18 @@ await runLoopsTests()   // LOOPS-HOOK: loops (docs/SUITE.md step 1)
 await runWorkItemsTests()   // WHEN-HOOK / DEEP-HOOK: work items, slot finder, focus blocks (docs/SUITE.md)
 await runPeopleSurfaceTests()   // PEOPLE2-HOOK: People surface (directory, owes, history, notes)
 runTodayTests()   // TODAY-HOOK: Today, Flow, calm notifications (docs/RETHINK.md §4)
+await runBodyPrefetchTests()   // PREFETCH-HOOK: background body prefetch
+await runL10n02Tests()   // L10N02-HOOK: String Catalog complete for DE / FR / IT
+await runAttachmentTextTests()   // ATTACH-TEXT: attachment text extraction + index
+await runReader02Tests()   // READER02: export, open .eml, attach a message, read receipts
+await runFollowups02Tests()   // FOLLOWUP-0.2: .all body/attachment search, AI attachment text, S/MIME body, paperclip
 runDeskTests()   // DESK-HOOK: Desk state (docs/SUITE.md)
+await runCalendar02Tests()   // CAL02: ICS export, Windows TZIDs, overlays, working hours, print, Brief me, formats
+await runComposer02Tests()   // COMPOSE02: mentions, expand group, image size, RTL, emoji rule, signature / template transfer
+await runPlatform02Tests()   // PLATFORM02-HOOK: text cap, diagnostics, sounds, onboarding, due times, To Do, contrast
+await runOrganise02Tests()   // ORG02: search folders, run rules, pins, screener, feed/paper trail, bundles, notes
+await runUI02Tests()   // UI02: customisable toolbar, list attachment thumbnails
+await runExtras02Tests()   // EXTRAS02: services, recall, ghost text, paperclip list, next meeting, settings export
 await runStoryBenchmark()   // STORIES (CC_STORY_BENCH=1)
 
 // MARK: Benchmark

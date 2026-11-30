@@ -31,6 +31,7 @@ struct MailRootChrome: ViewModifier {
             .sheet(isPresented: $m.showCheatSheet) { CheatSheetView() }
             .sheet(isPresented: $m.showSnooze) { SnoozePickerView() }
             .sheet(isPresented: $m.showCategories) { CategoryPickerView() }
+            .modifier(UI02Sheets())   // UI02: Customise Toolbar… sheet (UI02Toolbar.swift)
             .overlay(alignment: .bottom) { ToastStack() }
             .background { MainMailWindowCapture(mail: mail); A11yHiddenKeys() }   // A11Y-HOOK
             .task { await app.startMailIfNeeded() }
@@ -103,7 +104,7 @@ extension MailRootView {
     }
 
     @ViewBuilder private func classicReader(_ mail: MailModel) -> some View {
-        if mail.groups.isActive && mail.composer == nil { GroupReaderView() } else { ReaderView() }
+        if mail.groups.isActive && mail.composer == nil { GroupReaderView() } else { ReaderView().safeAreaInset(edge: .bottom, spacing: 0) { Org02ReaderNoteBar() } }   // ORG02: private note
     }
 }
 
@@ -176,7 +177,6 @@ struct MailToolbar: ToolbarContent {
     @Environment(AppModel.self) private var app
     var body: some ToolbarContent {
         let mail = app.mail
-        let hasSel = mail.selectedRow != nil
         ToolbarItemGroup(placement: .primaryAction) {
             MailSyncBadge()
             if mail.ai.enabled {   // AI-HOOK: Ask toggle (classic themes; niivo has it in MailHeaderBar)
@@ -184,11 +184,7 @@ struct MailToolbar: ToolbarContent {
                     .help(L("Natural-language search: type, then ↩ (or ⌥↩ any time)"))
             }
             Button { mail.run(.compose) } label: { Label(L("New Message"), systemImage: "square.and.pencil") }.help(L("New message (C or ⌘N)"))
-            Button { mail.run(.reply) } label: { Label(L("Reply"), systemImage: "arrowshape.turn.up.left") }.help(L("Reply (R)")).disabled(!hasSel)
-            Button { mail.run(.archive) } label: { Label(L("Archive"), systemImage: "archivebox") }.help(L("Archive (E)")).disabled(!hasSel)
-            Button { mail.run(.delete) } label: { Label(L("Delete"), systemImage: "trash") }.help(L("Delete (#)")).disabled(!hasSel)
-            Button { mail.run(.flag) } label: { Label(L("Flag"), systemImage: "flag") }.help(L("Flag (S)")).disabled(!hasSel)
-            Button { mail.run(.snooze) } label: { Label(L("Snooze"), systemImage: "clock") }.help(L("Snooze (H)")).disabled(!hasSel)
+            UI02ToolbarActions(brand: false)   // UI02: customisable actions (UI02Toolbar.swift)
             Toggle(isOn: Bindable(mail).groupConversations) { Label(L("Conversations"), systemImage: "bubble.left.and.bubble.right") }
                 .toggleStyle(.button).help(L("Group by conversation (⇧T)"))
             Button { mail.run(.palette) } label: { Label(L("Commands"), systemImage: "command") }.help(L("Command palette (⌘K)"))
@@ -222,7 +218,7 @@ struct MailSyncBadge: View {
         .lineLimit(1)
         // Fixed slot: switching Syncing ↔ Synced must not shift the search field next to it.
         .frame(width: 128, alignment: .trailing)
-        .help(s.phase == .idle ? (s.lastSync.map { "Last synced \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Synced")
+        .help(s.phase == .idle ? (s.lastSync.map { L("Last synced %@", A11yPrefs.shared.regional.dateTime($0)) } ?? L("Synced"))
                                : (s.notes.last ?? ""))
     }
 }
@@ -241,6 +237,7 @@ struct MailSidebar: View {
             TodaySidebarSection()   // TODAY-HOOK (TodayViews.swift)
             FavouritesSidebarSection()   // ORG2-HOOK (MailOrg2Views.swift)
             SmartViewsSidebarSection()   // SMART VIEWS + unified inbox (MailOrganiseViews.swift)
+            Org02SidebarSection()   // ORG02: Screener, Feed, Paper Trail, Search Folders (Organise02Views.swift)
             ForEach(mail.mailboxes, id: \.self) { mb in
                 Section {
                     MailboxErrorRow(mailbox: mb)   // MAILBOXES-HOOK
@@ -281,11 +278,11 @@ struct MailSidebar: View {
                 if skin.brand {
                     NiivoWordmark(size: 15, blinks: false, color: skin.ink).accessibilityHidden(true)
                     Spacer()
-                    MonoLabel(app.trust.policy.profile == .byod ? "BYOD" : "Managed", size: NV.Size.labelSm)
-                        .help(app.trust.policy.profile == .byod ? "Personal Mac (BYOD) policy" : "Managed Mac policy")
+                    MonoLabel(app.trust.policy.profile == .byod ? "BYOD" : L("Managed"), size: NV.Size.labelSm)
+                        .help(app.trust.policy.profile == .byod ? L("Personal Mac (BYOD) policy") : L("Managed Mac policy"))
                 } else {
                     Image(systemName: "lock.shield").foregroundStyle(.secondary)
-                    Text(app.trust.policy.profile == .byod ? "Personal Mac (BYOD) policy" : "Managed Mac policy")
+                    Text(app.trust.policy.profile == .byod ? L("Personal Mac (BYOD) policy") : L("Managed Mac policy"))
                     Spacer()
                 }
                 Button { app.trust.lockNow() } label: { NSymbol("lock", size: 10, label: L("Lock now")) }.buttonStyle(.borderless).help(L("Lock now"))
@@ -311,16 +308,16 @@ struct MailboxHeader: View {
             if skin.brand { MonoLabel(MailboxDisplay.title(mailbox), color: skin.ink, wide: true).lineLimit(1) }
             else { Text(MailboxDisplay.title(mailbox)).lineLimit(1) }
             if let mode = mail.settings.identities.first(where: { $0.mailbox == mailbox && mailbox != "me" })?.mode {
-                if skin.brand { MonoLabel(mode == .sendAs ? "Shared" : "Delegate", size: NV.Size.labelSm) }
-                else { Text(mode == .sendAs ? "Shared" : "Delegate").font(.caption2).foregroundStyle(.secondary) }
+                if skin.brand { MonoLabel(mode == .sendAs ? L("Shared") : L("Delegate"), size: NV.Size.labelSm) }
+                else { Text(mode == .sendAs ? L("Shared") : L("Delegate")).font(.caption2).foregroundStyle(.secondary) }
             }
             Spacer()
             if mailbox != "me" {
                 Button { Task { await mail.setPinned(mailbox, !pinned) } } label: {
-                    NSymbol(pinned ? "pin.fill" : "pin", size: 10, label: pinned ? "Unpin mailbox" : "Pin mailbox")
+                    NSymbol(pinned ? "pin.fill" : "pin", size: 10, label: pinned ? L("Unpin mailbox") : L("Pin mailbox"))
                 }
                 .buttonStyle(.borderless)
-                .help(pinned ? "Pinned: syncs in the background. Click to unpin." : "Pin to sync in the background")
+                .help(pinned ? L("Pinned: syncs in the background. Click to unpin.") : L("Pin to sync in the background"))
             }
         }
         .mailboxHeaderMenu(mailbox)   // MAILBOXES-HOOK
@@ -385,6 +382,7 @@ struct MessageListView: View {
         .background(app.theme.brand ? AnyShapeStyle(app.skin.ground)
                     : (app.theme.fill == .glass ? AnyShapeStyle(app.theme.gridBackground) : AnyShapeStyle(.background)))
         .navigationTitle(mail.listTitle)
+        .organise02Sheets()   // ORG02: search folder editor, Run rules now, private note
         .organiseSheets()   // BULK / SWEEP / SEARCH: move picker, sweep sheet, save-search alert (MailOrganiseSheets.swift)
         .navigationSubtitle(MailboxDisplay.title(mail.selectedMailbox))
     }
@@ -546,16 +544,16 @@ struct EmptyList: View {
         if skin.brand {
             let search = app.mail.searchResults != nil
             BrandEmptyState(symbol: search ? "magnifyingglass" : "tray",
-                            eyebrow: search ? "Search" : (app.mail.showsSplitTabs ? SplitTabs.title(app.mail.splitTab) : "Folder"),
-                            title: search ? "No results." : (app.mail.showsSplitTabs ? "Nothing here. Nice." : "No messages."),
-                            hint: search ? nil : "C — new message")
+                            eyebrow: search ? L("Search") : (app.mail.showsSplitTabs ? SplitTabs.title(app.mail.splitTab) : L("Folder")),
+                            title: search ? L("No results.") : (app.mail.showsSplitTabs ? L("Nothing here. Nice.") : L("No messages.")),
+                            hint: search ? nil : L("C — new message"))
                 .padding(.top, 60).frame(maxWidth: .infinity)
         } else { classic }
     }
     private var classic: some View {
         VStack(spacing: 8) {
             Image(systemName: app.mail.searchResults != nil ? "magnifyingglass" : "tray").font(.largeTitle.weight(.thin))
-            Text(app.mail.searchResults != nil ? "No results" : (app.mail.showsSplitTabs ? "Nothing here. Nice." : "No messages"))
+            Text(app.mail.searchResults != nil ? L("No results") : (app.mail.showsSplitTabs ? L("Nothing here. Nice.") : L("No messages")))
         }
         .foregroundStyle(.secondary).padding(.top, 60).frame(maxWidth: .infinity)
     }
@@ -566,11 +564,11 @@ struct SplitTabs: View {
     var body: some View {
         let mail = app.mail
         if app.theme.brand {
-            NVTabBar(title: L("Inbox"), items: InboxBucket.allCases, selection: Bindable(mail).splitTab,
+            NVTabBar(title: L("Inbox"), items: Self.tabs, selection: Bindable(mail).splitTab,
                      label: { Self.title($0) }, count: { mail.splitCount($0) })
         } else {
             Picker(L("Inbox"), selection: Bindable(mail).splitTab) {
-                ForEach(InboxBucket.allCases, id: \.self) { b in
+                ForEach(Self.tabs, id: \.self) { b in
                     let n = mail.splitCount(b)
                     Text(n > 0 ? "\(Self.title(b)) \(n)" : Self.title(b)).tag(b)
                 }
@@ -579,8 +577,10 @@ struct SplitTabs: View {
             .padding(.horizontal, 10).padding(.vertical, 6)
         }
     }
-    static func title(_ b: InboxBucket) -> String {
-        switch b { case .important: "Important"; case .other: "Other"; case .newsletters: "Newsletters"; case .notifications: "Notifications" }
+    /// nil = All (no bucket filter), first so the unfiltered inbox is one click away.
+    static let tabs: [InboxBucket?] = [nil] + InboxBucket.allCases.map { $0 }
+    static func title(_ b: InboxBucket?) -> String {
+        switch b { case nil: L("All"); case .important: L("Important"); case .other: L("Other"); case .newsletters: L("Newsletters"); case .notifications: L("Notifications") }
     }
 }
 
@@ -588,13 +588,13 @@ struct SearchHeader: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let scope = MailListUI.shared.searchScope
-        let where_ = scope == .allMailboxes ? "all mailboxes"
-            : (scope == .folder ? (app.mail.selectedFolder?.displayName ?? "this folder") : MailboxDisplay.title(app.mail.selectedMailbox))
+        let where_ = scope == .allMailboxes ? L("all mailboxes")
+            : (scope == .folder ? (app.mail.selectedFolder?.displayName ?? L("this folder")) : MailboxDisplay.title(app.mail.selectedMailbox))
         VStack(spacing: 0) {
             HStack {
                 if app.mail.searching { ProgressView().controlSize(.small) }
-                Text(app.mail.searching ? "Searching this Mac and the server…"
-                                        : "\(app.mail.searchResults?.count ?? 0) results in \(where_)")
+                Text(app.mail.searching ? L("Searching this Mac and the server…")
+                                        : L("%1$lld results in %2$@", app.mail.searchResults?.count ?? 0, where_))
                 Spacer()
                 SearchSortToggle()   // SEARCHBOX-HOOK: Best match / Newest
                 Button(L("Clear")) { app.mail.searchText = "" }.buttonStyle(.borderless)
@@ -637,25 +637,26 @@ struct RowMenu: View {
         // Disabled per the label's usage rights (menu items can't show tooltips, so .help is best effort).
         Button(L("Reply")) { mail.reply(.reply, to: row.id) }
             .disabled(!MailActionRights.allows(.reply, policy: row.policy))
-            .help(MailActionRights.help(.reply, policy: row.policy, otherwise: "Reply"))
+            .help(MailActionRights.help(.reply, policy: row.policy, otherwise: L("Reply")))
         Button(L("Reply All")) { mail.reply(.replyAll, to: row.id) }
             .disabled(!MailActionRights.allows(.replyAll, policy: row.policy))
-            .help(MailActionRights.help(.replyAll, policy: row.policy, otherwise: "Reply all"))
+            .help(MailActionRights.help(.replyAll, policy: row.policy, otherwise: L("Reply all")))
         Button(L("Forward")) { mail.reply(.forward, to: row.id) }
             .disabled(!MailActionRights.allows(.forward, policy: row.policy))
-            .help(MailActionRights.help(.forward, policy: row.policy, otherwise: "Forward"))
+            .help(MailActionRights.help(.forward, policy: row.policy, otherwise: L("Forward")))
         if row.message.hasAttachments {   // COMPOSE-HOOK
             Button(L("Reply with Attachments")) { mail.replyWithAttachments(.reply, to: row.id) }
                 .disabled(!MailActionRights.allows(.reply, policy: row.policy) || !MailActionRights.allows(.forward, policy: row.policy))
         }
         Divider()
-        Button(row.message.isRead ? "Mark as Unread" : "Mark as Read") { mail.triage(.markRead(!row.message.isRead), id: row.id) }
-        Button(row.message.flag.status == .flagged ? "Clear Flag" : "Flag") {
+        Button(row.message.isRead ? L("Mark as Unread") : L("Mark as Read")) { mail.triage(.markRead(!row.message.isRead), id: row.id) }
+        Button(row.message.flag.status == .flagged ? L("Clear Flag") : L("Flag")) {
             mail.triage(.flag(FollowUpFlag(status: row.message.flag.status == .flagged ? .notFlagged : .flagged)), id: row.id)
         }
         OrganiseRowMenu(row: row)   // move to, sweep, categorise (MailOrganiseViews.swift)
         TriageRowMenu(row: row)   // TRIAGE2-HOOK: who acts next (conversation state correction)
         Org2RowMenu(row: row)   // ORG2-HOOK: trays, ignore, VIP, person view, quick steps
+        Org02RowMenu(row: row)   // ORG02: pin, private note, screener
         Divider()
         Button(L("Delete"), role: .destructive) { mail.triage(.delete, id: row.id) }
     }
@@ -666,7 +667,12 @@ struct ListRowContent: View {
     var row: MailRow
     var selected: Bool
     var body: some View {
-        if let t = row.thread { ConversationRow(row: row, thread: t, selected: selected) } else { MessageRowView(row: row, selected: selected) }
+        VStack(spacing: 0) {   // ORG02: bundle header + pin / note marks
+            Org02RowHeader(row: row)
+            Group { if let t = row.thread { ConversationRow(row: row, thread: t, selected: selected) } else { MessageRowView(row: row, selected: selected) } }
+                .overlay(alignment: .topTrailing) { Org02RowMarks(row: row) }
+            UI02ListRowThumbs(row: row)   // UI02: attachment thumbnails (View ▸ Attachment Previews in List; UI02ListThumbnails.swift)
+        }
     }
 }
 
@@ -768,12 +774,12 @@ struct MessageRowView: View {
                 Text(names).font(font).foregroundStyle(b ? skin.ink : .primary).lineLimit(1).truncationMode(.tail)
                 if t.readerMembers.count > 1 {
                     Text("\(t.readerMembers.count)").font(b ? skin.mono(NV.Size.labelSm) : .caption).foregroundStyle(.secondary).fixedSize()
-                        .accessibilityLabel(L("%d messages", t.readerMembers.count))
+                        .accessibilityLabel(L("%lld messages", t.readerMembers.count))
                 }
             }
         } else {
             HStack(spacing: 4) {
-                Text(p.redactDetails ? "Private" : (m.from?.display ?? "(no sender)"))
+                Text(p.redactDetails ? L("Private") : (m.from?.display ?? L("(no sender)")))
                     .font(font)
                     .foregroundStyle(b ? skin.ink : .primary).lineLimit(1).truncationMode(.tail)
                     .presenceDot(p.redactDetails || MailOrg2.shared.showAvatars ? nil : m.from?.address)   // PEOPLE-HOOK; ORG2-HOOK: on the avatar when shown
@@ -799,7 +805,7 @@ struct MessageRowView: View {
     /// "Subject — snippet" on one line; the snippet in grey. Redacted / not-stored rows say so instead.
     private func subjectAndSnippet(_ m: MailMessage, _ p: ContentPolicy, unread: Bool, clean: Bool, previewLines: Int) -> some View {
         let b = skin.brand
-        let subject = p.redactDetails ? "Private message" : (m.subject.isEmpty ? "(no subject)" : m.subject)
+        let subject = p.redactDetails ? L("Private message") : (m.subject.isEmpty ? L("(no subject)") : m.subject)
         let snippet: String? = {
             if p.redactDetails { return nil }
             if thread != nil {   // the newest message's own policy must allow the snippet too
@@ -829,7 +835,7 @@ struct MessageRowView: View {
         let triage = p.redactDetails ? nil : app.mail.ai.display(for: row)   // AI-HOOK, TRIAGE2-HOOK: conversation state
         let t: ListRowBadge? = triage?.badge
         let mark = labelMark(m, p)
-        let attachment = thread.map { $0.members.contains(where: \.hasAttachments) } ?? m.hasAttachments
+        let attachment = thread.map { $0.members.contains(where: SMIME.showsPaperclip) } ?? SMIME.showsPaperclip(m)   // FOLLOWUP-0.2
         let list = ListRowLayout.badges(label: mark != .none, triage: t, attachment: attachment, clean: clean)
         HStack(spacing: 5) {
             if !p.redactDetails, let c = LoopsModel.shared.confirmed[m.conversationId] { LoopChip(chip: c, compact: true) }   // LOOPS-HOOK
@@ -845,7 +851,7 @@ struct MessageRowView: View {
                         .foregroundStyle(skin.brand ? skin.accentInk : Color.accentColor)
                         .overlay { if skin.brand { Rectangle().strokeBorder(skin.accentInk.opacity(0.6), lineWidth: 1) } }
                         .background { if !skin.brand { Capsule().fill(Color.accentColor.opacity(0.14)) } }
-                        .help(triage.map { $0.explain + ($0.ask.map { "\n\($0)" } ?? "") + (app.mail.ai.usesConversationTriage ? "\nClick to change" : "") } ?? "")
+                        .help(triage.map { $0.explain + ($0.ask.map { "\n\($0)" } ?? "") + (app.mail.ai.usesConversationTriage ? "\n\(L("Click to change"))" : "") } ?? "")
                         .onTapGesture { if app.mail.ai.usesConversationTriage { app.mail.ai.inbox.cycle(row) } }   // TRIAGE2-HOOK: one-click correction
                         .contextMenu { TriageRowMenu(row: row) }
                 case .attachment:
@@ -854,8 +860,8 @@ struct MessageRowView: View {
             }
             if !clean, triage?.maybe == true {   // TRIAGE2-HOOK: low-confidence state → a dot, never a badge
                 Circle().strokeBorder(skin.brand ? skin.accentInk.opacity(0.7) : Color.accentColor.opacity(0.7), lineWidth: 1)
-                    .frame(width: 6, height: 6).help((triage?.state == .waiting ? "Maybe waiting" : "Maybe reply") + "\n" + (triage?.explain ?? ""))
-                    .accessibilityLabel(triage?.state == .waiting ? "Maybe waiting" : "Maybe reply")
+                    .frame(width: 6, height: 6).help((triage?.state == .waiting ? L("Maybe waiting") : L("Maybe reply")) + "\n" + (triage?.explain ?? ""))
+                    .accessibilityLabel(triage?.state == .waiting ? L("Maybe waiting") : L("Maybe reply"))
             }
         }
     }
@@ -866,7 +872,7 @@ struct MessageRowView: View {
         return HStack(spacing: 5) {
             if !p.redactDetails, MailOrg2.shared.isVIP(m.from?.address) { NSymbol("star.fill", size: 9, label: "VIP").foregroundStyle(.orange) }   // ORG2-HOOK
             if let s = m.sender, let f = m.from, s.address.lowercased() != f.address.lowercased(), !p.redactDetails {
-                Tag("via \(s.display)").help("\(s.display) sent this on behalf of \(f.display)")
+                Tag(L("via %@", s.display)).help(L("%1$@ sent this on behalf of %2$@", s.display, f.display))
             }
             if row.mailbox != "me" { MailboxBadge(mailbox: row.mailbox, size: 14) }
             if !m.categories.isEmpty && !p.redactDetails { CategoryDots(categories: Array(m.categories.prefix(2))) }
@@ -909,9 +915,9 @@ struct LabelChip: View {
                 .foregroundStyle(c)
                 .overlay(Rectangle().strokeBorder(c.opacity(0.8), lineWidth: 1))
                 .frame(maxWidth: 140, alignment: .trailing)
-                .help("Sensitivity: \(l.name)\(l.hasProtection ? " · encrypted" : "")")
+                .help(L("Sensitivity: %@", l.name) + (l.hasProtection ? " · " + L("encrypted") : ""))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Sensitivity: \(l.name)\(l.hasProtection ? ", encrypted" : "")")
+                .accessibilityLabel(L("Sensitivity: %@", l.name) + (l.hasProtection ? ", " + L("encrypted") : ""))
             } else {
                 Text(l.name).font(.caption2.weight(.semibold)).lineLimit(1)
                     .padding(.horizontal, 6).padding(.vertical, 1)

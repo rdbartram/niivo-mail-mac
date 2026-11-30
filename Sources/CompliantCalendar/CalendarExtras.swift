@@ -24,7 +24,14 @@ final class CalendarExtras {
     private(set) var groupsError: CalendarSourceError?
     private(set) var loadingGroups = false
 
-    func loadSources(_ app: AppModel) { sources = app.extrasStore?.calendarSources() ?? [] }
+    /// CAL02: sealed read off main, published on main.
+    func loadSources(_ app: AppModel) {
+        guard let store = app.extrasStore else { sources = []; return }
+        Task {
+            let s = await Task.detached(priority: .utility) { store.calendarSources() }.value
+            if app.extrasStore === store { sources = s }
+        }
+    }
 
     func beginAdd(_ app: AppModel) {
         loadSources(app)
@@ -33,7 +40,7 @@ final class CalendarExtras {
     }
 
     func addPerson(_ app: AppModel) {
-        guard let addr = CalendarSources.address(from: addressDraft) else { addError = "Enter an email address, e.g. name@company.com."; return }
+        guard let addr = CalendarSources.address(from: addressDraft) else { addError = L("Enter an email address, e.g. name@company.com."); return }
         add(.user(address: addr), app)
     }
 
@@ -42,7 +49,7 @@ final class CalendarExtras {
     /// Validate first (403 and 404 are different messages), then persist sealed and resync.
     private func add(_ source: CalendarSource, _ app: AppModel) {
         guard let service = app.aiCalendarService, let store = app.extrasStore else { return }
-        if sources.contains(where: { $0.id == source.id }) { addError = "That calendar is already added."; return }
+        if sources.contains(where: { $0.id == source.id }) { addError = L("That calendar is already added."); return }
         adding = true; addError = nil
         Task {
             defer { adding = false }
@@ -50,7 +57,8 @@ final class CalendarExtras {
                 let found = try await service.probe(source: source)
                 guard !found.isEmpty else { addError = CalendarSourceError.notFound.message; return }
                 sources = CalendarSources.adding(source, to: sources)
-                try store.setCalendarSources(sources)
+                let list = sources
+                try await Task.detached(priority: .utility) { try store.setCalendarSources(list) }.value   // CAL02: off main
                 service.setSources(sources)
                 showAddCalendar = false; addressDraft = ""
                 await app.syncNow()
@@ -63,7 +71,8 @@ final class CalendarExtras {
     func remove(_ source: CalendarSource, _ app: AppModel) {
         guard let service = app.aiCalendarService, let store = app.extrasStore else { return }
         sources.removeAll { $0.id == source.id }
-        try? store.setCalendarSources(sources)
+        let list = sources
+        Task.detached(priority: .utility) { try? store.setCalendarSources(list) }   // CAL02: off main
         service.setSources(sources)
         Task { await app.syncNow() }   // the engine drops the calendar and its cached events
     }
@@ -87,7 +96,7 @@ final class CalendarExtras {
         guard let auth = app.auth else { return }
         Task {
             do { try await auth.grantAccess(scopes: scopes); then() }
-            catch { addError = "Access wasn’t granted." }
+            catch { addError = L("Access wasn’t granted.") }
         }
     }
 
@@ -141,9 +150,9 @@ final class CalendarExtras {
 
     private static func placesMessage(_ e: Error) -> String {
         switch CalendarSourceError(e) {
-        case .noAccess, .needsConsent: "The room directory needs access (Place.Read.All). Grant access and try again."
-        case .offline: "You’re offline."
-        default: "Rooms couldn’t be loaded. Your organisation may not have room lists set up."
+        case .noAccess, .needsConsent: L("The room directory needs access (Place.Read.All). Grant access and try again.")
+        case .offline: L("You’re offline.")
+        default: L("Rooms couldn’t be loaded. Your organisation may not have room lists set up.")
         }
     }
 
@@ -171,7 +180,7 @@ final class CalendarExtras {
         let p = NSOpenPanel()
         p.allowedContentTypes = [UTType(filenameExtension: "ics") ?? .data]
         p.allowsMultipleSelection = false
-        p.message = "Choose a calendar file (.ics) to import"
+        p.message = L("Choose a calendar file (.ics) to import")
         if p.runModal() == .OK, let url = p.url { load(url, app) }
     }
 
@@ -183,10 +192,20 @@ final class CalendarExtras {
         defer { if ok { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url), data.count < 5_000_000,
               let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
-            importEvents = []; importError = "That file couldn’t be read."; showImport = true; return
+            importEvents = []; importError = L("That file couldn’t be read."); showImport = true; return
         }
         importEvents = ICSParser.parse(text)
-        if importEvents.isEmpty { importError = "No events found in that file." }
+        if importEvents.isEmpty { importError = L("No events found in that file.") }
+        importCalendarId = app.defaultWriteCalendar?.id ?? app.writableCalendars.first?.id ?? ""
+        showImport = true
+    }
+
+    /// CAL02-HOOK: an .ics from a mail attachment (already fetched and parsed off main) → the same preview / import.
+    func loadParsed(_ events: [ICSEvent], name: String, _ app: AppModel) {
+        importError = nil
+        importFileName = name
+        importEvents = events
+        if importEvents.isEmpty { importError = L("No events found in that file.") }
         importCalendarId = app.defaultWriteCalendar?.id ?? app.writableCalendars.first?.id ?? ""
         showImport = true
     }
@@ -225,9 +244,12 @@ struct CalendarContent: View {
             case .agenda: AgendaView()
             }
         }
-        .task(id: model.mode == .live || model.mode == .fixtures) {
+        .task(id: "\(model.mode == .live || model.mode == .fixtures)|\(model.trust.hidesContent)") {   // CAL02: reload after unlock
             CalendarExtras.shared.loadSources(model); CalendarExtras.shared.loadCategories(model)
+            OverlayCalendarsModel.shared.load(model)   // CAL02-HOOK: subscribed feeds
         }
+        // CAL02-HOOK: mailbox regional formats + working hours for the calendar too (MailViews loads them for mail).
+        .task(id: model.mail.started) { if model.mail.started, A11yPrefs.shared.mailboxSettings == nil { await A11yPrefs.shared.loadRegional(model.mail) } }
         // Drop an .ics on the calendar → preview → import.
         .dropDestination(for: URL.self) { urls, _ in
             guard let u = urls.first(where: { $0.pathExtension.lowercased() == "ics" }) else { return false }
@@ -244,6 +266,7 @@ struct CalendarExtrasSheets: ViewModifier {
         content
             .sheet(isPresented: Bindable(x).showAddCalendar) { AddCalendarSheet() }
             .sheet(isPresented: Bindable(x).showImport) { ICSImportSheet() }
+            .sheet(isPresented: Bindable(OverlayCalendarsModel.shared).showSubscribe) { SubscribeCalendarSheet() }   // CAL02-HOOK
     }
 }
 
@@ -253,9 +276,10 @@ struct CalendarExtrasCommands: View {
     var model: AppModel
     var body: some View {
         let x = CalendarExtras.shared
-        Button("Add Calendar…") { model.section = .calendar; x.beginAdd(model) }
-        Button("Import Calendar File (.ics)…") { model.section = .calendar; x.openICSPanel(model) }
+        Button(L("Add Calendar…")) { model.section = .calendar; x.beginAdd(model) }
+        Button(L("Import Calendar File (.ics)…")) { model.section = .calendar; x.openICSPanel(model) }
             .disabled(model.writableCalendars.isEmpty)
+        Calendar02Commands(model: model)   // CAL02-HOOK: holidays, subscribe, print
     }
 }
 
@@ -263,8 +287,8 @@ struct SecondZoneMenu: View {
     var body: some View {
         let x = CalendarExtras.shared
         let ids = SecondaryZone.common + (x.secondZoneId.map { SecondaryZone.common.contains($0) ? [] : [$0] } ?? [])
-        Picker("Second Time Zone", selection: Binding(get: { x.secondZoneId ?? "" }, set: { x.secondZoneId = $0.isEmpty ? nil : $0 })) {
-            Text("None").tag("")
+        Picker(L("Second Time Zone"), selection: Binding(get: { x.secondZoneId ?? "" }, set: { x.secondZoneId = $0.isEmpty ? nil : $0 })) {
+            Text(L("None")).tag("")
             ForEach(ids, id: \.self) { id in
                 Text("\(id.replacingOccurrences(of: "_", with: " ")) (\(TimeZone(identifier: id).map { SecondaryZone.shortName($0) } ?? ""))").tag(id)
             }

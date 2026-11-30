@@ -11,7 +11,7 @@ import MailCore
 
 enum SignalOrder: String, CaseIterable, Hashable { case ranked, person, clients, internalFirst, fyi
     var title: String {
-        switch self { case .ranked: "Ranked"; case .person: "By person"; case .clients: "Clients first"; case .internalFirst: "Internal first"; case .fyi: "FYI first" }
+        switch self { case .ranked: L("Ranked"); case .person: L("By person"); case .clients: L("Clients first"); case .internalFirst: L("Internal first"); case .fyi: L("FYI first") }
     }
 }
 
@@ -295,7 +295,7 @@ struct SignalNowCard: View {
                 HStack {
                     MonoLabel(L("Now"), wide: true)
                     Spacer()
-                    if total > 0 { MonoLabel(L("%lld of %lld", position, total), size: NV.Size.labelSm) }
+                    if total > 0 { MonoLabel(L("%1$lld of %2$lld", position, total), size: NV.Size.labelSm) }
                     Button(L("List view")) { s.enabled = false }.nvButton(skin, .quiet).help(L("Back to the Today card list"))
                 }
                 if let item {
@@ -356,12 +356,12 @@ struct SignalWhoPanel: View {
     private var chips: [String] {
         var out: [String] = [who.isInternal ? L("Internal") : L("Client")]
         if let r = who.role { out.append(L(r)) }
-        out.append(who.loops == 1 ? L("1 loop with them") : L("%lld loops with them", who.loops))
+        out.append(L("%lld loops with them", who.loops))
         if let d = who.lastContact { out.append(L("Last contact %@", Self.relative(d))) } else { out.append(L("No earlier contact")) }
         return out
     }
     static func relative(_ d: Date) -> String {
-        let f = RelativeDateTimeFormatter(); f.unitsStyle = .full
+        let f = RelativeDateTimeFormatter(); f.unitsStyle = .full; f.locale = Loc.locale
         return f.localizedString(for: d, relativeTo: Date())
     }
     var body: some View {
@@ -370,7 +370,7 @@ struct SignalWhoPanel: View {
                 HStack {
                     MonoLabel(L("Who"), wide: true)
                     Spacer()
-                    MonoLabel(L("%lld known · %lld new", who.known, who.new), size: NV.Size.labelSm)
+                    MonoLabel(L("%1$lld known · %2$lld new", who.known, who.new), size: NV.Size.labelSm)
                 }
                 .padding(.horizontal, 8).padding(.vertical, 4).niivoGlassCapsule()   // GLASS: panel header
                 if let o = who.org {
@@ -416,7 +416,7 @@ struct SignalQueuePanel: View {
                     MonoLabel("\(queue.count)", size: NV.Size.labelSm)
                 }
                 // Overview: who is waiting, so the order can be picked (the owner asked for an overview as well).
-                Text(L("%lld people · %lld clients · %lld internal · %lld FYI", o.people, o.clients, o.internal, o.fyi))
+                Text(L("%1$lld people · %2$lld clients · %3$lld internal · %4$lld FYI", o.people, o.clients, o.internal, o.fyi))
                     .font(skin.sans(NV.Size.bodySm)).foregroundStyle(skin.muted)
                 Picker(L("Order"), selection: $model.order) {
                     ForEach(SignalOrder.allCases, id: \.self) { Text(L($0.title)).tag($0) }
@@ -488,7 +488,7 @@ struct SignalActionStrip: View {
             }
         }
         .buttonStyle(NiivoGlassKeyStyle(primary: primary)).disabled(!enabled)   // GLASS: action strip keys (NiivoGlass.swift)
-        .help(L("%@ (%@)", title, k))
+        .help(L("%1$@ (%2$@)", title, k))
     }
 }
 

@@ -86,7 +86,7 @@ final class AttachmentPreviewStore {
     }
 
     func autoLoad(_ r: ReaderState, _ app: AppModel) {
-        let plan = AttachmentPreviewGate.autoPlan(r.header.attachments, policy: r.policy, device: AttachmentController.device(app),
+        let plan = AttachmentPreviewGate.autoPlan(r.fileAttachments, policy: r.policy, device: AttachmentController.device(app),
                                                   settings: settings)
         for a in plan { load(a, r, app) }
     }
@@ -109,7 +109,7 @@ final class AttachmentPreviewStore {
             do { data = try await fetcher.attachmentBytes(messageId: mid, attachmentId: a.id, mailbox: mb) }
             catch {
                 guard let self, gen == self.generation, !Task.isCancelled else { return }
-                self.entries[k]?.phase = .failed((error as? MailServiceError) == .offline ? "Offline" : "Couldn't load")
+                self.entries[k]?.phase = .failed((error as? MailServiceError) == .offline ? L("Offline") : L("Couldn't load"))
                 return
             }
             guard let self, gen == self.generation, !Task.isCancelled, self.entries[k] != nil else { return }
@@ -117,7 +117,7 @@ final class AttachmentPreviewStore {
             let now = app.mail.reader?.header.id == mid ? app.mail.reader ?? r : r
             let d2 = Self.decision(a, now, app)
             guard d2.mayFetch, AttachmentPreviewGate.acceptsFetched(data.count, requested: d.mode, settings: self.settings) else {
-                self.entries[k] = Entry(phase: .failed(d2.mayFetch ? "Too large" : "Not allowed"))
+                self.entries[k] = Entry(phase: .failed(d2.mayFetch ? L("Too large") : L("Not allowed")))
                 return
             }
             var e = Entry(phase: .ready, data: data)
@@ -135,9 +135,9 @@ final class AttachmentPreviewStore {
         }
     }
 
-    nonisolated static func imageThumbnail(_ data: Data) -> NSImage? {
+    nonisolated static func imageThumbnail(_ data: Data, maxPixel: Int = 480) -> NSImage? {   // UI02: maxPixel (list thumbnails)
         guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 480,
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: maxPixel,
                                      kCGImageSourceCreateThumbnailWithTransform: true]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
@@ -175,7 +175,7 @@ final class AttachmentPreviewStore {
         if expanded[mid] != nil { collapse(mid) }
         if d.kind.needsFile {
             // Re-checked just above: label offline + device download still allow a file.
-            guard (try? scratch.write(data, name: a.name, key: k)) != nil else { entries[k]?.phase = .failed("Couldn't prepare"); return }
+            guard (try? scratch.write(data, name: a.name, key: k)) != nil else { entries[k]?.phase = .failed(L("Couldn't prepare")); return }
         }
         expanded[mid] = a.id
         expandedWindow = NSApp.keyWindow
@@ -231,12 +231,12 @@ struct AttachmentPreviewStrip: View {
 
     var body: some View {
         let store = AttachmentPreviewStore.shared
-        let files = reader.header.attachments.filter { !$0.isInline }
+        let files = reader.fileAttachments
         let p = reader.policy
         if store.settings.enabled, !files.isEmpty, !p.redactDetails, !p.bodyIsProtected {
             let mid = reader.header.id
             VStack(alignment: .leading, spacing: 8) {
-                Text(app.skin.caps(files.count == 1 ? "Attachment" : "\(files.count) attachments"))
+                Text(app.skin.caps(files.count == 1 ? L("Attachment") : L("%lld attachments", files.count)))
                     .font(app.theme.brand ? app.skin.mono(NV.Size.labelSm, .medium) : .caption.weight(.semibold))
                     .tracking(app.skin.track(NV.Size.labelSm)).foregroundStyle(.secondary)
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -315,17 +315,17 @@ struct AttachmentPreviewTile: View {
                 if d.mode == .onDemand {
                     VStack(spacing: 4) {
                         icon()
-                        NButton("Load preview", kind: .quiet) { store().load(a, reader, app, thenExpand: true) }.controlSize(.small)
+                        NButton(L("Load preview"), kind: .quiet) { store().load(a, reader, app, thenExpand: true) }.controlSize(.small)
                     }
                 } else { ProgressView().controlSize(.small) }
             }
         case .blocked(let why):
             VStack(spacing: 4) {
                 NSymbol("lock", size: 16).foregroundStyle(.secondary)
-                Text(why == AttachmentPreviewGate.notAllowedForLabel ? why : "Preview not allowed")
+                Text(why == AttachmentPreviewGate.notAllowedForLabel ? L(why) : L("Preview not allowed"))
                     .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 6)
             }
-        case .tooLarge: VStack(spacing: 2) { icon(); Text("Too large to preview").font(.caption2).foregroundStyle(.secondary) }
+        case .tooLarge: VStack(spacing: 2) { icon(); Text(L("Too large to preview")).font(.caption2).foregroundStyle(.secondary) }
         case .iconOnly, .disabled, .protectedPath: icon()
         }
     }
@@ -335,9 +335,9 @@ struct AttachmentPreviewTile: View {
 
     private func help(_ d: AttachmentPreviewDecision) -> String {
         switch d.mode {
-        case .blocked(let why): return why
-        case .automatic, .onDemand: return "Click to preview here · ⌥-click for Quick Look"
-        default: return "No preview for this file type · click for Quick Look"
+        case .blocked(let why): return L(why)
+        case .automatic, .onDemand: return L("Click to preview here · ⌥-click for Quick Look")
+        default: return L("No preview for this file type · click for Quick Look")
         }
     }
 }
@@ -360,9 +360,9 @@ struct AttachmentInlineViewer: View {
                 NSymbol(AttachmentList.symbol(a.contentType), size: 13).foregroundStyle(.secondary)
                 Text(a.name).lineLimit(1).truncationMode(.middle).font(app.theme.brand ? app.skin.sans(NV.Size.labelSm, .medium) : .callout.weight(.medium))
                 Spacer()
-                NButton("Open", systemImage: "eye", kind: .quiet) { AttachmentController.shared.preview(a, reader, app) }
-                    .help("Quick Look (⌥-click a thumbnail)")
-                NButton("Close", systemImage: "xmark", kind: .quiet) { store.collapse(mid) }.help("Close preview (Esc)")
+                NButton(L("Open"), systemImage: "eye", kind: .quiet) { AttachmentController.shared.preview(a, reader, app) }
+                    .help(L("Quick Look (⌥-click a thumbnail)"))
+                NButton(L("Close"), systemImage: "xmark", kind: .quiet) { store.collapse(mid) }.help(L("Close preview (Esc)"))
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(app.theme.brand ? AnyShapeStyle(app.skin.soft) : AnyShapeStyle(.quaternary.opacity(0.4)))
@@ -441,16 +441,16 @@ struct AttachmentRenderer: NSViewRepresentable {
 struct AttachmentPreviewSettingsSection: View {
     @Bindable var store = AttachmentPreviewStore.shared
     var body: some View {
-        Section("Attachments") {
-            Toggle("Show attachment previews", isOn: Binding(get: { store.settings.enabled }, set: { on in
+        Section(L("Attachments")) {
+            Toggle(L("Show attachment previews"), isOn: Binding(get: { store.settings.enabled }, set: { on in
                 store.settings.enabled = on
                 if !on { store.clear() }
             }))
-            Picker("Load previews automatically up to", selection: $store.settings.maxMB) {
-                ForEach(AttachmentPreviewSettings.choicesMB, id: \.self) { Text("\($0) MB").tag($0) }
+            Picker(L("Load previews automatically up to"), selection: $store.settings.maxMB) {
+                ForEach(AttachmentPreviewSettings.choicesMB, id: \.self) { Text(L("%lld MB", $0)).tag($0) }
             }
             .disabled(!store.settings.enabled)
-            Text("Larger files show a Load preview button. Previews stay in memory; Office files are written briefly to a private temporary folder, only when the label allows offline storage. Private, unknown-label and encrypted messages are never previewed here.")
+            Text(L("Larger files show a Load preview button. Previews stay in memory; Office files are written briefly to a private temporary folder, only when the label allows offline storage. Private, unknown-label and encrypted messages are never previewed here."))
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

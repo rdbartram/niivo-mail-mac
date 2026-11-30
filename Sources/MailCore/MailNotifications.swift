@@ -27,16 +27,23 @@ public struct MailNotificationSettings: Codable, Sendable, Hashable {
     /// TODAY-HOOK: calm notifications (TodayNotificationFilter). ON for anyone who sets notifications up from now on
     /// (no stored settings = notifications were never on); stored settings from before this switch decode as OFF.
     public var needsYouOnly: Bool
+    /// PLATFORM02-HOOK: sounds (NotificationSounds.swift). Default sound, VIP sound (nil = default), per folder id.
+    public var sound: MailNotificationSound
+    public var vipSound: MailNotificationSound?
+    public var folderSounds: [String: MailNotificationSound]
     public init(enabled: Bool = false, focusedOnly: Bool = false, mailboxes: Set<String> = ["me"], dockBadge: Bool = false,
                 vipOnly: Bool = false, folderIds: Set<String> = [], mailboxRules: [String: MailNotificationRule] = [:],
-                menuBarCount: Bool = false, needsYouOnly: Bool = true) {
+                menuBarCount: Bool = false, needsYouOnly: Bool = true, sound: MailNotificationSound = .standard,
+                vipSound: MailNotificationSound? = nil, folderSounds: [String: MailNotificationSound] = [:]) {
         self.enabled = enabled; self.focusedOnly = focusedOnly; self.mailboxes = mailboxes; self.dockBadge = dockBadge
         self.vipOnly = vipOnly; self.folderIds = folderIds; self.mailboxRules = mailboxRules; self.menuBarCount = menuBarCount
         self.needsYouOnly = needsYouOnly
+        self.sound = sound; self.vipSound = vipSound; self.folderSounds = folderSounds
     }
 
     private enum CodingKeys: String, CodingKey {
         case enabled, focusedOnly, mailboxes, dockBadge, vipOnly, folderIds, mailboxRules, menuBarCount, needsYouOnly
+        case sound, vipSound, folderSounds   // PLATFORM02-HOOK
     }
 
     public init(from decoder: Decoder) throws {
@@ -50,6 +57,11 @@ public struct MailNotificationSettings: Codable, Sendable, Hashable {
         mailboxRules = (try? c.decodeIfPresent([String: MailNotificationRule].self, forKey: .mailboxRules)) ?? [:]
         menuBarCount = try c.decodeIfPresent(Bool.self, forKey: .menuBarCount) ?? false
         needsYouOnly = try c.decodeIfPresent(Bool.self, forKey: .needsYouOnly) ?? false   // TODAY-HOOK: existing users: off
+        // PLATFORM02-HOOK: unknown / future sound names fall back to the default instead of failing the settings.
+        sound = (try? c.decodeIfPresent(MailNotificationSound.self, forKey: .sound)) ?? .standard
+        vipSound = (try? c.decodeIfPresent(MailNotificationSound.self, forKey: .vipSound)) ?? nil
+        folderSounds = ((try? c.decodeIfPresent([String: String].self, forKey: .folderSounds)) ?? [:])
+            .compactMapValues(MailNotificationSound.init(rawValue:))
     }
 }
 

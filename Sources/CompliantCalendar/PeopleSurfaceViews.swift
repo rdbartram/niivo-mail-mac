@@ -343,8 +343,8 @@ struct PeopleDirectoryColumn: View {
                 }
                 Spacer(minLength: 4)
                 if count.count > 0 {
-                    Text(count.fromLoops ? (count.count == 1 ? L("1 loop") : L("%lld loops", count.count))
-                                         : (count.count == 1 ? L("1 open") : L("%lld open", count.count)))
+                    Text(count.fromLoops ? L("%lld loops", count.count)
+                                         : L("%lld open", count.count))
                         .font(.caption2.monospacedDigit()).foregroundStyle(skin.muted)
                         .help(count.fromLoops ? L("Open loops") : L("Open conversations: needs your reply or waiting on them"))
                 }
@@ -444,13 +444,13 @@ struct PeoplePersonColumn: View {
             if p.owes.youOwe > 0 { NChip(L("You owe them a reply"), tone: .warning) }
             if p.owes.theyOwe > 0 { NChip(L("They owe you a reply"), tone: .accent) }
             if let n = p.next {
-                NChip(L("Next: %@", (p.nextRedacted ? L("meeting") : n.subject) + " " + n.start.formatted(.dateTime.weekday(.abbreviated).hour().minute())), tone: .ink)
+                NChip(L("Next: %@", (p.nextRedacted ? L("meeting") : n.subject) + " " + (A11yPrefs.shared.regional.template(n.start, "EEE") + " " + A11yPrefs.shared.regional.shortTime(n.start))), tone: .ink)
             }
         }
     }
 
     static func relative(_ d: Date) -> String {
-        let f = RelativeDateTimeFormatter(); f.unitsStyle = .full
+        let f = RelativeDateTimeFormatter(); f.unitsStyle = .full; f.locale = Loc.locale
         return f.localizedString(for: d, relativeTo: Date())
     }
 
@@ -464,7 +464,7 @@ struct PeoplePersonColumn: View {
                     Text(l.title ?? L("Loop")).font(skin.sans(NV.Size.body)).lineLimit(1)   // LOOPS-HOOK: title is nil when its source is gated
                     if !l.confirmed { NChip(L("suggested"), tone: .muted) }   // LOOPS-HOOK: seeded, not yet confirmed
                     Spacer()
-                    if let due = l.due { Text(L("due %@", due.formatted(.dateTime.weekday(.abbreviated)))).font(.caption).foregroundStyle(skin.muted) }
+                    if let due = l.due { Text(L("due %@", A11yPrefs.shared.regional.template(due, "EEE"))).font(.caption).foregroundStyle(skin.muted) }
                     else if l.waitingOn == .them { Text(L("waiting on them")).font(.caption).foregroundStyle(skin.muted) }
                 }
                 .padding(8).background(skin.card)
@@ -479,7 +479,7 @@ struct PeoplePersonColumn: View {
                         Image(systemName: "circle.dashed").accessibilityHidden(true)
                         Text(m.title).lineLimit(1)
                         Spacer()
-                        Text(m.last, style: .date).font(.caption).foregroundStyle(skin.muted)
+                        Text(A11yPrefs.shared.regional.shortDate(m.last)).font(.caption).foregroundStyle(skin.muted)
                     }
                     .padding(8).background(skin.card).contentShape(Rectangle())
                 }.buttonStyle(.plain).help(L("Open matter"))
@@ -497,7 +497,7 @@ struct PeoplePersonColumn: View {
                     Text(h.title.map { $0.isEmpty ? L("(no subject)") : $0 } ?? L("(details hidden by its label)"))
                         .font(skin.sans(NV.Size.body)).foregroundStyle(h.title == nil ? skin.muted : skin.ink).lineLimit(1)
                     Spacer()
-                    Text(h.date, style: .date).font(.caption).foregroundStyle(skin.muted)
+                    Text(A11yPrefs.shared.regional.shortDate(h.date)).font(.caption).foregroundStyle(skin.muted)
                 }
                 .padding(.vertical, 3).contentShape(Rectangle())
             }

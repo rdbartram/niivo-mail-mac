@@ -198,9 +198,9 @@ struct LoopPage: View {
                 HStack(spacing: 8) {
                     MonoLabel(L("Loop"), wide: true)
                     if !s.confirmed { NChip(L("suggested"), tone: .muted) }
-                    NChip(L(s.state.rawValue.capitalized), tone: s.state == .open ? .ink : .muted)
+                    NChip(s.state == .open ? L("Open (to do)") : L(s.state.rawValue.capitalized), tone: s.state == .open ? .ink : .muted)
                     Spacer()
-                    if let due = s.due { MonoLabel(L("due %@", due.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))), size: NV.Size.labelSm) }
+                    if let due = s.due { MonoLabel(L("due %@", A11yPrefs.shared.regional.template(due, "EEEdMMM")), size: NV.Size.labelSm) }
                 }
                 HStack(spacing: 8) {
                     TextField(L("Loop title"), text: $model.renameDraft)
@@ -230,7 +230,7 @@ struct LoopPage: View {
                 if detail.promises.isEmpty { Text(L("No open promises.")).font(.caption).foregroundStyle(skin.muted) }
                 ForEach(detail.promises) { p in
                     HStack { Image(systemName: "checkmark.circle").accessibilityHidden(true); Text(p.title).lineLimit(1); Spacer()
-                        if let d = p.due { Text(d, style: .date).foregroundStyle(.secondary) } }.font(.caption)
+                        if let d = p.due { Text(A11yPrefs.shared.regional.shortDate(d)).foregroundStyle(.secondary) } }.font(.caption)
                 }
                 NSectionHeader(L("Files"))
                 if detail.files.isEmpty { Text(L("No files.")).font(.caption).foregroundStyle(skin.muted) }
@@ -241,7 +241,7 @@ struct LoopPage: View {
                         MonoLabel(L("Mail"), size: NV.Size.labelSm)
                         Text(t.subject.isEmpty ? L("Protected conversation") : t.subject).font(.caption).lineLimit(1)
                         Spacer()
-                        Text(t.last, style: .date).font(.caption).foregroundStyle(.secondary)
+                        Text(A11yPrefs.shared.regional.shortDate(t.last)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Text(L("Loops form only from shared anchors (reference numbers, project names, files, subjects) or from what you confirm; never from similarity alone."))

@@ -34,7 +34,7 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
             let c = UNUserNotificationCenter.current()
             c.delegate = self
             c.setNotificationCategories(Set([UNNotificationCategory(
-                identifier: "meeting", actions: [UNNotificationAction(identifier: "join", title: "Join", options: [.foreground])],
+                identifier: "meeting", actions: [UNNotificationAction(identifier: "join", title: L("Join"), options: [.foreground])],
                 intentIdentifiers: [], options: [])] + MailNotifier.categories))   // LIFECYCLE-HOOK: mail actions
             c.requestAuthorization(options: [.alert, .sound]) { ok, err in
                 FileHandle.standardError.write(Data("[Alerts] notification authorisation: \(ok)\(err.map { " (\($0.localizedDescription))" } ?? "")\n".utf8))
@@ -132,31 +132,31 @@ struct AlertBannerView: View {
             if let cal { OwnerBadge(calendar: cal, tint: tint, size: 30) }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    if banner.text.restricted { NSymbol("lock.fill", size: 13, label: "Restricted").foregroundStyle(.secondary) }
+                    if banner.text.restricted { NSymbol("lock.fill", size: 13, label: L("Restricted")).foregroundStyle(.secondary) }
                     Text(banner.text.title).font(.headline).lineLimit(1)
                 }
                 TimelineView(.periodic(from: .now, by: 15)) { ctx in
                     let m = Int((banner.start.timeIntervalSince(ctx.date) / 60).rounded(.up))
-                    Text(m > 0 ? "Starts in \(m) min · \(banner.start.formatted(date: .omitted, time: .shortened))"
-                               : "Started \(banner.start.formatted(date: .omitted, time: .shortened))")
+                    Text(m > 0 ? L("Starts in %1$lld min · %2$@", m, A11yPrefs.shared.regional.shortTime(banner.start))
+                               : L("Started %@", A11yPrefs.shared.regional.shortTime(banner.start)))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 12)
             if let url = banner.joinURL {
                 Button { MeetingLauncher.join(url); model.alerts.dismiss() } label: {
-                    NLabel("Join \(MeetingProvider(url: url).displayName)", systemImage: "video.fill", size: 13)
+                    NLabel(L("Join %@", MeetingProvider(url: url).displayName), systemImage: "video.fill", size: 13)
                 }
                 .modifier(BrandButton(kind: .primary, prominent: true)).tint(.green)
             }
-            Button("Show") {
+            Button(L("Show")) {
                 if let e = model.alertCandidates(from: banner.start.addingTimeInterval(-60), to: banner.start.addingTimeInterval(60))
                     .first(where: { $0.id == banner.eventId }) { model.reveal(e) }
                 model.alerts.dismiss()
             }
             .modifier(BrandButton())
-            Button { model.alerts.dismiss() } label: { NSymbol("xmark", size: 13, label: "Dismiss") }
-                .buttonStyle(.borderless).help("Dismiss")
+            Button { model.alerts.dismiss() } label: { NSymbol("xmark", size: 13, label: L("Dismiss")) }
+                .buttonStyle(.borderless).help(L("Dismiss"))
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .frame(maxWidth: 640)

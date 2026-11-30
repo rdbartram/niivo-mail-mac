@@ -43,7 +43,7 @@ final class PeopleHub {
     var filtered: [PersonEntry] { PeopleMerge.filter(people, query: query) }
 
     func load() async {
-        guard let service else { notice = "People isn't available."; return }
+        guard let service else { notice = L("People isn't available."); return }
         loading = true; defer { loading = false }
         do {
             async let f = service.contactFolders()
@@ -56,14 +56,14 @@ final class PeopleHub {
             people = PeopleMerge.merge(contacts: all, directory: dir, correspondents: correspondents())
             needsConsent = false; notice = nil
         } catch {
-            if case MailServiceError.offline = error { notice = "You're offline." } else { needsConsent = true }
+            if case MailServiceError.offline = error { notice = L("You're offline.") } else { needsConsent = true }
             people = PeopleMerge.merge(contacts: [], directory: [], correspondents: correspondents())
         }
     }
 
     func grantAndLoad() async {
         do { try await grant?(); needsConsent = false; await load() }
-        catch { notice = "Access to contacts wasn't granted." }
+        catch { notice = L("Access to contacts wasn't granted.") }
     }
 
     private func correspondents() -> [PersonNode] {
@@ -135,7 +135,7 @@ final class PeopleHub {
             m.mail = all.map { msg in
                 let p = app.mail.policy(for: msg, mailbox: "me")
                 if p.preventScreenCapture { m.preventCapture = true }
-                return .init(id: msg.id, title: p.redactDetails ? "Private message" : (msg.subject.isEmpty ? "(no subject)" : msg.subject),
+                return .init(id: msg.id, title: p.redactDetails ? L("Private message") : (msg.subject.isEmpty ? L("(no subject)") : msg.subject),
                              date: msg.received, incoming: msg.from?.address.lowercased() == a)
             }
         }
@@ -145,7 +145,7 @@ final class PeopleHub {
             .map { e in
                 let p = app.policy(for: e)
                 if p.preventScreenCapture { m.preventCapture = true }
-                return PersonCardModel.Item(id: e.id, title: p.redactDetails ? "Private appointment" : e.subject, date: e.start, incoming: false)
+                return PersonCardModel.Item(id: e.id, title: p.redactDetails ? L("Private appointment") : e.subject, date: e.start, incoming: false)
             }
     }
 
@@ -166,14 +166,14 @@ final class PeopleHub {
                 let made = try await service.createContact(c, folderId: nil)
                 contacts.removeAll { $0.id == tempId }; contacts.append(made)
             } catch {
-                contacts.removeAll { $0.id == tempId }; notice = failure("create the contact", error)
+                contacts.removeAll { $0.id == tempId }; notice = failure(L("create the contact"), error)
             }
         } else {
             guard let i = contacts.firstIndex(where: { $0.id == c.id }) else { return }
             let old = contacts[i]
             contacts[i] = c; remerge()
             do { let saved = try await service.updateContact(c); if let j = contacts.firstIndex(where: { $0.id == c.id }) { contacts[j] = saved } }
-            catch { if let j = contacts.firstIndex(where: { $0.id == c.id }) { contacts[j] = old }; notice = failure("save the contact", error) }
+            catch { if let j = contacts.firstIndex(where: { $0.id == c.id }) { contacts[j] = old }; notice = failure(L("save the contact"), error) }
         }
         remerge()
     }
@@ -184,7 +184,7 @@ final class PeopleHub {
         contacts.removeAll { $0.id == c.id }; remerge()
         if card?.contacts.contains(c) == true { card?.contacts.removeAll { $0.id == c.id } }
         do { try await service.deleteContact(id: c.id) }
-        catch { contacts = old; remerge(); notice = failure("delete the contact", error) }
+        catch { contacts = old; remerge(); notice = failure(L("delete the contact"), error) }
     }
 
     private func remerge() {
@@ -199,8 +199,8 @@ final class PeopleHub {
     }
 
     private func failure(_ what: String, _ e: Error) -> String {
-        if case MailServiceError.offline = e { return "Couldn't \(what): you're offline. Nothing was changed." }
-        return "Couldn't \(what). Nothing was changed."
+        if case MailServiceError.offline = e { return L("Couldn't %@: you're offline. Nothing was changed.", what) }
+        return L("Couldn't %@. Nothing was changed.", what)
     }
 }
 
@@ -388,7 +388,7 @@ final class TasksHub {
     }
 
     func load() async {
-        guard let service else { notice = "To Do isn't available."; return }
+        guard let service else { notice = L("To Do isn't available."); return }
         loading = true; defer { loading = false }
         do {
             lists = try await service.lists()
@@ -398,20 +398,20 @@ final class TasksHub {
             needsConsent = false; notice = nil
             await loadTasks()
         } catch {
-            if case MailServiceError.offline = error { notice = "You're offline." } else { needsConsent = true }
+            if case MailServiceError.offline = error { notice = L("You're offline.") } else { needsConsent = true }
         }
     }
 
     func grantAndLoad() async {
         do { try await grant?(); needsConsent = false; await load() }
-        catch { notice = "Access to To Do wasn't granted." }
+        catch { notice = L("Access to To Do wasn't granted.") }
     }
 
     func select(_ id: String) async { selectedListId = id; await loadTasks() }
 
     func loadTasks() async {
         guard let service, let id = selectedListId else { tasks = []; return }
-        do { tasks = try await service.tasks(listId: id) } catch { notice = "Couldn't load tasks." }
+        do { tasks = try await service.tasks(listId: id) } catch { notice = L("Couldn't load tasks.") }
     }
 
     func add() async {
@@ -424,14 +424,14 @@ final class TasksHub {
     /// Task from a message: label-aware title + link (no message content). Goes to the default Tasks list.
     /// Explicit click: may ask for To Do consent (interactive) the first time.
     func createFromMessage(_ m: MailMessage, policy: ContentPolicy) async -> (ok: Bool, text: String) {
-        guard service != nil else { return (false, "To Do isn't available.") }
+        guard service != nil else { return (false, L("To Do isn't available.")) }
         if lists.isEmpty { await load() }
         if needsConsent { await grantAndLoad() }
         guard let list = lists.first(where: { $0.kind == .defaultList }) ?? lists.first else {
-            return (false, needsConsent ? "Microsoft To Do access wasn't granted." : (notice ?? "No To Do list found."))
+            return (false, needsConsent ? L("Microsoft To Do access wasn't granted.") : (notice ?? L("No To Do list found.")))
         }
         let ok = await create(TodoFromMail.draft(for: m, policy: policy), in: list.id)
-        return ok ? (true, "Task added to \(list.displayName)") : (false, notice ?? "Couldn't add the task.")
+        return ok ? (true, L("Task added to %@", list.displayName)) : (false, notice ?? L("Couldn't add the task."))
     }
 
     @discardableResult
@@ -445,7 +445,7 @@ final class TasksHub {
             return true
         } catch {
             tasks.removeAll { $0.id == temp.id }
-            notice = "Couldn't add the task. Nothing was changed."; return false
+            notice = L("Couldn't add the task. Nothing was changed."); return false
         }
     }
 
@@ -466,7 +466,7 @@ final class TasksHub {
             if let j = tasks.firstIndex(where: { $0.id == t.id }) { var s = saved; s.linked = old.linked; tasks[j] = s }
         } catch {
             if let j = tasks.firstIndex(where: { $0.id == t.id }) { tasks[j] = old }
-            notice = "Couldn't update the task. Nothing was changed."
+            notice = L("Couldn't update the task. Nothing was changed.")
         }
     }
 
@@ -474,7 +474,7 @@ final class TasksHub {
         guard let service else { return }
         let old = tasks
         tasks.removeAll { $0.id == t.id }
-        do { try await service.delete(listId: t.listId, taskId: t.id) } catch { tasks = old; notice = "Couldn't delete the task." }
+        do { try await service.delete(listId: t.listId, taskId: t.id) } catch { tasks = old; notice = L("Couldn't delete the task.") }
     }
 }
 

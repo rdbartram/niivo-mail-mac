@@ -15,14 +15,14 @@ struct TriageRowMenu: View {
     var body: some View {
         let ai = app.mail.ai
         if ai.usesConversationTriage, !row.policy.redactDetails {
-            Menu("Who Acts Next") {
-                Button("Reply Needed") { ai.inbox.correct(row, to: .needsReply) }
-                Button("Waiting on Them") { ai.inbox.correct(row, to: .waiting) }
-                Button("FYI (No Badge)") { ai.inbox.correct(row, to: .fyi) }
-                Button("Done") { ai.inbox.correct(row, to: .done) }
+            Menu(L("Who Acts Next")) {
+                Button(L("Reply Needed")) { ai.inbox.correct(row, to: .needsReply) }
+                Button(L("Waiting on Them")) { ai.inbox.correct(row, to: .waiting) }
+                Button(L("FYI (No Badge)")) { ai.inbox.correct(row, to: .fyi) }
+                Button(L("Done")) { ai.inbox.correct(row, to: .done) }
                 Divider()
-                Button("Never “Reply Needed” from This Sender") { ai.inbox.neverFromSender(row) }.disabled(row.message.from == nil)
-                if ai.inbox.decision(for: row)?.source == .user { Button("Undo My Correction") { ai.inbox.clearOverride(row) } }
+                Button(L("Never “Reply Needed” from This Sender")) { ai.inbox.neverFromSender(row) }.disabled(row.message.from == nil)
+                if ai.inbox.decision(for: row)?.source == .user { Button(L("Undo My Correction")) { ai.inbox.clearOverride(row) } }
             }
         }
     }
@@ -218,7 +218,7 @@ struct TriageTrainerScreen: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let n = t.notice { Text(n).font(skin.sans(NV.Size.body)).foregroundStyle(skin.muted) }
                 if t.current != nil {
-                    MonoLabel(L("%lld of %lld · %lld answered this session", t.index + 1, t.queue.count, t.answered), color: skin.muted)
+                    MonoLabel(L("%1$lld of %2$lld · %3$lld answered this session", t.index + 1, t.queue.count, t.answered), color: skin.muted)
                     if t.thread.isEmpty {
                         Text(L("This conversation is gone. Press S to skip.")).font(skin.sans(NV.Size.body))
                         Spacer(minLength: 0)
@@ -253,7 +253,7 @@ struct TriageTrainerScreen: View {
         guard let m = t.thread.last else { return "" }
         let p = t.policy(m)
         let who = m.mine ? L("you") : (p.redactDetails ? L("a private sender") : (m.message.from?.display ?? L("an unknown sender")))
-        return L("As of the latest message (%@, from %@): who needs to act?", A11yPrefs.shared.regional.dateTime(m.message.received), who)
+        return L("As of the latest message (%1$@, from %2$@): who needs to act?", A11yPrefs.shared.regional.dateTime(m.message.received), who)
     }
 
     private func key(_ k: String, _ title: String, _ action: @escaping () -> Void) -> some View {
@@ -358,9 +358,9 @@ struct TriageScoreView: View {
     var score: TriageScore
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            MonoLabel(L("Score: %lld labelled · %lld skipped · %lld moved on since (scored as of your answer) · %lld older answers not scored",
+            MonoLabel(L("Score: %1$lld labelled · %2$lld skipped · %3$lld moved on since (scored as of your answer) · %4$lld older answers not scored",
                         score.labelled, score.skipped, score.movedOn, score.stale), color: skin.ink)
-            Text(String(format: L("Accuracy %.0f %% · coverage %.0f %% · newest without a state: %d"), score.accuracy * 100, score.coverage * 100, score.missedLatest))
+            Text(String(format: L("Accuracy %1$.0f %% · coverage %2$.0f %% · newest without a state: %3$d"), score.accuracy * 100, score.coverage * 100, score.missedLatest))
                 .font(skin.sans(NV.Size.bodySm))
             ForEach(ConversationState.allCases, id: \.self) { s in
                 if let p = score.perState[s] {

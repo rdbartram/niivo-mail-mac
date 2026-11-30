@@ -22,6 +22,8 @@ public struct AIContextInput: Sendable {
     public var people: [PeopleHistory] = []
     public var folderName: String? = nil
     public var draft: (text: String, labelId: String?)? = nil
+    /// Other conversations on the open message's matter (StoryEngine, best first). Gated per own mailbox here.
+    public var related: [StoryMember] = []
     public init(me: EmailAddress) { self.me = me }
 }
 
@@ -80,6 +82,19 @@ public enum AIContextPack {
             if let r = h.medianReplyMinutes { d["median_reply_min"] = r }
             return d
         }
+        var related: [[String: Any]] = [], relatedHidden = 0
+        for s in i.related.prefix(4) {
+            let m = s.message
+            switch gate.exposure(m, mailbox: s.mailbox, tier: tier) {
+            case .excluded: relatedHidden += 1
+            case .metadata:
+                related.append(["id": m.id, "conversation_id": m.conversationId, "mailbox": s.mailbox, "from": m.from?.address ?? "",
+                                "subject": gate.subjectForMetadata(m, mailbox: s.mailbox), "received": iso.string(from: m.received), "access": "metadata"])
+            case .content:
+                related.append(["id": m.id, "conversation_id": m.conversationId, "mailbox": s.mailbox, "from": m.from?.address ?? "",
+                                "subject": untrusted(m.subject, 120), "received": iso.string(from: m.received), "access": "content"])
+            }
+        }
         var draft: [String: Any]?
         if let (t, label) = i.draft, !t.isEmpty {
             draft = gate.draftExposure(labelId: label, tier: tier) == .content ? untrusted(t, 600) : ["note": "draft not shared (label)"]
@@ -90,9 +105,11 @@ public enum AIContextPack {
         }
         var notes: [String] = []
         if hidden > 0 { notes.append("\(hidden) event(s) not shared (label)") }
+        if relatedHidden > 0 { notes.append("\(relatedHidden) related message(s) not shared (label/policy)") }
         if let openNote { notes.append(openNote) }
-        func assemble(agendaN: Int, peopleN: Int, withDraft: Bool, withPreview: Bool) -> String {
+        func assemble(agendaN: Int, peopleN: Int, withDraft: Bool, withPreview: Bool, relatedN: Int = 0) -> String {
             var x = o
+            if relatedN > 0 { x["related"] = Array(related.prefix(relatedN)) }
             if agendaN > 0 { x["today"] = Array(agenda.prefix(agendaN)) }
             if peopleN > 0 { x["people"] = Array(people.prefix(peopleN)) }
             if withDraft, let draft { x["draft"] = draft }
@@ -102,9 +119,12 @@ public enum AIContextPack {
         }
         let attempts: [(Int, Int, Bool, Bool)] = [(agenda.count, people.count, true, true), (agenda.count, people.count, false, true),
                                                   (agenda.count, 2, false, true), (6, 1, false, true), (3, 0, false, false), (0, 0, false, false)]
+        // Related goes first when space is short (story_context fetches it again on demand), then the old order.
         for (a, p, d, pv) in attempts {
-            let s = assemble(agendaN: a, peopleN: p, withDraft: d, withPreview: pv)
-            if s.utf8.count <= maxBytes { return s }
+            for rn in Set([related.count, min(related.count, 2), 0]).sorted(by: >) {
+                let s = assemble(agendaN: a, peopleN: p, withDraft: d, withPreview: pv, relatedN: rn)
+                if s.utf8.count <= maxBytes { return s }
+            }
         }
         return assemble(agendaN: 0, peopleN: 0, withDraft: false, withPreview: false)
     }
@@ -130,7 +150,7 @@ final class AgentTally: @unchecked Sendable {
     func add(_ tool: String, _ r: AIToolResult) {
         lock.lock(); defer { lock.unlock() }
         calls += 1
-        if ["mail_search", "people_history", "project_context"].contains(tool) { searches += 1 }
+        if AIAgent.searchTools.contains(tool) { searches += 1 }
         restricted += r.restricted
         for id in r.messageIds where set.insert(id).inserted { seen.append(id) }
     }
@@ -143,9 +163,46 @@ final class AgentTally: @unchecked Sendable {
 extension AIAssistant {
     static let agentSystem = voice + """
          You can search and read the user's mail and calendar with the tools (read-only). The context block \
-        describes what the user is looking at right now; prefer it, then search. Answer in the user's language, \
-        briefly. Never invent ids.
+        describes what the user is looking at right now; prefer it, then look further: story_context for mail on \
+        the same matter in other conversations (context.related lists the closest ones), search for anything else \
+        (natural language works; it combines keywords with on-device meaning), people_history / company_context \
+        for a person or company, mail_get_thread to read a conversation. Answer in the user's language, briefly. \
+        Never invent ids.
         """
+
+    /// One prompt (already built and gated by `AIPromptBuilder`) with the niivo mail tools available, for features
+    /// whose output format is fixed (voice drafts). Claude CLI only; nil when no tool path exists. Raw model text.
+    func completeWithTools(_ f: AIFeature, _ p: any AIProvider, _ prompt: AIPrompt, toolbox: any AIAgentToolbox,
+                           note: String, callLimit: Int, timeout: TimeInterval = 90,
+                           progress: @escaping @Sendable (String) -> Void) async throws -> (text: String, calls: Int)? {
+        guard let c = p as? ClaudeCLIProvider else { return nil }
+        let tally = AgentTally(), audit = self.audit, model = p.model
+        guard let host = try await toolbox.claudeHost(tier: p.tier, callLimit: callLimit, onCall: { tool, args, r in
+            progress(AIAgent.progress(AIToolCall(id: "", name: tool, argumentsJSON: args)))
+            tally.add(tool, r)
+            audit(AIAuditRecord(feature: "tool:" + tool, provider: AIProviderID.claudeCLI.rawValue, model: model, items: r.messageIds.count,
+                                bytes: r.text.utf8.count, contentItems: 0, metadataItems: 0, blockedItems: r.restricted,
+                                outcome: r.isError ? "error" : "ok", ms: 0))
+        }) else { return nil }
+        defer { host.stop() }
+        let t0 = Date()
+        func rec(_ outcome: String) {
+            let t = tally.snapshot
+            audit(AIAuditRecord(feature: "agent:" + f.rawValue, provider: p.id.rawValue, model: p.model, items: prompt.itemCount + t.seen.count,
+                                bytes: prompt.bytes, contentItems: prompt.contentCount, metadataItems: prompt.metadataCount,
+                                blockedItems: prompt.excludedCount + t.restricted, outcome: outcome,
+                                ms: Int(Date().timeIntervalSince(t0) * 1000)))
+        }
+        do {
+            let s = try await c.runAgent(system: prompt.system + note, user: prompt.user, server: host.server, timeout: timeout)
+            rec(s.isError ? "error" : "ok")
+            guard !s.isError, let text = s.result else { return nil }
+            return (text, tally.snapshot.calls)
+        } catch {
+            rec((error as? AIProviderError) == .timeout ? "timeout" : "error")
+            throw error
+        }
+    }
 
     /// Tool loop for `f`. OpenAI-compatible: native tool_calls, tools in-process. Claude CLI: our MCP server via
     /// the app-hosted socket. On-device (no tool calling here): one pre-search with the task text, single shot.

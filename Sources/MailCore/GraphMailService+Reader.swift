@@ -93,7 +93,12 @@ public enum JunkReport: String, Sendable, Hashable {
 public struct ReaderInfo: Sendable, Hashable {
     public var invite: MeetingInvite?
     public var headers: [MessageHeader]
-    public init(invite: MeetingInvite?, headers: [MessageHeader]) { self.invite = invite; self.headers = headers }
+    /// READER02: Graph `isReadReceiptRequested` (or a `Disposition-Notification-To` header).
+    public var readReceiptRequested: Bool
+    public init(invite: MeetingInvite?, headers: [MessageHeader], readReceiptRequested: Bool = false) {
+        self.invite = invite; self.headers = headers
+        self.readReceiptRequested = readReceiptRequested || ReadReceipts.requestedByHeaders(headers)
+    }
 }
 
 public protocol MailReaderServicing: Sendable {
@@ -148,9 +153,10 @@ struct GMEventMessage: Decodable {
     var location: Loc?
     var event: Ev?
     var internetMessageHeaders: [GMHeaders.H]?
+    var isReadReceiptRequested: Bool?
     enum CodingKeys: String, CodingKey {
         case odataType = "@odata.type", subject, meetingMessageType, startDateTime, endDateTime, isAllDay, isOutOfDate, location, event,
-             internetMessageHeaders
+             internetMessageHeaders, isReadReceiptRequested
     }
     var headers: [MessageHeader] {
         (internetMessageHeaders ?? []).compactMap { x in x.name.map { MessageHeader(name: $0, value: x.value ?? "") } }
@@ -176,11 +182,12 @@ struct GMEventMessage: Decodable {
 struct GMHeaders: Decodable {
     struct H: Decodable { var name: String?; var value: String? }
     var internetMessageHeaders: [H]?
+    var isReadReceiptRequested: Bool?
 }
 
 extension GraphMailService: MailReaderServicing {
     static let inviteLeanSelect = ["meetingMessageType", "startDateTime", "endDateTime", "isAllDay", "isOutOfDate", "location"]
-        .map { "microsoft.graph.eventMessage/\($0)" }.joined(separator: ",") + ",subject,internetMessageHeaders"
+        .map { "microsoft.graph.eventMessage/\($0)" }.joined(separator: ",") + ",subject,internetMessageHeaders,isReadReceiptRequested"
     static let inviteEventSelect = "id,subject,start,end,isAllDay,location,organizer,responseStatus,allowNewTimeProposals,responseRequested,isCancelled,isOrganizer"
 
     public func readerInfo(messageId: String, mailbox: String) async throws -> ReaderInfo {
@@ -191,13 +198,16 @@ extension GraphMailService: MailReaderServicing {
                     "$select": Self.inviteLeanSelect,
                     "$expand": "microsoft.graph.eventMessage/event($select=\(Self.inviteEventSelect))",
                 ]), mailbox: mailbox, prefer: [#"outlook.timezone="UTC""#])
-                return ReaderInfo(invite: m.toModel(), headers: m.headers)
+                return ReaderInfo(invite: m.toModel(), headers: m.headers, readReceiptRequested: m.isReadReceiptRequested ?? false)
             } catch MailServiceError.http(400, _) {
                 InviteProbeMode.shared.lean = false
             }
         }
-        return ReaderInfo(invite: try await meetingInvite(messageId: messageId, mailbox: mailbox),
-                          headers: try await internetHeaders(messageId: messageId, mailbox: mailbox))
+        // READER02: the fallback asks for the receipt flag alongside the headers (one GET, as before).
+        let invite = try await meetingInvite(messageId: messageId, mailbox: mailbox)
+        let h: GMHeaders = try await get(url(path, ["$select": "internetMessageHeaders,isReadReceiptRequested"]), mailbox: mailbox)
+        let headers = (h.internetMessageHeaders ?? []).compactMap { x in x.name.map { MessageHeader(name: $0, value: x.value ?? "") } }
+        return ReaderInfo(invite: invite, headers: headers, readReceiptRequested: h.isReadReceiptRequested ?? false)
     }
 
     /// Documented form (Learn example 2): the cast `$expand` only.
@@ -251,7 +261,8 @@ extension GraphMailService: MailReaderServicing {
 extension FixtureMailService: MailReaderServicing {
     public func readerInfo(messageId: String, mailbox: String) async throws -> ReaderInfo {
         ReaderInfo(invite: try await meetingInvite(messageId: messageId, mailbox: mailbox),
-                   headers: try await internetHeaders(messageId: messageId, mailbox: mailbox))
+                   headers: try await internetHeaders(messageId: messageId, mailbox: mailbox),
+                   readReceiptRequested: messageId.lowercased().contains("receipt"))   // READER02: synthetic
     }
 
     public func meetingInvite(messageId: String, mailbox: String) async throws -> MeetingInvite? {
@@ -372,7 +383,7 @@ public enum PrintDocument {
         .mk{font-weight:600;text-align:center;font-size:10pt;padding:4px 0}
         .mk-h{border-bottom:1px solid #c00;color:#c00;margin-bottom:8px}
         .mk-f{border-top:1px solid #c00;color:#c00;margin-top:12px}
-        img{max-width:100%;height:auto} table{max-width:100%}
+        \(ReaderCSS.images) table{max-width:100%}
         .wm{position:fixed;inset:0;display:flex;flex-wrap:wrap;align-content:space-around;justify-content:space-around;
             pointer-events:none;opacity:.12;transform:rotate(-30deg);font-size:28pt;font-weight:700;color:#000;z-index:9999}
         .wm span{padding:40px}
@@ -460,4 +471,12 @@ public enum Unsubscriber {
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw Refused.failed(code) }
     }
+}
+
+/// Shared reader / print CSS for mail images.
+public enum ReaderCSS {
+    /// Shrink to fit, keep the aspect ratio, and honour the sender's `height` attribute. A blanket `img{height:auto}`
+    /// overrides the attribute, so a logo written as `<img height="40">` (common in signatures) renders at its full
+    /// natural size. `height:auto` only where there's no height attribute, or a width attribute to scale from.
+    public static let images = "img{max-width:100%} img:not([height]),img[width]{height:auto}"
 }

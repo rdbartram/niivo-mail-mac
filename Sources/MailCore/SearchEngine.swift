@@ -285,10 +285,12 @@ public final class SearchEngine: @unchecked Sendable {
                 return Cand(m: m, shown: r, mb: mb, ex: ex, kw: nil, sem: nil)
             }
         }
+        var verifyBudget = PostFilter.indexedVerifyBudget
         for h in kwTop {
             guard var c = admit(h.rid, keyword: true) else { continue }
             // Words must be visible to the caller: for .ai metadata items, only sender + (unwithheld) subject count.
-            guard post.wordsMatch(c.shown, details: c.ex == .full) else { continue }
+            // FOLLOWUP-0.2: …or, for full-exposure rows whose policy allows details, in the indexed body / attachment text.
+            guard post.wordsMatch(c.shown, details: c.ex == .full, indexed: c.m, tf: h.tf, budget: &verifyBudget) else { continue }
             c.kw = terms.isEmpty ? 0 : bm25(h, metaOnly: c.ex != .full)
             if !terms.isEmpty && c.kw == 0 { continue }
             cands[h.rid] = c
@@ -482,8 +484,12 @@ struct PostFilter {
         let text = " " + SearchText.phraseForm(m.subject + " " + (contentVisible ? (m.preview ?? "") : "")) + " "
         for p in phrases where !text.contains(" " + p + " ") {
             // Adjacency is checked on the cached body too (it's on disk only where the policy allows offline details).
-            guard contentVisible, let body = store.indexBody(m.id),
-                  (" " + SearchText.phraseForm(SearchText.indexableBody(body, isHTML: m.bodyIsHTML)) + " ").contains(" " + p + " ") else { return false }
+            guard contentVisible else { return false }
+            let inBody = store.indexBody(m.id).map {
+                (" " + SearchText.phraseForm(SearchText.indexableBody($0.text, isHTML: $0.isHTML ?? m.bodyIsHTML)) + " ").contains(" " + p + " ") } ?? false
+            // ATTACH-TEXT: …and on extracted attachment text.
+            let inAtt = !inBody && (store.indexAttachments(m.id).map { (" " + SearchText.phraseForm($0) + " ").contains(" " + p + " ") } ?? false)
+            guard inBody || inAtt else { return false }
         }
         return true
     }
@@ -525,17 +531,43 @@ struct PostFilter {
         return true
     }
 
+    /// Rows per search whose indexed body / attachment text may be opened to verify a typed (prefix) last word.
+    static let indexedVerifyBudget = 48
+
     /// The free words must occur in what the caller can see (prefix for the last one while typing).
-    func wordsMatch(_ shown: MailMessage, details: Bool) -> Bool {
+    /// FOLLOWUP-0.2 (`.all` mode): a word missing from sender / subject / preview still matches when the row came
+    /// through the token join with that term in its content field (`tf.preview`: preview, prefetched body, attachment
+    /// text), the caller sees the row in full (`details`) and the persist policy of the ORIGINAL row (`indexed`) allows
+    /// details now (fail closed: no store, protected / private / redacted → no). Exact words need no decrypt (the join
+    /// proved `t:word`); only a typed last word longer than the prefix hash is checked against the stored text, for at
+    /// most `budget` rows per search.
+    func wordsMatch(_ shown: MailMessage, details: Bool, indexed: MailMessage? = nil, tf: [(meta: Int, preview: Int)] = [],
+                    budget: inout Int) -> Bool {
         guard !words.isEmpty else { return true }
         var visible = Set<String>()
         if let f = shown.from { visible.formUnion(BlindIndex.tokenize(f.name)); visible.formUnion(BlindIndex.tokenize(f.address)) }
         visible.formUnion(BlindIndex.tokenize(shown.subject))
         if details, let p = shown.preview { visible.formUnion(BlindIndex.tokenize(p).prefix(BlindIndex.maxPreviewTokens)) }
+        var verify: [String] = [], missing = false
         for (i, w) in words.enumerated() {
-            if i == words.count - 1 && prefixLast { if !visible.contains(where: { $0.hasPrefix(w) }) { return false } }
-            else if !visible.contains(w) { return false }
+            let last = i == words.count - 1 && prefixLast
+            if last ? visible.contains(where: { $0.hasPrefix(w) }) : visible.contains(w) { continue }
+            guard details, i < tf.count, tf[i].preview > 0 else { return false }
+            missing = true
+            if last && w.count > BlindIndex.prefixLength { verify.append(w) }
         }
-        return true
+        guard missing else { return true }
+        guard let m = indexed, let store else { return false }
+        let pol = store.persistablePolicy(m)
+        guard pol.allowOfflineDetails, !pol.redactDetails, !pol.bodyIsProtected, !m.isPrivate else { return false }
+        guard !verify.isEmpty else { return true }
+        guard budget > 0 else { return false }
+        budget -= 1
+        var text = Set<String>()
+        if let b = store.indexBody(m.id) {
+            text.formUnion(BlindIndex.tokenize(SearchText.indexableBody(b.text, isHTML: b.isHTML ?? m.bodyIsHTML)).prefix(BlindIndex.maxBodyTokens))
+        }
+        if let a = store.indexAttachments(m.id) { text.formUnion(BlindIndex.tokenize(a).prefix(BlindIndex.maxAttachmentTokens)) }
+        return verify.allSatisfy { w in text.contains { $0.hasPrefix(w) } }
     }
 }
