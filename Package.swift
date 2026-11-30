@@ -45,7 +45,7 @@ let package = Package(
             resources: [.copy("Resources/Fonts"), .copy("Resources/Localizable.xcstrings")]
         ),
         .executableTarget(name: "CoreSelfTest", dependencies: ["CalendarCore", "MailCore", "TrustCore", "OfficeTools",
-                                                              "ProtectedContent"]),
+                                                              "ProtectedContent", "MailProbeKit"]),
         // MCP server (stdio, JSON-RPC 2.0) so AI clients can work with mail + calendar under Purview policy.
         // The gated, read-mostly tool layer: one implementation behind the MCP server AND the in-app agent loop.
         .target(name: "OfficeTools", dependencies: ["CalendarCore", "MailCore", "TrustCore"]),
@@ -54,6 +54,10 @@ let package = Package(
         .executableTarget(name: "SearchBench", dependencies: ["CalendarCore", "MailCore"]),
         // Real-tenant write probe: creates and deletes "[Spike test]" items in the default calendar.
         .executableTarget(name: "LiveWriteProbe", dependencies: ["CalendarCore"]),
+        // Real-tenant READ-ONLY mail probe: GET /me/... + POST /me/getMailTips only (allow-list in MailProbeKit).
+        // Not a product; `swift run MailReadProbe --self-check` runs it against a stub (docs/RELEASING.md).
+        .target(name: "MailProbeKit", dependencies: ["MailCore"]),
+        .executableTarget(name: "MailReadProbe", dependencies: ["MailProbeKit"]),
         // Purview decryption (MIP File SDK). Swift side only: the C++ bridge is built by scripts/build-mipbridge.sh
         // into vendor/mip/lib and dlopen'ed at runtime, so no product links the SDK (docs/MIP.md).
         // MIPBridgeABI: header-only C target with the nmb_* ABI types (no MIP linking).
