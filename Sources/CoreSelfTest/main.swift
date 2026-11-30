@@ -258,6 +258,7 @@ await runPlatform02Tests()   // PLATFORM02-HOOK: text cap, diagnostics, sounds, 
 await runOrganise02Tests()   // ORG02: search folders, run rules, pins, screener, feed/paper trail, bundles, notes
 await runUI02Tests()   // UI02: customisable toolbar, list attachment thumbnails
 await runExtras02Tests()   // EXTRAS02: services, recall, ghost text, paperclip list, next meeting, settings export
+await runMailProbeTests()   // PROBE: MailReadProbe method allow-list (stub)
 await runStoryBenchmark()   // STORIES (CC_STORY_BENCH=1)
 
 // MARK: Benchmark

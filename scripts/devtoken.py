@@ -7,6 +7,10 @@ usage: devtoken.py <tenant_id> <client_id> <out_file> [login_hint]
 Opens the browser, waits for the redirect on http://localhost:<port>, writes ONLY the access token to
 out_file (mode 0600). Requires "http://localhost" as a public-client redirect URI on the app registration.
 
+Mail read mode (for MailReadProbe, docs/RELEASING.md):
+usage: devtoken.py --mail-read <tenant_id> <client_id> <out_file> [login_hint]
+Same as the default, but asks only User.Read, Mail.Read, MailboxSettings.Read (no write scope).
+
 MIP mode (for scripts/MIPProbe, docs/MIP.md):
 usage: devtoken.py --mip <tenant_id> <client_id> <out_file.json> [login_hint]
 One browser PKCE sign-in for Graph mail (Mail.ReadWrite), then the refresh token is redeemed (in memory only,
@@ -19,10 +23,15 @@ import base64, hashlib, http.server, json, os, secrets, subprocess, sys, urllib.
 argv = sys.argv[1:]
 mip = bool(argv) and argv[0] == "--mip"
 if mip: argv = argv[1:]
+mail_read = bool(argv) and argv[0] == "--mail-read"
+if mail_read: argv = argv[1:]
 tenant, client, out = argv[0:3]
 hint = argv[3] if len(argv) > 3 else None
 if mip:
     scopes = "https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.ReadWrite offline_access openid profile"
+elif mail_read:
+    scopes = "https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.Read " \
+             "https://graph.microsoft.com/MailboxSettings.Read openid profile"
 else:
     scopes = "https://graph.microsoft.com/User.Read https://graph.microsoft.com/Calendars.ReadWrite.Shared " \
              "https://graph.microsoft.com/InformationProtectionPolicy.Read offline_access openid profile"

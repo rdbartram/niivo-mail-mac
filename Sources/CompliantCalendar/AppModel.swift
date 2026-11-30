@@ -354,8 +354,10 @@ final class AppModel {
         trust.onEnforcementTick = { [weak self] in await self?.enforcementTick() }   // TRUST-WIRING
         // Unconfigured (release, no client ID): nothing to protect yet, so no vault and no Keychain either.
         trust.start(fixtures: useFixtures || !config.isConfigured)
-        // DEV ONLY: a Graph token obtained outside the app (scripts/devtoken.py, device-code flow). Lets us test
+        // DEV ONLY: a Graph token obtained outside the app (scripts/devtoken.py, auth-code + PKCE). Lets us test
         // against a real tenant before the bundle is signed with keychain entitlements. In-memory cache, no Keychain.
+        // Debug builds only: a release build never reads a token file (BACKLOG §17).
+        #if DEBUG
         if !forceFixtures, let path = ProcessInfo.processInfo.environment["CC_TOKEN_FILE"],
            let raw = try? String(contentsOfFile: path, encoding: .utf8) {
             let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -366,6 +368,7 @@ final class AppModel {
             alerts.start(self)
             return
         }
+        #endif
         if !useFixtures, !config.isConfigured {
             mode = .unconfigured   // release build without a client ID: SignInView explains, never sample data
             return

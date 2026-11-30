@@ -384,7 +384,7 @@ plus the best ideas from Superhuman, Spark, HEY, Mimestream, Apple Mail, Thunder
 | Handoff / iOS companion | Missing | P2 | Spark / Apple | Intune MAM exists on iOS (a natural second platform) |
 | Crash / diagnostics log without content | Done (UNVERIFIED by hand) | P1 | — | Audit log exists. 0.2: content-free local diagnostics (`DiagnosticsLog.swift`, `DiagnosticsWiring.swift`: MetricKit whitelist, signal / exception breadcrumb, 0600, rotated), Reveal / Copy in Settings |
 | Multiple windows (mail + calendar side by side) | Done | P0 | Outlook | |
-| Real-tenant probe tooling (mail) | Missing | P0 | — | Like `LiveWriteProbe`, read-only first |
+| Real-tenant probe tooling (mail) | Partial | P0 | — | Read-only probe built, **not yet run against a tenant**: `MailReadProbe` (`Sources/MailReadProbe`, `Sources/MailProbeKit`), one allow-list (GET `/me/…` + POST `/v1.0/me/getMailTips` only; PATCH/PUT/DELETE/other POST/`$batch`/`$value` refused before a request exists), query strings from `GraphQueryShapes` (MailCore), output = verdict + HTTP status + `error.code` + counts, never content. Self-tested against a stub (CoreSelfTest + `--self-check`). Token: `devtoken.py --mail-read`. How to run: docs/RELEASING.md "Mail read probe". Open: a live run; `$batch` shapes can't be probed read-only; send probe only after a go-ahead (P0 #2) |
 
 ---
 
@@ -448,7 +448,7 @@ First run on a second Mac: the notarised `niivo mail.app` copied over, same tena
 | Item | Status | Priority | Notes |
 |---|---|---|---|
 | Ship the tenant config with the app | Done (UNVERIFIED by hand) | P0 | `bundle.sh` writes `NiivoClientID` / `NiivoTenantID` (build.env or env) into Info.plist; `AppConfig.merged` (Auth.swift): bundle < `config.json` < env (`CC_CLIENT_ID` / `CC_TENANT_ID`). Unconfigured release → `.unconfigured` sign-in state (`AppModel.start`), not fixtures |
-| Strip demo/fixture data from release builds | Partial | P0 | Done: release never falls back to fixtures (`#if DEBUG` in `AppModel.start`; `--fixtures` DEBUG only); `bundle.sh` strips release executables. Open: fixture services still compile into release (core modules, per §17 plan), and `--theme-preview` / `--render-icon` (`ThemePreview.isRunning`) run on fixtures in release too |
+| Strip demo/fixture data from release builds | Done (fixture code still compiled in) | P0 | Release never falls back to fixtures (`#if DEBUG` in `AppModel.start`; `--fixtures` DEBUG only) and never reads a token file (`CC_TOKEN_FILE` dev path DEBUG only, 0.3); `bundle.sh` strips release executables and its ad-hoc message no longer says "fixtures only". Fixture services stay in release on purpose: `--theme-preview` / `--render-icon` (`ThemePreview.isRunning`, explicit flags only) render on them, and excluding them means `#if` across MailCore / CalendarCore / the app — not worth it. Bundled `OfficeMCP` keeps its explicit `--fixtures` (default) / `--token-file` switch. docs/RELEASING.md "Release builds and sample data" |
 | Sign-in / sign-up flow | Done (UNVERIFIED by hand) | P0 | A proper first-run screen: sign in, consent ("needs admin approval" explained, with a link for the admin), error states. Tenants without admin consent will show a consent prompt. `SignInViews.swift`: not-configured state (enter the client ID), ready to sign in, classified failures (admin approval with link, wrong organisation), never a raw AADSTS dump |
 | Onboarding | Done (UNVERIFIED by hand) | P1 | First-run steps for the main features: AI on/off (cloud vs local), local model download, signatures, delegated/shared mailboxes, notifications, offline window. `Onboarding.swift` steps: welcome, mailboxes, offline, notifications, AI (off / on-device / cloud where permitted), local models, voice, signatures (`OnboardingViews.swift`, `OnboardingModel.swift`) |
 | Local models: prompt to download, choose, manage | Partial | P1 | Triage/refine models should be offered (size, what they do), downloaded on consent, with options in Settings. niivo downloads no model by design (`OnboardingModel.swift`): Apple's on-device model is managed by macOS, a local OpenAI-compatible server manages its own. The onboarding Local models step explains and chooses; no download prompt |
@@ -495,7 +495,7 @@ Reconciled with the code on main at v0.2.0 (9956143). Facts below are from the c
 3. **Settings popover overflow.** Fixed in code: Settings is a sheet sized by `MailSettingsView.fit` (clamped to the
    host view and screen). No self-test found; it moves to the click-through list (#2), not a code fix.
 4. **Read-only real-tenant mail probe tool**, like `LiveWriteProbe` (calendar only, `Package.swift` depends on
-   CalendarCore). No mail probe exists. Read first; send only after a go-ahead (P0 #2).
+   CalendarCore). Built in 0.3 as `MailReadProbe` (read-only, not yet run live). Send only after a go-ahead (P0 #2).
 5. **Sync status / errors visible (offline, 429, CAE).** `SyncStatusRow` covers offline, throttled, sign-in required
    and CAE for mail. Open: calendar has no claims path (see #1), a 401 from `/me` at mail start still shows "needs
    consent", nothing tested against live throttling or revocation.
@@ -503,9 +503,8 @@ Reconciled with the code on main at v0.2.0 (9956143). Facts below are from the c
    `NiivoTenantID` < `config.json` < env; `scripts/bundle.sh` (default `CONFIG=release`) writes those keys from
    build.env / env and strips release executables. `AppModel.start` (~line 342): under `#if DEBUG`, `--fixtures` or a
    missing client ID uses fixtures; in release only `ThemePreview.isRunning` (`--theme-preview` / `--render-icon`)
-   does, and an unconfigured release lands on `.unconfigured`. Still open: fixture services compile into release;
-   the `CC_TOKEN_FILE` dev-token path sits outside `#if DEBUG`; `bundle.sh`'s ad-hoc branch still says "fixtures only",
-   which is stale for a release build (it now goes to sign-in, where MSAL's keychain cache fails without entitlements).
+   does, and an unconfigured release lands on `.unconfigured`. 0.3: `CC_TOKEN_FILE` moved under `#if DEBUG`,
+   `bundle.sh`'s ad-hoc message corrected; fixture services stay compiled in for `--theme-preview` (see §17 row).
 
 **Add candidates**
 - AI context panel beside the reader and composer (P0, Partial: core done, no passive side panel; §11).
