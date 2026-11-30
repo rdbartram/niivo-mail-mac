@@ -142,6 +142,14 @@ The existing keys stay unchanged:
 - ⌘K, ⌘/, ⌘, and ⌘R
 - ⌃⌘1/2 and ⌃⌘L
 
+**Context panel (0.3, docs/CONTEXT-PANEL-PLAN.md).** Beside the reader and the main window's composers a passive
+panel lists related threads, people, open asks & promises and files. It makes no model call and adds nothing to any
+prompt: it reads StoryHub's single `related()` snapshot (the AI context pack keeps its own `relatedForAI` with the
+stricter `aiRelatedMin`), PeopleHistory, the promises ledger and cached attachment names. Each row passes
+`ContextPanelRules.display` (redactDetails → hidden; private, unknown label, watermark / capture protection,
+encryption → metadata only; never a snippet or attachment text), the panel's merged policy joins
+`MailModel.screenPolicy`, and its memory is dropped on lock, sign-out and wipe.
+
 ## Agent: tools + context pack (round 3)
 
 The assistant searches the mailbox itself instead of being handed a few messages, and every request carries a small

@@ -56,6 +56,19 @@ Tenant-behaviour items (Graph shapes, MailTips fields, delta, invite `$select`�
 - [ ] VoiceOver on rows, actions and the reader; full keyboard navigation sidebar ↔ list ↔ reader ↔ composer
 - [ ] Increase Contrast; DE / FR / IT UI (switch the system language, look for English left-overs)
 
+## Context panel (10 min)
+- [ ] niivo, pane right: third column beside the reader; drag its handle (240–380 pt); pane bottom: panel right of the reader; pane off: none
+- [ ] Classic theme: trailing column beside the reader (HStack fallback, not `.inspector`); toolbar toggle; composer sheet ≥ 860 pt gets the column
+- [ ] View ▸ Show / Hide Context Panel ⌥⌘I, the reader capsule button, Settings → Layout toggle; quit and relaunch keeps the setting
+- [ ] Fast J/K through 20 mails: no flicker, no beachball; Related strip in the reader hides while the panel lists Related
+- [ ] A related member with a watermark / capture-protected label: row shows "Protected message" + date only, screenshot shows the panel shielded
+- [ ] Private, Highly Confidential, unknown-label and delegated-private seeds: locked / "aren't worked out" notes, no sender or subject leaks
+- [ ] Composer: inline reply shows related(original) + recipient people; new mail shows recent conversations with the first To person; pop-out composer shows only the "main window only" hint
+- [ ] Done on a promise from the panel closes it everywhere; clicking a promise / file opens its source message
+- [ ] Narrow window (reader < 520 pt): 28 pt rail, click expands the panel as an overlay
+- [ ] Settings export with the panel off, import on a Mac with it on (and an old export without the field)
+- [ ] DE / FR / IT at 240 pt: no clipped section titles; perf on a real mailbox (`[Context] … ms=` and `context.build` in the log)
+
 ## Needs a second person or a special set-up
 - Message recall (beta, off by default): recall a mail sent to a colleague
 - Protected (MIP) mail and its attachments; protected meeting invites; label applied on send shows in Outlook
