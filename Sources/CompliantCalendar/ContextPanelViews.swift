@@ -67,7 +67,8 @@ final class ContextPanelHub {
     /// What the panel is about right now in the main window (nil = nothing to show).
     static func seed(mail: MailModel, brand: Bool) -> Seed? {
         let story = StoryHub.shared
-        let gen = "\(story.generation)|\(mail.ai.promises.open.count)"
+        // Compliance fingerprint (as PromisesModel.configKey): a label policy sync rebuilds instead of reusing a cached row.
+        let gen = "\(story.generation)|\(mail.ai.promises.open.count)|\(mail.compliance.availableLabels().count)|\(mail.compliance.isPolicySynced)"
         if let c = mail.composer, !brand || ComposeHost.shared.placement == .inline {   // classic: the composer sheet
             let recips = Array((c.to + c.cc).prefix(ContextPanelBuilder.maxPeopleComposer))
             let rh = recips.map { $0.address.lowercased() }.joined(separator: ",").hashValue

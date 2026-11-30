@@ -87,8 +87,8 @@ func runContextPanelTests() async {
         check(s.contains("ENCSENDER") && !s.contains("ENCSUBJ") && !s.contains("ENCFILE"), "no-leak: encrypted → sender, no subject / files")
         check(!["WMSUBJ", "WMSENDER", "WMFILE"].contains(where: s.contains), "no-leak: watermark / capture → date only")
         check(!["HIDSUBJ", "HIDSENDER", "HIDFILE", "r-hid", "hidden-corp"].contains(where: s.contains), "no-leak: redactDetails → nothing at all")
-        check(snap.related.count == ContextPanelBuilder.maxRelated && snap.related.allSatisfy { $0.messageId != "r-hid" }
-              && snap.relatedTotal == 6 && snap.hiddenCount == 1, "related: ≤ 5 rows, hidden not counted (total \(snap.relatedTotal), hidden \(snap.hiddenCount))")
+        check(snap.related.count == 6 && snap.related.allSatisfy { $0.messageId != "r-hid" }
+              && snap.relatedTotal == 6 && snap.hiddenCount == 1, "related: every non-hidden row held for Show all, hidden not counted (total \(snap.relatedTotal), hidden \(snap.hiddenCount))")
     }
 
     // 3. Locked seed.
@@ -215,10 +215,10 @@ func runContextPanelTests() async {
         let reply = ContextPanelBuilder.build(ContextPanelInput(mode: .composerReply, seed: item(seed),
                                                                recipients: [EmailAddress(name: "Anna", address: "anna@fabrikam.example")],
                                                                related: related, ownAddresses: [me], now: base))
-        check(reply.related.count == 5 && reply.people.map(\.address) == ["anna@fabrikam.example"], "composer reply: related(original), people = tokens")
+        check(reply.related.count == 6 && reply.people.map(\.address) == ["anna@fabrikam.example"], "composer reply: related(original), people = tokens")
         let recent = (0..<5).map { i in item(mk("n\(i)", subject: "Recent \(i)", from: "dan@contoso.example", day: Double(i))) }
         let new = ContextPanelBuilder.build(ContextPanelInput(mode: .composerNew, seed: nil, related: recent, now: base))
-        check(new.related.count == ContextPanelBuilder.maxRecentNew && new.state == .ready && new.policy == .open, "composer new: ≤ 3 recent conversations, no seed")
+        check(new.related.count == 5 && new.relatedTotal == 5 && new.state == .ready && new.policy == .open, "composer new: recent conversations (3 shown, Show all 5), no seed")
     }
 
     // 11. Layout hosts + collapse.
@@ -255,7 +255,7 @@ func runContextPanelTests() async {
               "states: not indexed / stories off keep people + files")
         let withRows = ContextPanelBuilder.build(ContextPanelInput(mode: .reader, seed: item(seed), related: [item(rFull)], relatedNote: .storiesOff, now: base))
         check(withRows.relatedNote == nil, "note only when Related is empty")
-        check(snap.logLine(ms: 3) == "[Context] related=5 people=3 promises=0 files=3 hidden=1 ms=3", "log line: counts only")
+        check(snap.logLine(ms: 3) == "[Context] related=6 people=3 promises=0 files=3 hidden=1 ms=3", "log line: counts only")
     }
 
     // 14. l10n: new keys are in the catalog with DE / FR / IT (the full check is L10n02Tests).

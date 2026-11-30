@@ -199,8 +199,11 @@ public struct ContextPanelSnapshot: Sendable, Hashable {
 // MARK: - Builder
 
 public enum ContextPanelBuilder {
+    /// Rows shown before "Show all N".
     public static let maxRelated = 5
     public static let maxRecentNew = 3
+    /// Rows held in the snapshot (StoryHub fetches 8): "Show all" lists these; the policy covers all of them.
+    public static let maxRelatedHeld = 8
     public static let maxPeopleReader = 4      // sender + 3 To/Cc
     public static let maxPeopleComposer = 4
     public static let maxPromises = 5
@@ -218,7 +221,6 @@ public enum ContextPanelBuilder {
         }
 
         // 1. Related.
-        let limit = input.mode == .composerNew ? maxRecentNew : maxRelated
         if let d = seedDisplay, !d.isFull {
             snap.relatedNote = .seedProtected
             snap.hiddenCount += input.related.filter(\.display.isHidden).count
@@ -231,7 +233,7 @@ public enum ContextPanelBuilder {
                 let d = item.display
                 if d.isHidden { snap.hiddenCount += 1; continue }
                 shown += 1
-                guard snap.related.count < limit else { continue }
+                guard snap.related.count < maxRelatedHeld else { continue }
                 let m = item.message
                 snap.related.append(ContextRelatedRow(
                     messageId: m.id, mailbox: item.mailbox, date: m.received, display: d,
