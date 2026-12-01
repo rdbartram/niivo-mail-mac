@@ -30,10 +30,31 @@ public struct LabelReading: Sendable, Equatable {
     public static let none = LabelReading(labelId: nil, origin: nil)
 }
 
+/// The tenant a label is read against (MULTI-ACCOUNT-PLAN step 1, ACCOUNTS.md A9). Always passed explicitly: there is
+/// no process-wide default, so account B's labels can never be read against account A's tenant.
+/// `.none` (tenant missing/unknown) fails closed: the first enabled label is kept (`.tenantUnknown`), so an id outside
+/// our tree reads as an unknown label (restricted) — never as unlabelled, which a wrong tenant ("foreign") would give.
+public enum LabelScope: Sendable, Hashable {
+    case tenant(String)
+    case none
+
+    /// nil / empty → `.none`; otherwise the normalised tenant id.
+    public init(_ tenant: String?) {
+        let t = tenant.map(MIPMetadata.normaliseTenant) ?? ""
+        self = t.isEmpty ? .none : .tenant(t)
+    }
+
+    /// The tenant id, nil for `.none`.
+    public var tenantId: String? {
+        if case .tenant(let t) = self { return t }
+        return nil
+    }
+}
+
 extension MIPMetadata {
     /// Parses `MSIP_Label_<guid>_Enabled=true; MSIP_Label_<guid>_SiteId=<tenant>; …` with provenance.
     /// Our tenant's label wins; then a label without SiteId; foreign labels are never returned.
-    public static func read(_ raw: String?, homeTenant: String? = homeTenantId) -> LabelReading {
+    public static func read(_ raw: String?, scope: LabelScope) -> LabelReading {
         guard let raw, !raw.isEmpty else { return .none }
         var enabled: [String] = [], site: [String: String] = [:], bits: [String: Int] = [:]
         for part in raw.split(separator: ";") {
@@ -48,7 +69,7 @@ extension MIPMetadata {
             if field == "contentbits" { bits[guid] = Int(value) ?? Int(value.replacingOccurrences(of: "0x", with: ""), radix: 16) }
         }
         guard !enabled.isEmpty else { return .none }
-        guard let home = homeTenant.map(normaliseTenant), !home.isEmpty else {
+        guard let home = LabelScope(scope.tenantId).tenantId else {
             return LabelReading(labelId: enabled[0], origin: .tenantUnknown)
         }
         if let ours = enabled.first(where: { site[$0] == home }) { return LabelReading(labelId: ours, origin: .home) }

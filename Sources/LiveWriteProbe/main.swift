@@ -7,7 +7,7 @@ import CalendarCore
 let tokenPath = ProcessInfo.processInfo.environment["CC_TOKEN_FILE"] ?? ""
 guard let token = try? String(contentsOfFile: tokenPath, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty
 else { print("set CC_TOKEN_FILE"); exit(2) }
-let svc = GraphCalendarService(token: { token })
+let svc = GraphCalendarService(token: { token }, labelScope: LabelScope(MIPMetadata.tenantId(fromAccessToken: token)))
 var created: [String] = []
 var ok = 0, bad = 0
 @MainActor func report(_ pass: Bool, _ msg: String) { print(pass ? "  ✓ \(msg)" : "  ✗ \(msg)"); if pass { ok += 1 } else { bad += 1 } }

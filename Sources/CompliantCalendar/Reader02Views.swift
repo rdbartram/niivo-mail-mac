@@ -288,7 +288,7 @@ final class ReadReceiptModel {
         let settings = purview.settings
         guard let d = ReadReceipts.labelled(ReadReceipts.draft(for: r.header, policy: r.policy, readAt: Date(), me: mail.me?.address),
                                             decision: decision,
-                                            header: { PurviewPolicy.stampDisabled ? nil : PurviewPolicy.header(labelId: $0, privileged: false, setAt: Date(), settings: settings) })
+                                            header: { PurviewPolicy.stampDisabled ? nil : PurviewPolicy.header(labelId: $0, privileged: false, setAt: Date(), settings: settings, tenant: purview.accountTenant) })
         else { return }
         sending.insert(id)
         markHandled(id, store: store)   // once per message, even if sending fails (no retry loop on every open)
@@ -363,9 +363,10 @@ enum EMLViewer {
     static func open(_ url: URL, app: AppModel) {
         guard url.isFileURL, !app.trust.hidesContent else { return }
         let scoped = url.startAccessingSecurityScopedResource()
+        let labelScope = LabelScope(app.auth?.tenantId)   // the signed-in account's tenant (MULTI-ACCOUNT-PLAN step 1)
         Task { @MainActor in
             let result: Result<EMLDocument, Error> = await Task.detached(priority: .userInitiated) {
-                Result { try EMLReader.read(url: url) }
+                Result { try EMLReader.read(url: url, scope: labelScope) }
             }.value
             if scoped { url.stopAccessingSecurityScopedResource() }
             guard !app.trust.hidesContent else { return }

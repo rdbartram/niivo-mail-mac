@@ -62,7 +62,7 @@ func runCalendarAuthTests() async {
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphCalendarService(token: { st.token() }, session: URLSession(configuration: cfg))
+    let svc = GraphCalendarService(token: { st.token() }, session: URLSession(configuration: cfg), labelScope: .none)
     let prim = CalendarInfo(id: "prim", name: "Calendar", ownerName: "You", ownerAddress: "you@x", mailboxPath: "/me",
                             access: .own, canEdit: true, hexColor: nil, isDefault: true)
     let body = try! JSONSerialization.data(withJSONObject: ["subject": "Queued while revoked"])

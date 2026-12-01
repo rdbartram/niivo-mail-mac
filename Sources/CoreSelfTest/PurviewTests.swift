@@ -88,7 +88,7 @@ struct StubLabelPolicyProvider: LabelPolicyProvider {
     let p = "MSIP_Label_\(conf.id)_"
     let expected = "\(p)Enabled=true; \(p)SetDate=2023-11-14T22:13:20+0000; \(p)Method=Privileged; \(p)SiteId=\(tid); \(p)ContentBits=0"
     check(md?.headerValue == expected, "msip_labels: Enabled, SetDate, Method, SiteId, ContentBits; \"; \"-delimited, lower-case ids")
-    check(MIPMetadata.activeLabelId(in: md?.headerValue ?? "", homeTenant: tid) == conf.id, "stamp round-trips through the reader's parser")
+    check(MIPMetadata.activeLabelId(in: md?.headerValue ?? "", scope: LabelScope(tid)) == conf.id, "stamp round-trips through the reader's parser")
     check(LabelMetadata.build(labelId: conf.id, tenantId: tid, privileged: false, setDate: at)?.headerValue.contains("Method=Standard") == true,
           "default label stamps Method=Standard")
     check(LabelMetadata.build(labelId: conf.id, tenantId: nil, privileged: true, setDate: at) == nil,
@@ -145,7 +145,7 @@ struct StubLabelPolicyProvider: LabelPolicyProvider {
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: .none)
     let lid = "22222222-2222-2222-2222-222222222222", tid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     let header = LabelMetadata.build(labelId: lid, tenantId: tid, privileged: true, setDate: Date(timeIntervalSince1970: 0))!.headerValue
     func posted(_ d: MailDraft) async -> [String: Any]? {
@@ -184,7 +184,7 @@ struct StubLabelPolicyProvider: LabelPolicyProvider {
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: .none)
     let lid = "22222222-2222-2222-2222-222222222222"
     var d = MailDraft(to: [EmailAddress(name: "A", address: "a@example.com")], subject: "s", labelId: lid)
     d.labelHeader = LabelMetadata.build(labelId: lid, tenantId: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", privileged: true,

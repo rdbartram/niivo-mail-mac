@@ -87,7 +87,7 @@ func runReader02Tests() async {
     --mix--
     """.replacingOccurrences(of: "\n", with: "\r\n")
     do {
-        let d = try EMLReader.parse(Data(eml.utf8))
+        let d = try EMLReader.parse(Data(eml.utf8), scope: .none)
         check(d.from == "Jürgen Müller <sender@contoso.example>", "eml: RFC 2047 base64 From (\(d.from))")
         check(d.subject == "Grüße aus Zürich", "eml: RFC 2047 Q words, mixed charsets, joined (\(d.subject))")
         check(d.html?.contains("HTML body") == true && d.html?.contains("ATTACHED PAGE") == false && d.html?.contains("INNER BODY") == false,
@@ -111,23 +111,23 @@ func runReader02Tests() async {
     let rpmsg = "Subject: s\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nThis message is protected\r\n--b\r\nContent-Type: application/x-microsoft-rpmsg-message\r\nContent-Disposition: attachment; filename=message.rpmsg\r\n\r\nxx\r\n--b--"
     do {
         let eng = CachedLabelPolicyEngine(labels: FixtureCalendarService.labels, synced: true)
-        let t = try EMLReader.parse(Data(tagged.utf8))
+        let t = try EMLReader.parse(Data(tagged.utf8), scope: .none)
         check(t.label.labelId == label.lowercased() || t.label.labelId == label, "eml: msip_labels read")
         if case .labeled = EMLReader.policy(t, engine: eng).labelState {} else { check(false, "eml: own label goes through the engine") }
         check(!EMLReader.mayShowBody(EMLReader.policy(t, engine: nil)), "eml: labelled file without a label engine fails closed")
-        let f = try EMLReader.parse(Data(foreign.utf8))
+        let f = try EMLReader.parse(Data(foreign.utf8), scope: .none)
         check(!EMLReader.mayShowBody(EMLReader.policy(f, engine: eng)), "eml: another tenant's label → body not shown (\(String(describing: f.label.origin)))")
-        let s = try EMLReader.parse(Data(smime.utf8))
+        let s = try EMLReader.parse(Data(smime.utf8), scope: .none)
         check(s.isEncrypted && s.html == nil && s.text == nil && !EMLReader.mayShowBody(EMLReader.policy(s, engine: eng)), "eml: S/MIME envelope → headers only")
-        let r = try EMLReader.parse(Data(rpmsg.utf8))
+        let r = try EMLReader.parse(Data(rpmsg.utf8), scope: .none)
         check(r.isEncrypted && !EMLReader.mayShowBody(EMLReader.policy(r, engine: eng)), "eml: rpmsg payload → protected")
     } catch { check(false, "eml label/encryption cases threw \(error)") }
-    check((try? EMLReader.parse(Data())) == nil, "eml: empty file refused")
-    check((try? EMLReader.parse(Data(repeating: 0x41, count: EMLReader.maxBytes + 1))) == nil, "eml: over the size cap refused")
-    check((try? EMLReader.parse(Data("no headers here at all".utf8))) == nil, "eml: not a message → refused")
+    check((try? EMLReader.parse(Data(), scope: .none)) == nil, "eml: empty file refused")
+    check((try? EMLReader.parse(Data(repeating: 0x41, count: EMLReader.maxBytes + 1), scope: .none)) == nil, "eml: over the size cap refused")
+    check((try? EMLReader.parse(Data("no headers here at all".utf8), scope: .none)) == nil, "eml: not a message → refused")
     var deep = "Content-Type: text/plain\r\n\r\nx"
     for i in 0..<(SMIME.maxDepth + 3) { deep = "Content-Type: multipart/mixed; boundary=d\(i)\r\n\r\n--d\(i)\r\n\(deep)\r\n--d\(i)--" }
-    check((try? EMLReader.parse(Data(("Subject: s\r\n" + deep).utf8))) == nil, "eml: nesting cap")
+    check((try? EMLReader.parse(Data(("Subject: s\r\n" + deep).utf8), scope: .none)) == nil, "eml: nesting cap")
     check(EMLReader.decodeHeader("=?bogus?X?abc?= plain") == "=?bogus?X?abc?= plain", "eml: unknown encoding kept as text")
 
     // 3. Forward as attachment
@@ -157,7 +157,7 @@ func runReader02Tests() async {
     // Graph: item POST, then the .eml fallback on a 400; read receipt flag in the draft.
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: .none)
     let refuse = Once()
     MailStub.handler = { req, _ in
         let path = req.url!.path, m = req.httpMethod ?? "GET"

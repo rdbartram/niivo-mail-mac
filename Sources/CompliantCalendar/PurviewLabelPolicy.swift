@@ -20,6 +20,10 @@ final class PurviewPolicy {
     static var stampDisabled: Bool { UserDefaults.standard.bool(forKey: stampDisabledKey) }
 
     private(set) var settings: LabelPolicySettings = .graphFallback
+    /// ACCOUNTS-HOOK: tenant of the open (signed-in) account, stamped into msip_labels SiteId. Set only by
+    /// AppModel.goLive, next to the MIPMetadata tenant write; nil in fixture mode (→ `settings.tenantId`, as before).
+    /// Step 3 makes this per account.
+    var accountTenant: String?
     /// Short, content-free state for Settings / diagnostics.
     private(set) var status = "Graph label list (no policy SDK)"
     var provider: (any LabelPolicyProvider)?
@@ -140,11 +144,13 @@ final class PurviewPolicy {
     func header(for c: ComposerState) -> String? {
         guard let id = c.labelId, !Self.stampDisabled else { return nil }
         let s = state(c)
-        return Self.header(labelId: id, privileged: !s.isDefault, setAt: s.setAt, settings: settings)
+        return Self.header(labelId: id, privileged: !s.isDefault, setAt: s.setAt, settings: settings, tenant: accountTenant)
     }
 
-    nonisolated static func header(labelId: String, privileged: Bool, setAt: Date, settings: LabelPolicySettings) -> String? {
-        LabelMetadata.build(labelId: labelId, tenantId: MIPMetadata.homeTenantId ?? settings.tenantId,   // ACCOUNTS-HOOK: the open account's tenant
+    /// `tenant`: the open account's tenant (explicit, MULTI-ACCOUNT-PLAN step 1); falls back to the policy SDK's.
+    nonisolated static func header(labelId: String, privileged: Bool, setAt: Date, settings: LabelPolicySettings,
+                                   tenant: String?) -> String? {
+        LabelMetadata.build(labelId: labelId, tenantId: tenant ?? settings.tenantId,   // ACCOUNTS-HOOK: the open account's tenant
                             privileged: privileged, setDate: setAt)?.headerValue
     }
 
@@ -158,7 +164,7 @@ final class PurviewPolicy {
         guard let provider, settings.source == .mipPolicy else { return }
         let label = c.labelId, baseline = s.baseline, justification = needsJustification(c) ? s.justification : nil
         let privileged = !s.isDefault
-        let old = baseline.flatMap { b in Self.header(labelId: b, privileged: true, setAt: Date(), settings: settings) }
+        let old = baseline.flatMap { b in Self.header(labelId: b, privileged: true, setAt: Date(), settings: settings, tenant: accountTenant) }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: Self.commitDelay * 1_000_000_000)
             guard s.pendingCommit else { return }   // undone

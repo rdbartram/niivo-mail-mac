@@ -53,7 +53,7 @@ func runMailFolderTests() async {
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: .none)
     func reqs() -> [MailStub.Captured] { MailStub.captured() }
     func clear() { MailStub.lock.withLock { MailStub.log.removeAll() } }
     do {

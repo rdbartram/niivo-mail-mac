@@ -270,10 +270,8 @@ public enum AccountAuthError: Equatable, Sendable {
 
 // MARK: - Per-account label tenant (ACCOUNTS.md A9)
 
-extension MIPMetadata {
-    /// The tenant a service parses labels against: the account's own tenant when the service belongs to an account,
-    /// otherwise the default account's (the compatibility shim). A non-default account must always pass its tenant.
-    public static func tenant(forAccount accountTenant: String?) -> String? {
-        accountTenant?.lowercased() ?? homeTenantId
-    }
+extension LabelScope {
+    /// The scope an account's services parse labels against: that account's own tenant, never another account's and
+    /// never a process-wide default (MULTI-ACCOUNT-PLAN step 1). No tenant on record → `.none` (fails closed).
+    public init(account: Account) { self.init(account.tenantId) }
 }

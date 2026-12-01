@@ -210,7 +210,7 @@ func runMailboxGroupsTests() async {
         default: return (404, [:], #"{"error":{"code":"NotFound"}}"#)
         }
     }
-    let gsvc = GraphGroupsService(readToken: { "r" }, writeToken: { "w" }, session: session)
+    let gsvc = GraphGroupsService(readToken: { "r" }, writeToken: { "w" }, session: session, labelScope: .none)
     let engine = mailEngine()
     do {
         let groups = try await gsvc.myGroups()

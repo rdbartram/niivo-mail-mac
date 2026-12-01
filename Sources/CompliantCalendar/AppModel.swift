@@ -261,7 +261,7 @@ final class AppModel {
                                  keys: { try keyring.mailKeys(account: account) },
                                  shared: auth.ownsConfiguredMailboxes ? config.sharedMailboxes ?? [] : [],   // ACCOUNTS-HOOK
                                  delegated: auth.ownsConfiguredMailboxes ? config.delegatedMailboxes ?? [] : [],
-                                 maxWindowDays: days, tenant: auth.tenantId)
+                                 maxWindowDays: days, labelScope: LabelScope(auth.tenantId))
         default: break
         }
     }
@@ -361,7 +361,8 @@ final class AppModel {
         if !forceFixtures, let path = ProcessInfo.processInfo.environment["CC_TOKEN_FILE"],
            let raw = try? String(contentsOfFile: path, encoding: .utf8) {
             let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            let svc = GraphCalendarService(token: { token }, delegatedMailboxes: config.delegatedMailboxes ?? [])
+            // The global tenant was never set on this path: labels read fail-closed, as before.
+            let svc = GraphCalendarService(token: { token }, delegatedMailboxes: config.delegatedMailboxes ?? [], labelScope: .none)
             open(service: svc, key: SymmetricKey(size: .bits256), url: nil)
             mode = .live
             await syncNow()
@@ -455,12 +456,13 @@ final class AppModel {
         // Home account id is "<oid>.<tid>": the tenant decides which msip_labels are ours.
         // ACCOUNTS-HOOK: one live session at a time, so the shim follows the active account; the services also carry
         // the tenant explicitly (docs/ACCOUNTS.md A9).
-        MIPMetadata.homeTenantId = auth.tenantId
+        MIPMetadata.homeTenantId = auth.tenantId   // write-only since MULTI-ACCOUNT-PLAN step 1 (no label reads it)
+        PurviewPolicy.shared.accountTenant = auth.tenantId   // msip_labels stamp SiteId (was read from the global)
         if let id = auth.account?.homeAccountId?.identifier { Auth.activeAccountId = id }
         let svc = GraphCalendarService(token: { try await auth.token() },
                                        delegatedMailboxes: auth.ownsConfiguredMailboxes ? config.delegatedMailboxes ?? [] : [],
                                        scopedToken: { scope in try await auth.token(for: scope) },
-                                       accountTenant: auth.tenantId)
+                                       labelScope: LabelScope(auth.tenantId))
         if trust.keyring == nil { trust.keyring = CacheKeyring.system() }  // after Auth set KeychainCacheKey.accessGroup
         service = svc
         mode = .live
@@ -1047,7 +1049,8 @@ final class AppModel {
         if editorOriginal == nil {   // PURVIEW-HOOK: new meeting label gate + msip_labels stamp
             if let b = PurviewPolicy.shared.meetingBlock(labelId: d.labelId, tree: compliance.labelTree()) { writeError = b.message; return }
             d.labelHeader = d.labelId.flatMap { PurviewPolicy.header(labelId: $0, privileged: true, setAt: Date(),
-                                                                     settings: PurviewPolicy.shared.settings) }
+                                                                     settings: PurviewPolicy.shared.settings,
+                                                                     tenant: PurviewPolicy.shared.accountTenant) }
             if PurviewPolicy.stampDisabled { d.labelHeader = nil }
         }
         let original = editorOriginal, scope = editorScope
@@ -1167,7 +1170,8 @@ extension AppModel {
     func stampFocusLabel(_ plan: inout FocusBlockPlan) -> String? {
         plan.labelId = PurviewPolicy.shared.defaultMeetingLabelId
         if let b = PurviewPolicy.shared.meetingBlock(labelId: plan.labelId, tree: compliance.labelTree()) { return b.message }
-        plan.labelHeader = plan.labelId.flatMap { PurviewPolicy.header(labelId: $0, privileged: true, setAt: Date(), settings: PurviewPolicy.shared.settings) }
+        plan.labelHeader = plan.labelId.flatMap { PurviewPolicy.header(labelId: $0, privileged: true, setAt: Date(), settings: PurviewPolicy.shared.settings,
+                                                                                                 tenant: PurviewPolicy.shared.accountTenant) }
         if PurviewPolicy.stampDisabled { plan.labelHeader = nil }
         return nil
     }

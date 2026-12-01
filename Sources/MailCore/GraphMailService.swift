@@ -33,9 +33,8 @@ public final class GraphMailService: MailService, @unchecked Sendable {
     /// Default initial window when `since` is nil.
     public let defaultWindowDays: Int
     /// ACCOUNTS-HOOK: the owning account's tenant. Labels are parsed against it, never against another account's
-    /// (docs/ACCOUNTS.md A9). nil = default account → the `MIPMetadata.homeTenantId` shim.
-    public let accountTenant: String?
-    var labelTenant: String? { MIPMetadata.tenant(forAccount: accountTenant) }
+    /// (docs/ACCOUNTS.md A9). Required, no process-wide fallback (MULTI-ACCOUNT-PLAN step 1).
+    public let labelScope: LabelScope
     let lock = NSLock()
     var snoozedFolder: [String: String] = [:]
     /// Mailbox → well-known folder ids from the last `folders(mailbox:)` (folder CRUD refuses them).
@@ -62,8 +61,8 @@ public final class GraphMailService: MailService, @unchecked Sendable {
     static let expandLabelOnly = "singleValueExtendedProperties($filter=id eq '\(labelProp)')"
 
     public init(token: @escaping TokenProvider, session: URLSession = .shared, throttle: ThrottleMonitor? = nil,
-                writeLabelProperty: Bool = false, defaultWindowDays: Int = 90, accountTenant: String? = nil) {
-        self.accountTenant = accountTenant?.lowercased()
+                writeLabelProperty: Bool = false, defaultWindowDays: Int = 90, labelScope: LabelScope) {
+        self.labelScope = labelScope
         self.token = token; self.session = session; self.throttle = throttle
         self.writeLabelProperty = writeLabelProperty; self.defaultWindowDays = defaultWindowDays
     }
@@ -136,7 +135,7 @@ public final class GraphMailService: MailService, @unchecked Sendable {
                 if m.removed != nil { removed.append(m.id); continue }
                 // Delta can return an item with only some properties (seen live: no receivedDateTime → shown as 1970).
                 if m.receivedDateTime == nil && m.sentDateTime == nil { partial.append(m.id); continue }
-                if let mm = m.toModel(defaultFolder: folder.id, tenant: labelTenant) { ups.append(mm) }
+                if let mm = m.toModel(defaultFolder: folder.id, scope: labelScope) { ups.append(mm) }
             }
             if let n = page.nextLink, let u = URL(string: n) { next = u; continue }
             ups += await fetchFull(partial, mailbox: folder.mailbox, defaultFolder: folder.id)
@@ -159,7 +158,7 @@ public final class GraphMailService: MailService, @unchecked Sendable {
             else { continue }
             for r in resp.responses where r.status == 200 {
                 guard let m = r.body, m.receivedDateTime != nil || m.sentDateTime != nil,
-                      let mm = m.toModel(defaultFolder: defaultFolder, tenant: labelTenant) else { continue }
+                      let mm = m.toModel(defaultFolder: defaultFolder, scope: labelScope) else { continue }
                 out.append(mm)
             }
         }
@@ -186,7 +185,7 @@ public final class GraphMailService: MailService, @unchecked Sendable {
                 guard let n = Int(r.id), n < chunk.count, let i = at[chunk[n]] else { continue }
                 let props = r.body?.singleValueExtendedProperties ?? []
                 let probe = GMMessage(id: chunk[n], singleValueExtendedProperties: props)
-                msgs[i].applyLabel(probe.labelReading(tenant: labelTenant))
+                msgs[i].applyLabel(probe.labelReading(scope: labelScope))
                 msgs[i].isPrivate = probe.privateFromProps
             }
         }
@@ -198,7 +197,7 @@ public final class GraphMailService: MailService, @unchecked Sendable {
         // can be skipped (Graph has no id tiebreak); acceptable for history paging.
         if let before { q["$filter"] = "receivedDateTime lt \(Self.iso(before.received))" }
         let page: GMPage<GMMessage> = try await get(url("\(p(folder.mailbox))/mailFolders/\(folder.id)/messages", q), mailbox: folder.mailbox)
-        return page.value.compactMap { $0.toModel(defaultFolder: folder.id, tenant: labelTenant) }
+        return page.value.compactMap { $0.toModel(defaultFolder: folder.id, scope: labelScope) }
     }
 
     public func message(id: String, mailbox: String) async throws -> MailMessage {
@@ -207,7 +206,7 @@ public final class GraphMailService: MailService, @unchecked Sendable {
             // UNVERIFIED: two $expand clauses (attachments + extended property) in one request.
             "$expand": "attachments($select=id,name,contentType,size,isInline),\(Self.expandLabel)",
         ]), mailbox: mailbox, prefer: [#"outlook.body-content-type="html""#])
-        guard let mm = m.toModel(defaultFolder: "", tenant: labelTenant) else { throw MailServiceError.http(500, "bad message") }
+        guard let mm = m.toModel(defaultFolder: "", scope: labelScope) else { throw MailServiceError.http(500, "bad message") }
         return mm
     }
 
@@ -218,7 +217,7 @@ public final class GraphMailService: MailService, @unchecked Sendable {
         func move(_ dest: String) async throws -> MailMessage? {
             // move returns the message in the destination folder — its id can change; callers re-key on it.
             let m: GMMessage = try await send(url("\(item)/move"), method: "POST", mailbox: mailbox, json: ["destinationId": dest])
-            return m.toModel(defaultFolder: dest, tenant: labelTenant)
+            return m.toModel(defaultFolder: dest, scope: labelScope)
         }
         switch action {
         case .markRead(let b): return try await patch(item, ["isRead": b], mailbox: mailbox)
@@ -233,7 +232,7 @@ public final class GraphMailService: MailService, @unchecked Sendable {
 
     private func patch(_ path: String, _ body: [String: Any], mailbox: String) async throws -> MailMessage? {
         let m: GMMessage = try await send(url(path), method: "PATCH", mailbox: mailbox, json: body)
-        return m.toModel(defaultFolder: "", tenant: labelTenant)
+        return m.toModel(defaultFolder: "", scope: labelScope)
     }
 
     /// Top-level "Snoozed" folder under msgfolderroot (POST /mailFolders creates at the root).
@@ -312,7 +311,7 @@ public final class GraphMailService: MailService, @unchecked Sendable {
             let _: GMEmpty? = try? await send(url("\(mbPath)/messages/\(created.id)"), method: "DELETE", mailbox: mailbox, json: nil)
             throw error
         }
-        guard var m = created.toModel(defaultFolder: "", tenant: labelTenant) else { throw MailServiceError.http(500, "bad draft") }
+        guard var m = created.toModel(defaultFolder: "", scope: labelScope) else { throw MailServiceError.http(500, "bad draft") }
         if m.labelId == nil, let l = draft.labelId { m.labelId = l; m.labelOrigin = .home }   // our own stamp
         return m
     }
@@ -375,7 +374,7 @@ public final class GraphMailService: MailService, @unchecked Sendable {
             uploaded[a.id] = sid
             lock.withLock { draftUploads[id, default: [:]][a.id] = sid }
         }
-        guard var m = updated.toModel(defaultFolder: "", tenant: labelTenant) else { throw MailServiceError.http(500, "bad draft") }
+        guard var m = updated.toModel(defaultFolder: "", scope: labelScope) else { throw MailServiceError.http(500, "bad draft") }
         if m.labelId == nil, let l = draft.labelId { m.labelId = l; m.labelOrigin = .home }   // our own stamp
         return m
     }
@@ -417,7 +416,7 @@ public final class GraphMailService: MailService, @unchecked Sendable {
             // them unlabelled); if Graph rejects the combination, fall back to a $batch label fetch per hit.
             "$search": "\"\(escaped)\"", "$select": Self.select, "$top": "\(min(top, 1000))", "$expand": Self.expandLabel,
         ]), mailbox: mailbox)
-        return page.value.compactMap { $0.toModel(defaultFolder: "", tenant: labelTenant) }
+        return page.value.compactMap { $0.toModel(defaultFolder: "", scope: labelScope) }
     }
 
     // MARK: Rules
@@ -713,10 +712,9 @@ struct GMMessage: Decodable {
 
     init(id: String, singleValueExtendedProperties: [Prop]) { self.id = id; self.singleValueExtendedProperties = singleValueExtendedProperties }
 
-    var labelFromProps: String? { labelReading(tenant: MIPMetadata.homeTenantId).labelId }
-    func labelReading(tenant: String?) -> LabelReading {
+    func labelReading(scope: LabelScope) -> LabelReading {
         MIPMetadata.read(singleValueExtendedProperties?.first(where: { $0.id.lowercased().contains("msip_labels") })?.value,
-                         homeTenant: tenant)
+                         scope: scope)
     }
     /// Graph echoes the id normalised ("Integer 0x36"), so compare the parsed tag, not the string.
     var privateFromProps: Bool {
@@ -727,9 +725,9 @@ struct GMMessage: Decodable {
         }) ?? false
     }
 
-    func toModel(defaultFolder: String, tenant: String? = MIPMetadata.homeTenantId) -> MailMessage? {
+    func toModel(defaultFolder: String, scope: LabelScope) -> MailMessage? {
         let received = GraphMailService.parseISO(receivedDateTime) ?? GraphMailService.parseISO(sentDateTime) ?? Date(timeIntervalSince1970: 0)
-        let reading = labelReading(tenant: tenant), isPrivate = privateFromProps
+        let reading = labelReading(scope: scope), isPrivate = privateFromProps
         var m = MailMessage(
             id: id, folderId: parentFolderId ?? defaultFolder, conversationId: conversationId ?? id, subject: subject ?? "",
             from: Self.addr(from), toRecipients: (toRecipients ?? []).compactMap(Self.addr),

@@ -239,7 +239,7 @@ private func inlineGraphStubTests() async {
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: .none)
     do {
         let c = try await svc.inlineAttachment(messageId: "m1", attachmentId: "att-1", mailbox: "me")
         check(c.contentId == "logo@x" && c.data == png && c.isInline, "inline attachment: contentId + decoded bytes")
