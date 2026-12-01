@@ -191,12 +191,18 @@ func runLoopsTests() async {
         let monteVisible = fresh.loop(id: monte)?.title
         let reread = store.makeLoopsEngine(cfgA, knowledge: k)
         let before = reread.loop(id: monte)?.title
+        check(reread.debugStoredTitle(monte) == nil && before == "Progetto Monte sopralluogo",
+              "title: an old stored suggestion without a title gets one at render (strongest visible source's subject)")
         reread.seed(now: now)
-        check(before == nil && monteVisible == "Project Monte" && reread.loop(id: monte)?.title == "Project Monte",
+        check(reread.debugStoredTitle(monte) == "Project Monte" && monteVisible == "Project Monte" && reread.loop(id: monte)?.title == "Project Monte",
               "title: a derived title from mail without offline details isn't on disk; the next seed pass restores it in memory")
         reread.rename(monte, to: "Project Monte")   // the loop page's title field submitted unchanged
-        check(store.makeLoopsEngine(cfgA, knowledge: k).loop(id: monte).map { $0.title == nil && !$0.confirmed } == true,
+        let unseeded = store.makeLoopsEngine(cfgA, knowledge: k)
+        check(unseeded.debugStoredTitle(monte) == nil && unseeded.loop(id: monte)?.confirmed == false,
               "title: return on an unchanged derived title stores nothing and confirms nothing")
+        unseeded.rename(monte, to: before ?? "-")   // the render-time title submitted unchanged (never stored)
+        check(store.makeLoopsEngine(cfgA, knowledge: k).debugStoredTitle(monte) == nil && unseeded.loop(id: monte)?.confirmed == false,
+              "title: return on an unchanged render-time title stores nothing (gated text never becomes a user title)")
     }
 
     // Protected sources contribute metadata only.
@@ -285,9 +291,103 @@ func runLoopsTests() async {
               .allSatisfy { $0.id != b }, "actions: a dismissed suggestion leaves the person page")
     }
 
+    // Suggestion rows: a title and a "why" from the current sources, label-gated (People page loop rows).
+    await runLoopPresentationTests(labels: L, eng: eng, gate: gate, me: me, now: now, d: d)
+
     // Wipe drops everything; a header reset keeps loops.
     try? store.resetHeaders()
     check(store.makeLoopsEngine(cfgA, knowledge: k).loop(id: acme) != nil, "header reset: loops survive (user data)")
     try? store.wipe()
     check(store.makeLoopsEngine(cfgA, knowledge: k).loops(includeSuggested: true).isEmpty, "wipe: loops are removed")
+}
+
+@MainActor
+private func runLoopPresentationTests(labels L: [SensitivityLabel], eng: CachedLabelPolicyEngine, gate: AIGatePolicy, me: EmailAddress,
+                                      now: Date, d: (Int, Int, Int) -> Date) async {
+    let protected = L[3].id
+    let giusi = EmailAddress(name: "Giusi Bianchi", address: "giusi@bianchi-bau.example")
+    let pia = EmailAddress(name: "Pia Muster", address: "pia@muster-recht.example")
+    let hans = EmailAddress(name: "Hans Leer", address: "hans@leer-handel.example")
+    let boss = EmailAddress(name: "Chefin", address: "chefin@niivo-test.example")
+    let leak = "QZXTOKENPROT", hiddenLeak = "QZXTOKENHIDDEN"
+    var n = 0
+    func mail(_ conv: String, _ from: EmailAddress, _ to: [EmailAddress], _ subject: String, _ date: Date, label: String? = nil,
+              folder: String? = nil, isPrivate: Bool = false) -> MailMessage {
+        n += 1
+        let mine = from.address == me.address
+        return MailMessage(id: "pr\(n)", folderId: folder ?? (mine ? "sent" : "inbox"), conversationId: conv, subject: subject, from: from,
+                           toRecipients: to, received: date, preview: "", labelId: label, isPrivate: isPrivate)
+    }
+    // Giusi: two conversations sharing a reference number; D1 (three messages, newest: hers) is the strongest.
+    var ms: [MailMessage] = []
+    ms.append(mail("D1", giusi, [me], "WG: Re: Offerte Dachsanierung Ref 778899", d(11, 2, 9)))
+    ms.append(mail("D1", me, [giusi], "AW: WG: Re: Offerte Dachsanierung Ref 778899", d(11, 2, 11)))
+    ms.append(mail("D1", giusi, [me], "Re: Offerte Dachsanierung Ref 778899 Nachtrag", d(11, 12, 9)))
+    ms.append(mail("D2", giusi, [me], "Ref 778899 Terminplan", d(11, 5, 9)))
+    ms.append(mail("D2", me, [giusi], "AW: Ref 778899 Terminplan", d(11, 5, 11)))
+    // Hidden mail (someone else's private item in a delegated mailbox) in D1, oldest: it must never become the title.
+    ms.append(mail("D1", boss, [giusi], "\(hiddenLeak) Ref 778899", d(11, 1, 9), folder: "boss-inbox", isPrivate: true))
+    // Pia: unlabelled at seed time, protected afterwards (unique token in each subject).
+    let piaMail = [mail("P1", pia, [me], "Dossier 556677 \(leak) Vollmacht", d(11, 3, 9)), mail("P1", me, [pia], "AW: Dossier 556677 \(leak) Vollmacht", d(11, 3, 11)),
+                   mail("P2", pia, [me], "Dossier 556677 \(leak) Entwurf", d(11, 6, 9)), mail("P2", me, [pia], "AW: Dossier 556677 \(leak) Entwurf", d(11, 6, 11))]
+    // Hans: visible at seed time, hidden afterwards (moves to the delegated mailbox as a private item).
+    let hansMail = [mail("X1", hans, [me], "Auftrag 334455 Lieferung", d(11, 4, 9)), mail("X1", me, [hans], "AW: Auftrag 334455 Lieferung", d(11, 4, 11)),
+                    mail("X2", hans, [me], "Auftrag 334455 Rechnung", d(11, 7, 9)), mail("X2", me, [hans], "AW: Auftrag 334455 Rechnung", d(11, 7, 11))]
+    let store: MailStore
+    do {
+        store = try MailStore(url: nil, key: SymmetricKey(size: .bits256))
+        // Keep subjects in the cache (the persist rule would blank a redacted subject): the read-time rule must hide them.
+        store.setPersistPolicy { _, _ in ContentPolicy.open }
+        try store.replace(folders: [MailFolder(id: "inbox", displayName: "Inbox", wellKnown: .inbox),
+                                    MailFolder(id: "sent", displayName: "Sent", wellKnown: .sentitems)], mailbox: "me")
+        try store.replace(folders: [MailFolder(id: "boss-inbox", displayName: "Inbox", wellKnown: .inbox)], mailbox: "chefin@niivo-test.example")
+        try store.upsert(messages: ms + piaMail + hansMail)
+    } catch { check(false, "presentation store threw \(error)"); return }
+    let k = store.enableKnowledge(KnowledgeEngine.Config(account: "acct-P", owners: [me.address], internalDomains: ["niivo-test.example"], gate: gate))
+    k.refresh(now: now)
+    let cfg = LoopsEngine.Config(account: "acct-P", owners: [me.address])
+    let loops = store.enableLoops(cfg, knowledge: k)
+    _ = loops.seed(now: now)
+    let gid = loops.membership(forConversation: "D1")?.loopId, pid = loops.membership(forConversation: "P1")?.loopId
+    let hid = loops.membership(forConversation: "X1")?.loopId
+    check(gid != nil && gid == loops.membership(forConversation: "D2")?.loopId && pid != nil && hid != nil,
+          "presentation: the reference-number suggestions were seeded")
+    guard let gid, let pid, let hid else { return }
+
+    // Title: the strongest source conversation's subject, reply / forward prefixes stripped; hidden mail never counts.
+    let g = loops.loops(withPeople: [giusi.address], includeSuggested: true).first { $0.id == gid }
+    check(g?.title == "Offerte Dachsanierung Ref 778899", "presentation: title from the strongest source's subject, WG:/Re: stripped")
+    check(g.map { !"\($0)".contains(hiddenLeak) } == true && g?.visibleConversationCount == 2,
+          "presentation: hidden (redacted) mail never contributes to the title or the counts")
+    // Why: the signals the engine used (counts, people, dates, anchor kind, whose move).
+    check(g?.why == [.conversations(count: 2, people: ["Giusi Bianchi"], morePeople: 0, since: d(11, 2, 9)), .shared(.id),
+                     .yourReply(since: d(11, 12, 9)), .waitingOnThem(count: 1)],
+          "presentation: reason codes = 2 conversations with Giusi since 2 Nov · same reference number · your reply · waiting on them 1")
+    check(g?.neutralTitle == nil, "presentation: a titled loop has no neutral title")
+
+    // Protected-only sources: neutral title with people and date, never the subject.
+    try? store.upsert(messages: piaMail.map { var m = $0; m.labelId = protected; return m })
+    k.refresh(now: now)
+    let pr = loops.loops(withPeople: [pia.address], includeSuggested: true).first { $0.id == pid }
+    check(pr != nil && pr?.title == nil && pr?.neutralTitle == .protected, "presentation: protected-only sources → neutral title (Protected conversation)")
+    check(pr.map { !"\($0)".contains(leak) } == true && loops.loop(id: pid).map { !"\($0)".contains(leak) } == true
+          && loops.detail(pid).map { !"\($0.summary)".contains(leak) } == true,
+          "presentation: the protected subject (unique token) never reaches the summary")
+    if case .conversations(let c, let ppl, _, let since)? = pr?.why.first {
+        check(c == 2 && ppl == ["Pia Muster"] && since == d(11, 3, 9), "presentation: the neutral row still says who and since when")
+    } else { check(false, "presentation: the neutral row still says who and since when") }
+
+    // No visible source: the suggestion stays stored (never seeded again) but is never listed.
+    try? store.upsert(messages: hansMail.map { var m = $0; m.folderId = "boss-inbox"; m.isPrivate = true; return m })
+    k.refresh(now: now)
+    check(!loops.loops(includeSuggested: true).contains { $0.id == hid } && loops.loops(withPeople: [hans.address], includeSuggested: true).isEmpty
+          && loops.loop(id: hid)?.visibleConversationCount == 0,
+          "presentation: a suggestion with no visible sources is hidden")
+    check(loops.seed(now: now) == 0 && loops.loop(id: hid) != nil, "presentation: the hidden suggestion isn't seeded again")
+
+    // Old stored suggestion (a fresh engine, nothing seeded in memory) still renders a title and reasons.
+    let fresh = store.makeLoopsEngine(cfg, knowledge: k)
+    let fg = fresh.loop(id: gid)
+    check(fg?.title == "Offerte Dachsanierung Ref 778899" && fg?.why.isEmpty == false,
+          "presentation: an old stored suggestion gets its title and reasons at render")
 }
