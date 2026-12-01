@@ -36,6 +36,7 @@ extension AppModel {
         switch change {
         case .messages, .folders:
             if let src = notifierSource(s) { s.notifier.handle(change, source: src) }
+            if AllInboxesModel.shared.isActive(mail) { AllInboxesModel.shared.reload() }   // MULTI-ACCOUNT step 4
         case .status(let st):
             s.lifecycle.statusChanged(st)   // LIFECYCLE-HOOK: this account's CAE silent retry
         default:

@@ -108,6 +108,7 @@ final class AccountSession: HubSession {
 
     /// Lock (app lock or this account's session lock): stores, engines, decrypted rights go; the session stays open.
     func suspend() {
+        AllInboxesModel.shared.purge(accountId)   // MULTI-ACCOUNT step 4: this account's rows / reader leave mixed views
         backgroundLoop?.cancel(); backgroundLoop = nil
         calendarSync = nil; calendarStore = nil
         mailSync = nil; mailStore = nil; mailService = nil; mailThrottle = nil

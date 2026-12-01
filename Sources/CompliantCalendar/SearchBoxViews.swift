@@ -13,6 +13,9 @@ final class SearchBoxState {
 
     /// The current box result (both orders); nil while no box search is shown (empty box, AI results).
     var result: MailBoxResult?
+    /// MULTI-ACCOUNT step 4: whose results the box shows (one account, or every account in All Inboxes). A late result
+    /// for another key is dropped.
+    var key: SearchBoxKey = .account(nil)
     var sort: MailSearchSort = .bestMatch { didSet { if oldValue != sort { mail?.applySearchOrder() } } }
     private(set) var suggestions: [SearchSuggestion] = []
     /// Highlighted suggestion (↓ / ↑); nil = the field itself.

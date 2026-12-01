@@ -6459,6 +6459,28 @@
         }
       }
     },
+    "Account: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konto: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compte : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account: %@"
+          }
+        }
+      }
+    },
     "Accountant / Treuhänder": {
       "localizations": {
         "de": {
@@ -33233,6 +33255,28 @@
         }
       }
     },
+    "No messages in any inbox": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Nachrichten in den Posteingängen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun message dans les boîtes de réception"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun messaggio nelle caselle in arrivo"
+          }
+        }
+      }
+    },
     "No messages.": {
       "localizations": {
         "de": {
@@ -33559,6 +33603,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessun risultato"
+          }
+        }
+      }
+    },
+    "No results in any account": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In keinem Konto Ergebnisse"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun résultat dans aucun compte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun risultato in alcun account"
           }
         }
       }
@@ -36773,6 +36839,28 @@
         }
       }
     },
+    "Open in Its Account": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im eigenen Konto öffnen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir dans son compte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri nel suo account"
+          }
+        }
+      }
+    },
     "Open in OneNote": {
       "localizations": {
         "de": {
@@ -37257,6 +37345,28 @@
         }
       }
     },
+    "Open the message in its account to do this": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne die Nachricht in ihrem Konto, um das zu tun"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez le message dans son compte pour effectuer cette action"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri il messaggio nel suo account per farlo"
+          }
+        }
+      }
+    },
     "Open this day": {
       "localizations": {
         "de": {
@@ -37319,6 +37429,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apri questa pratica"
+          }
+        }
+      }
+    },
+    "Open this message in its account to read it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne diese Nachricht in ihrem Konto, um sie zu lesen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez ce message dans son compte pour le lire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri questo messaggio nel suo account per leggerlo."
           }
         }
       }
@@ -46259,6 +46391,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossibile verificare lo stato della Secure Enclave"
+          }
+        }
+      }
+    },
+    "Select a message": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle eine Nachricht aus"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionnez un message"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleziona un messaggio"
           }
         }
       }

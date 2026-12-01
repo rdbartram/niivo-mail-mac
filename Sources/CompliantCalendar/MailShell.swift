@@ -66,6 +66,7 @@ import MailCore
     /// Bulk triage over the marked set (MailBulk.swift: one plan, one toast, one ⌘Z). Returns false when not a bulk case.
     /// Snooze / categorise / move open their pickers and keep the selection; the picker applies to every target.
     func bulk(_ cmd: MailCommand, mail: MailModel) -> Bool {
+        if AllInboxesModel.shared.isActive(mail) { return false }   // MULTI-ACCOUNT step 4: AllInboxesModel.run splits per account
         let ids = targets(mail)
         guard ids.count > 1 else { return false }
         let set = Set(ids)
@@ -160,6 +161,7 @@ struct MailShellView: View {
     @ViewBuilder private var list: some View {
         VStack(spacing: 0) {
             if app.mail.groups.isActive { GroupConversationListView() }
+            else if AllInboxesModel.shared.isActive(app.mail) { AllInboxesListView() }   // MULTI-ACCOUNT step 4
             else if TodayModel.shared.isActive(app.mail) { TodayView() }   // TODAY-HOOK
             else if case .promises? = app.mail.virtualFolder { PromisesListView() }   // PROMISES-HOOK
             else { MessageListView() }
@@ -168,7 +170,8 @@ struct MailShellView: View {
 
     // The inline mail composer lives in ReaderView: it wins over the group reader.
     @ViewBuilder private var reader: some View {
-        if app.mail.groups.isActive && app.mail.composer == nil { GroupReaderView() } else {
+        if AllInboxesModel.shared.isActive(app.mail) && app.mail.composer == nil { AllInboxesReaderView() }   // MULTI-ACCOUNT step 4
+        else if app.mail.groups.isActive && app.mail.composer == nil { GroupReaderView() } else {
             ContextPanelSplit(host: deskTile.compact ? .deskCompact : .pane) { ReaderView().safeAreaInset(edge: .bottom, spacing: 0) { Org02ReaderNoteBar() } }   // ORG02: private note; CONTEXT-HOOK
         }
     }

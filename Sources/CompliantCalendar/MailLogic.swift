@@ -340,14 +340,7 @@ enum FuzzyMatch {
 
 /// Inverse of a triage action, computed from the header *before* the action ran.
 enum TriageUndo {
-    static func inverse(of action: MailAction, before m: MailMessage) -> MailAction? {
-        switch action {
-        case .markRead: return .markRead(m.isRead)
-        case .flag: return .flag(m.flag)
-        case .categorize: return .categorize(m.categories)
-        case .move, .delete, .snooze, .unsnooze: return .move(toFolderId: m.folderId)
-        }
-    }
+    static func inverse(of action: MailAction, before m: MailMessage) -> MailAction? { MailActionInverse.of(action, before: m) }
 
     static func describe(_ action: MailAction) -> String {
         switch action {
