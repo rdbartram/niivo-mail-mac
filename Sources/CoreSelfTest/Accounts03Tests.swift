@@ -180,11 +180,15 @@ private func s2Body(_ path: String, _ signature: String) -> String {
               && a.state.purviewTenant == tA && hub.focused?.state.purviewTenant == tA,
               "A live: A's label scope, A's Purview tenant, A's resolved episode with a pending scope set")
         let b = S2Session(idB)
-        hub.open(b)   // the switch (AppModel ends every session, then opens B's)
+        hub.open(b)   // step 3: B opens and takes focus; A stays open (concurrent sessions)
+        check(hub.sessions.count == 2 && hub.focused === b && a.endedWith == nil && a.state.ended == nil
+              && a.state.purviewTenant == tA,
+              "step 3: after focusing B both sessions are open; A keeps running with its own tenant")
+        hub.end(idA, reason: .signOut)   // A signed out: from here on nothing of A is reachable
         let bReauth = Count()
         b.state.claims.install(reauth: { _ in bReauth.n += 1 }, unresolved: nil)
-        check(hub.sessions.count == 1 && hub.focused === b && a.endedWith == .switchAccount && a.state.ended == .switchAccount,
-              "after the switch only B is open and focused; A ended (.switchAccount)")
+        check(hub.sessions.count == 1 && hub.focused === b && a.endedWith == .signOut && a.state.ended == .signOut,
+              "A signed out: only B is open and keeps focus; A ended (.signOut)")
         check(b.state.labelScope == .tenant(tB) && b.state.labelScope != a.state.labelScope, "label scope: B's own tenant, nothing of A")
         check(hub.focused?.state.purviewTenant == tB && a.state.purviewTenant == nil,
               "Purview tenant: B's SiteId for B's outgoing labels; A's session no longer yields A's")
@@ -325,8 +329,9 @@ private func s2Body(_ path: String, _ signature: String) -> String {
         hub.open(a)
         a.emit(.success)
         let b = S2Session(idB)
-        hub.open(b)   // switch: A ends, B focused
+        hub.open(b)   // step 3: B focused, A stays open
         b.emit(.success)
+        hub.end(idA, reason: .switchAccount)
         a.emit(.success)   // a late result from A's auth still reaches the enforcer
         check(received == [idA, idB, idA] && Set(enforcer.knownAccounts).isSuperset(of: [idA, idB]),
               "every session's reports reach the enforcer, a late one from an ended session too")
@@ -439,13 +444,13 @@ private struct HubStubService: Equatable { let tenant: String; let scope: LabelS
         check(hub.bindHubs(to: a, make: { _ in HubStubService(tenant: "other", scope: .none) }) == bA
               && held(binder).values.allSatisfy { $0.tenant == tA }, "binding A again is a no-op (same binding, same services)")
         let b = S2Session(idB)
-        hub.open(b)   // switch: A ends, B focused, not yet live
-        check(held(binder).isEmpty && binder.current == nil && a.state.ended == .switchAccount,
-              "switch: every hub is empty before B is live (detached inside SessionHub.open, synchronously)")
-        check(focus.last == .some(idB) && focus.contains(where: { $0 == nil }) && detaches >= 2,
+        hub.open(b)   // focus A → B (step 3: A stays open), B not yet live
+        check(held(binder).isEmpty && binder.current == nil && a.state.ended == nil,
+              "focus change: every hub is empty before B is live (detached inside SessionHub.open, synchronously); A keeps running")
+        check(focus.last == .some(idB) && detaches >= 2,
               "the focus change is published (MailModel detaches) and the hubs' UI state is dropped")
         check(hub.bindHubs(to: a, make: make(a, authA)) == nil && held(binder).isEmpty,
-              "A's ended session can't take the hubs back")
+              "A, open but not focused, can't take the hubs back")
         let bB = hub.bindHubs(to: b, make: make(b, authB))
         let now = held(binder)
         check(bB?.accountId == idB && now.count == all.count
@@ -471,7 +476,7 @@ private struct HubStubService: Equatable { let tenant: String; let scope: LabelS
         hub.open(b)   // B's probe / enforce then locks or wipes it: no bindHubs
         check(held(binder).isEmpty && binder.current == nil, "B opened but not live: no hub holds a service")
         hub.end(idB, reason: .wipe)   // B wiped at enforce
-        check(held(binder).isEmpty && hub.focused == nil, "B wiped before going live: still empty")
+        check(held(binder).isEmpty && hub.focused === a, "B wiped before going live: still empty, focus back on A (not yet rebound)")
         check(hub.bindHubs(to: b, make: make(b, authB)) == nil && !binder.set(.people, HubStubService(tenant: tA, scope: .tenant(tA)), for: bA!),
               "an ended B can't bind, and A's old binding can't write either")
         // Switch to an account that isn't signed in (Auth has no account → no session opened at all).
