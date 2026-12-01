@@ -527,11 +527,18 @@ final class AppModel {
             self.service = service
             service.setSources(store.calendarSources())   // before the first sync: added + group calendars
             if teammates.isEmpty, service is FixtureCalendarService { teammates = FixtureCalendarService.teammates }
-            // LIFECYCLE-HOOK: the engine's one silent re-auth per episode (CAE claims challenge or plain 401).
+            // LIFECYCLE-HOOK: the engine's one silent re-auth per episode (CAE claims challenge or plain 401). A claims
+            // challenge joins the shared episode (one silent attempt across mail, calendar, Drive, Groups, People).
             var reauth: SyncEngine.Reauthenticate?
             if !(service is FixtureCalendarService) {
                 reauth = { @MainActor [weak self] (claims: String?) async throws -> Void in
-                    try await self?.reauthenticateCalendar(claims: claims, interactive: false)
+                    if let claims {
+                        guard await ClaimsEpisode.shared.challenge(claims) else {
+                            throw NSError(domain: "Auth", code: 4, userInfo: [NSLocalizedDescriptionKey: L("Sign-in required")])
+                        }
+                    } else {
+                        try await self?.reauthenticateCalendar(claims: nil, interactive: false)
+                    }
                 }
             }
             sync = SyncEngine(service: service, store: store, compliance: compliance, onChange: { [weak self] s in

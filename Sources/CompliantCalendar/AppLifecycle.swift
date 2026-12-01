@@ -38,7 +38,7 @@ final class LifecycleDelegate: NSObject, NSApplicationDelegate {
 final class AppLifecycle {
     static let shared = AppLifecycle()
 
-    @ObservationIgnored weak var model: AppModel?
+    @ObservationIgnored weak var model: AppModel? { didSet { installClaimsEpisode() } }
     /// Captured from a live view: lets the menu bar, notifications and URL handlers recreate a closed main window.
     @ObservationIgnored var openWindow: OpenWindowAction?
 
@@ -258,11 +258,48 @@ final class AppLifecycle {
     /// MailModel status hook: a fresh claims challenge gets one silent retry with the claims (queued, no UI).
     func statusChanged(_ s: MailSyncStatus) {
         guard s.authRequired || s.claimsChallenge != nil else { silentTriedFor = nil; return }
-        // A claims challenge: silent with the claims. A plain 401: silent with a forced refresh. Once per episode.
+        // A claims challenge: the shared episode's one silent attempt (joined, never repeated, when Drive / Groups /
+        // People / the calendar hit the same claims first). A plain 401: silent with a forced refresh. Once per episode.
         let key = s.claimsChallenge ?? "401"
         guard silentTriedFor != key, !reauthInFlight else { return }
         silentTriedFor = key
-        Task { await reauthenticate(interactive: false) }
+        if let claims = s.claimsChallenge {
+            reauthInFlight = true
+            Task {
+                defer { reauthInFlight = false; silentTriedFor = claims }
+                guard await ClaimsEpisode.shared.challenge(claims), let model else { return }
+                mailTokenNeedsInteraction = false
+                await model.mail.sync?.clearAuthChallenge()
+                await model.mail.syncNow()
+                // Refused again with the same claims: the silent route didn't satisfy them. End the silent phase
+                // (no clear → sync → 401 loop); the status keeps "Sign in again".
+                if model.mail.status.claimsChallenge == claims { ClaimsEpisode.shared.retryRefused(claims) }
+            }
+        } else {
+            Task { await reauthenticate(interactive: false) }
+        }
+    }
+
+    /// LIFECYCLE-HOOK: wire the shared CAE claims episode (CalendarCore/ClaimsEpisode.swift) to this session's Auth.
+    /// Silent re-auth only; the prompt comes from "Sign in again".
+    private func installClaimsEpisode() {
+        ClaimsEpisode.shared.install(
+            reauth: { claims in try await AppLifecycle.shared.silentClaimsReauth(claims) },
+            unresolved: { claims in Task { @MainActor in await AppLifecycle.shared.claimsUnresolved(claims) } })
+    }
+
+    func silentClaimsReauth(_ claims: String) async throws {
+        guard let auth = model?.auth else { throw NSError(domain: "Auth", code: 2, userInfo: [NSLocalizedDescriptionKey: L("Not signed in")]) }
+        try await auth.reauthenticateForClaims(claims)
+    }
+
+    /// The episode's silent attempt failed (or its retry was refused): show the existing "Your organisation asks you
+    /// to sign in again" state on the mail status, whichever Graph client was challenged. `silentTriedFor` is set first
+    /// so the status change doesn't start a second silent attempt. UNVERIFIED gap: before Mail has been started there
+    /// is no mail status to carry it; the challenged feature shows its own "sign in again" error instead.
+    func claimsUnresolved(_ claims: String) async {
+        silentTriedFor = claims
+        await model?.mail.sync?.noteClaimsChallenge(claims)
     }
 
     /// "Sign in again": silent with the claims, then the sign-in sheet (interactive only from a click), then a sync.

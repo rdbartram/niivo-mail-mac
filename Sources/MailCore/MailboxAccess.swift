@@ -1,4 +1,5 @@
 import Foundation
+import CalendarCore
 
 // MARK: - Additional mailboxes (shared / delegated / other user): address rules, errors, persisted list
 
@@ -239,9 +240,13 @@ public struct GraphHTTP: Sendable {
     public typealias TokenProvider = @Sendable () async throws -> String
     let token: TokenProvider
     let session: URLSession
+    /// LIFECYCLE-HOOK: the shared CAE claims-challenge episode (one silent re-auth across every Graph client).
+    let claims: ClaimsEpisode
     let base = URL(string: "https://graph.microsoft.com/v1.0")!
 
-    public init(token: @escaping TokenProvider, session: URLSession) { self.token = token; self.session = session }
+    public init(token: @escaping TokenProvider, session: URLSession, claims: ClaimsEpisode = .shared) {
+        self.token = token; self.session = session; self.claims = claims
+    }
 
     func url(_ path: String, _ q: [String: String] = [:]) -> URL { base.appending(path: path).mailQuery(q) }
 
@@ -250,9 +255,30 @@ public struct GraphHTTP: Sendable {
         do { return try JSONDecoder().decode(T.self, from: data) } catch { throw MailServiceError.http(200, "decode") }
     }
 
+    /// LIFECYCLE-HOOK: a 401 carrying a CAE / Conditional Access claims challenge (`insufficient_claims`) joins the
+    /// shared episode (one silent re-auth for all Graph clients); after it succeeds the request is sent once more with
+    /// a freshly fetched token. A refused retry, a failed re-auth or a plain 401 throw `.http(401, code)` as before
+    /// (callers map that to "sign in again"). Safe for non-idempotent requests: a 401 was not applied.
     @discardableResult
     func send(_ url: URL, method: String, body: Data?, headers: [String: String] = [:], prefer: [String] = [],
               idempotent: Bool) async throws -> Data {
+        do {
+            return try await attempt(url, method: method, body: body, headers: headers, prefer: prefer, idempotent: idempotent)
+        } catch let c as ClaimsRefused {
+            guard await claims.challenge(c.claims) else { throw MailServiceError.http(401, c.code) }
+            do {
+                return try await attempt(url, method: method, body: body, headers: headers, prefer: prefer, idempotent: idempotent)
+            } catch let again as ClaimsRefused {
+                claims.retryRefused(again.claims)
+                throw MailServiceError.http(401, again.code)
+            }
+        }
+    }
+
+    private struct ClaimsRefused: Error { let claims: String; let code: String }
+
+    private func attempt(_ url: URL, method: String, body: Data?, headers: [String: String], prefer: [String],
+                         idempotent: Bool) async throws -> Data {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.httpBody = body
@@ -279,7 +305,11 @@ public struct GraphHTTP: Sendable {
             default:
                 let code = (try? JSONDecoder().decode(GHError.self, from: data))?.error?.code ?? ""
                 switch status {
-                case 401: throw MailServiceError.http(401, code)
+                case 401:
+                    if let c = ClaimsChallenge.claims(fromWWWAuthenticate: http?.value(forHTTPHeaderField: "WWW-Authenticate")) {
+                        throw ClaimsRefused(claims: c, code: code)
+                    }
+                    throw MailServiceError.http(401, code)
                 case 403: throw MailServiceError.forbidden
                 case 404: throw MailServiceError.notFound
                 case 409, 412: throw MailServiceError.conflict

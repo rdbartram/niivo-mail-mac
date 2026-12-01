@@ -333,7 +333,25 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
         return try await send(url, method: "GET", body: nil, headers: h)
     }
 
+    /// LIFECYCLE-HOOK: the shared CAE claims episode. Primary calendar requests leave a claims challenge to SyncEngine
+    /// (its one silent re-auth joins this episode via AppModel); the separately scoped sets (group calendars, group
+    /// membership, places, categories) join it here and retry once, like `GraphHTTP`, since their failures are
+    /// per-calendar / per-feature issues the engine never re-auths.
+    public var claimsEpisode: ClaimsEpisode = .shared
+
     func send<T: Decodable>(_ url: URL, method: String, body: Data?, headers: [String: String] = [:]) async throws -> T {
+        do { return try await attempt(url, method: method, body: body, headers: headers) }
+        catch ServiceError.claimsChallenge(let c) where scopedToken != nil && Self.scope(for: url) != .calendar {
+            guard await claimsEpisode.challenge(c) else { throw ServiceError.claimsChallenge(c) }
+            do { return try await attempt(url, method: method, body: body, headers: headers) }
+            catch ServiceError.claimsChallenge(let again) {
+                claimsEpisode.retryRefused(again)
+                throw ServiceError.claimsChallenge(again)
+            }
+        }
+    }
+
+    private func attempt<T: Decodable>(_ url: URL, method: String, body: Data?, headers: [String: String]) async throws -> T {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.httpBody = body
