@@ -276,6 +276,7 @@ struct NiivoSidebar: View {
         VStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    SidebarAccountPicker()   // ACCOUNTS-HOOK: switch the focused account (AccountsViews.swift)
                     TodaySidebarRow()   // TODAY-HOOK: Today beside the Inbox (TodayViews.swift)
                     FavouritesSidebarBlock()   // ORG2-HOOK: folders, groups, people, categories, smart views, trays (MailOrg2Views.swift)
                     SmartViewsSidebarBlock()   // SMART VIEWS + unified inbox (MailOrganiseViews.swift)

@@ -147,6 +147,22 @@ private func s2Body(_ path: String, _ signature: String) -> String {
     let idA = "0a0a0a0a-1111-4000-8000-000000000001.\(tA)", idB = "0b0b0b0b-2222-4000-8000-000000000002.\(tB)"
     let tenant = tA, client = "client-1"
 
+    // Owner report 2026-12-01: an added account had no visible way to open it in the niivo skin.
+    section("Accounts 0.3: an added account can be opened (sidebar picker, View → Account, Settings)")
+    let views = s2Source("CompliantCalendar/AccountsViews.swift")
+    check(s2Source("CompliantCalendar/MailShell.swift").contains("SidebarAccountPicker()")
+          && s2Source("CompliantCalendar/MailViews.swift").contains("SidebarAccountsSwitcher()"),
+          "both sidebars carry an account switcher")
+    check(s2Source("CompliantCalendar/CompliantCalendarApp.swift").contains("AccountViewCommands(model: model)"),
+          "View → Account lists the accounts whatever state Mail is in")
+    check(s2Body("CompliantCalendar/AccountsViews.swift", "struct AccountPickerItems").contains("acc.switchTo(account.id, app: app)")
+          && s2Body("CompliantCalendar/AccountsModel.swift", "func switchTo(").contains("app.switchAccount(to: id)"),
+          "picking an account runs the existing switch path")
+    check(s2Body("CompliantCalendar/AccountsModel.swift", "func switchTo(").contains("focusRevision += 1")
+          && s2Source("CompliantCalendar/AccountsModel.swift").contains("_ = focusRevision; return Auth.activeAccountId"),
+          "the focused checkmark is observed (UserDefaults alone isn't)")
+    check(views.contains("acc.unreadable || !acc.loaded"), "Add Account waits for the registry (an add before load wouldn't be saved)")
+
     // MARK: 1. Switch A → B leaves nothing of A
     section("Accounts 0.3 step 2: account switch A → B leaves nothing of A")
     do {

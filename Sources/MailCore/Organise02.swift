@@ -353,6 +353,36 @@ public struct SearchFolderSpec: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// Which entries of `/mailFolders/searchfolders/childFolders` the sidebar lists. Outlook shows only the user's own
+/// search folders; Exchange, OWA and Outlook keep their system ones under the same parent (SearchFoldersView), and
+/// listing those verbatim gives rows like "OwaFV15.1AllFocusedAAMkAD…" or "{GUID}". Structural rules first (hidden,
+/// not a mailSearchFolder, empty / control-character name, brace GUID); the few name rules are UNVERIFIED on a
+/// tenant (names seen from Exchange's own search folders), kept short so a user's folder is never hidden by guesswork.
+public enum SearchFolderVisibility {
+    /// Exact system names (case-insensitive). UNVERIFIED.
+    static let systemNames: Set<String> = ["allitems", "allcontacts", "allcategorizeditems", "allpersonmetadata",
+                                           "alltodotasks", "reminders", "to-do search", "tracked mail processing"]
+    /// System name prefixes (case-sensitive). UNVERIFIED: OWA's Focused / Other view caches.
+    static let systemPrefixes = ["OwaFV"]
+
+    public static func isUserFolder(displayName: String?, isHidden: Bool?, odataType: String?) -> Bool {
+        if isHidden == true { return false }
+        if let t = odataType, t.trimmingCharacters(in: CharacterSet(charactersIn: "#")).lowercased() != "microsoft.graph.mailsearchfolder" { return false }
+        let name = (displayName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return false }
+        if name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control || $0 == "\u{FFFD}" }) { return false }
+        if isBraceGUID(name) { return false }
+        if systemNames.contains(name.lowercased()) { return false }
+        if systemPrefixes.contains(where: { name.hasPrefix($0) }) { return false }
+        return true
+    }
+
+    static func isBraceGUID(_ s: String) -> Bool {
+        guard s.hasPrefix("{"), s.hasSuffix("}") else { return false }
+        return UUID(uuidString: String(s.dropFirst().dropLast())) != nil
+    }
+}
+
 /// The simple criteria the editor offers, compiled to an OData `filterQuery` (ANDed).
 public struct SearchFolderCriteria: Codable, Sendable, Hashable {
     public var subjectContains = ""

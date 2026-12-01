@@ -52,6 +52,8 @@ import MailCore
     private(set) var readerNote: (id: String, text: String)?
 
     @ObservationIgnored var searchService: MailSearchFolderService?
+    /// Bumped on detach: a search-folder list still loading for the previous session is dropped (ACCOUNTS: switch).
+    @ObservationIgnored private var searchFolderGen = 0
     @ObservationIgnored private weak var mail: MailModel?
     @ObservationIgnored private var store: MailStore?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
@@ -87,7 +89,7 @@ import MailCore
 
     func detach() {
         refreshTask?.cancel(); pinTask?.cancel(); listHeaderTask?.cancel(); listHeaderTask = nil; listIds = [:]
-        mail = nil; store = nil; searchService = nil
+        mail = nil; store = nil; searchService = nil; searchFolderGen += 1
         pins = [:]; pinnedConversations = []; pinnedHeaders = []; noteIds = []; readerNote = nil
         screenedIds = []; blockedIds = []; feedIds = []; paperIds = []; searchFolders = []; searchFolderError = nil
         kindMemo = [:]; known = []; decisions = [:]; expandedBundles = []
@@ -334,12 +336,15 @@ import MailCore
 
     func loadSearchFolders() async {
         guard let svc = searchService else { return }
+        let gen = searchFolderGen
         do {
             let list = try await svc.searchFolders(mailbox: "me")
+            guard gen == searchFolderGen else { return }   // detached (lock / switch) meanwhile: not this account's list
             for f in list { if let id = f.id { Org02ListCache.shared.setTitle(f.displayName, for: id) } }
             searchFolders = list.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
             searchFolderError = nil
         } catch {
+            guard gen == searchFolderGen else { return }
             searchFolderError = (error as? MailServiceError) == .forbidden ? L("Search folders need Mail.ReadWrite") : L("Couldn't load search folders")
         }
     }

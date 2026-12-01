@@ -6371,6 +6371,28 @@
         }
       }
     },
+    "Account": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account"
+          }
+        }
+      }
+    },
     "Account actions": {
       "localizations": {
         "de": {
@@ -51111,6 +51133,28 @@
         }
       }
     },
+    "Switch account": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konto wechseln"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changer de compte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambia account"
+          }
+        }
+      }
+    },
     "Switch to Mail (⌃⌘1) first.": {
       "localizations": {
         "de": {
@@ -51129,6 +51173,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Passa prima a Mail (⌃⌘1)."
+          }
+        }
+      }
+    },
+    "Switching account…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konto wird gewechselt…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changement de compte…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambio account…"
           }
         }
       }
