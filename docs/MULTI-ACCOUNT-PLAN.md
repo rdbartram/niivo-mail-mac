@@ -321,10 +321,13 @@ focused account until step 1 removes its readers.
    draft of a non-focused account gets no Purview policy-SDK default / mandatory / justification (those settings are
    the focused tenant's), only its own tree's label gate; AI, OneDrive grants, voice learning and the Purview audit
    commit run only for focused drafts; its "Show original" isn't offered (the original reader path is the focused
-   account's); (ad) cross-account history is quoted locally from the source body (inline `cid:` images of the
+   account's); also MailTips, ghost text and OneDrive attach are off for it; (ad) cross-account history is quoted locally from the source body (inline `cid:` images of the
    original don't carry over); turning "omit history" on after the move doesn't remove it; (ae) the forward's
    attachments are copied as files (item / reference attachments are skipped); (af) the send-time "Sending from …" undo
-   toast of a background account comes from MailModel (its engine's events go to its background handler, deviation p).
+   toast of a background account comes from MailModel (its engine's events go to its background handler, deviation p);
+   (ag) every gate decision (From change, the move, Send, the disabled Send button) goes through
+   `CrossAccountForward.step`; the move is refused while a reopened draft's body is loading, and a reopened draft's
+   server attachments are fetched through the old account and come along as files (refused if one can't be copied).
    Open: live verification with two real tenants (CLICK-THROUGH-0.3 §Accounts 4).
 6. **Sidebar groups, Settings, delegate subsection, agent router, AIContextScope at every builder, ⌘⌥1…9.**
    Tests T5, T11.
