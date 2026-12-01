@@ -369,7 +369,16 @@ focused account until step 1 removes its readers.
    subsection cut down**: read-only list per account in Settings; Persona `.assistant` (principals' inboxes in All
    Inboxes, send-on-behalf From default) is not built; (am) `requestEpoch` guards triage, summary, Ask, bulk plan and the
    composer helper; other AI paths rely on the focus teardown (`ai.reset`, composers saved + closed, deviation n);
-   (an) the arrow-key order of the niivo sidebar still walks the focused account's rows only. Open: live verification
+   (an) the arrow-key order of the niivo sidebar still walks the focused account's rows only; (ao) **AIContextScope is
+   structural only at the context pack and the agent toolbox** (`AIContextInput` / `Backend.inProcess` require the
+   account). Triage, summary, draft, Ask retrieval, bulk plan, meeting brief, Today and People AI read the focused
+   account's store / reader / composer only (another account's reader and composers are closed on focus change,
+   deviation n; All Inboxes rows never reach them, deviation u) plus `requestEpoch`; they don't take an `account:` yet;
+   (ap) A4: every open non-focused group counts as visible, collapsed ones too (their unread count shows); (aq) the
+   focused group keeps its live sidebar while it needs a sign-in (only lock hides it); a folder click waits up to 3 s for
+   the adopted engine's folders, else focuses only; (ar) not built from §3: drag reorder (Move Up / Down stay) and a
+   consent-needed status in the account row (the add flow shows the consent link); (as) ⌥⇧⌘digit is unverified on
+   layouts where Shift changes the digit key (Swiss / French) — first item on the click list. Open: live verification
    with two accounts (CLICK-THROUGH-0.3 §Accounts).
 7. **Docs:** ACCOUNTS.md §8 (phase 1b + deviation), BACKLOG §4, CLICK-THROUGH-0.3 "Accounts".
 

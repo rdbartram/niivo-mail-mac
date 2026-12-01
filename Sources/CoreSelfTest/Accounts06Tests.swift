@@ -28,6 +28,7 @@ private func s6Source(_ path: String) -> String { (try? String(contentsOf: s6Roo
     let favsB: [FavouriteItem] = [.folder(id: "sub", mailbox: "me"), .folder(id: "s-in", mailbox: "support@fabrikam.example"),
                                   .tray(.replyLater), .folder(id: "gone", mailbox: "me")]
 
+    let groups = s6Source("CompliantCalendar/SidebarAccountGroups.swift")
     section("Accounts 0.3 step 6: sidebar groups — layout")
     let inputs: [String: SidebarAccountInput] = [
         idA: SidebarAccountInput(state: .open, unread: 3),
@@ -69,14 +70,19 @@ private func s6Source(_ path: String) -> String { (try? String(contentsOf: s6Roo
     check(col.groups[0].collapsed && !col.groups[0].showsLiveBlocks && col.groups[1].collapsed && col.groups[1].folders.isEmpty
           && col.groups[1].unread == 4, "collapsed groups show their header (with unread) and nothing below")
 
-    section("Accounts 0.3 step 6: A4 — expanded groups are visible accounts")
-    check(l.visibleAccounts == [idB], "expanded, open, non-focused groups are visible in the main window (locked C isn't)")
-    check(col.visibleAccounts.isEmpty, "collapsing a group takes it out of the visible set")
+    section("Accounts 0.3 step 6: A4 — other open accounts' groups are visible accounts")
+    check(l.visibleAccounts == [idB], "open, non-focused groups are visible in the main window (locked C isn't)")
+    check(col.visibleAccounts == [idB], "a collapsed group still shows its unread count, so it stays visible")
     let open: Set<String> = [idA, idB]
-    check(SidebarAccountGroups.visibleAccounts(accounts: [idA, idB, idC], focused: idA, collapsed: [], isOpen: { open.contains($0) }) == l.visibleAccounts
-          && SidebarAccountGroups.visibleAccounts(accounts: [idA, idB, idC], focused: idA, collapsed: [idA, idB], isOpen: { open.contains($0) }) == col.visibleAccounts
-          && SidebarAccountGroups.visibleAccounts(accounts: [idA], focused: nil, collapsed: [], isOpen: { _ in true }).isEmpty,
+    check(SidebarAccountGroups.visibleAccounts(accounts: [idA, idB, idC], focused: idA, isOpen: { open.contains($0) }) == l.visibleAccounts
+          && SidebarAccountGroups.visibleAccounts(accounts: [idA], focused: nil, isOpen: { _ in true }).isEmpty,
           "the cheap A4 rule (TrustWiring) matches the layout's")
+    let focusedSignIn = SidebarAccountGroups.layout(accounts: [accA, accB], inputs: [idA: SidebarAccountInput(state: .open, unread: 1)],
+                                                    focused: idA, collapsed: [], showAllInboxes: true, order: order)
+    check(focusedSignIn.groups[0].showsLiveBlocks, "the focused account keeps its live sidebar")
+    check(groups.contains("if app.trust.hidesContent { return SidebarAccountInput(state: .locked) }")
+          && groups.components(separatedBy: "if s === app.session {").last?.contains("mailTokenNeedsInteraction") == true,
+          "app: a focused account needing sign-in keeps its cached sidebar (only lock hides it)")
 
     section("Accounts 0.3 step 6: collapse state persisted per account")
     let suite = "niivo.selftest.sidebar.\(UUID().uuidString)"
@@ -238,7 +244,7 @@ private func s6Source(_ path: String) -> String { (try? String(contentsOf: s6Roo
 
     section("Accounts 0.3 step 6: app wiring")
     let shell = s6Source("CompliantCalendar/MailShell.swift"), classic = s6Source("CompliantCalendar/MailViews.swift")
-    let groups = s6Source("CompliantCalendar/SidebarAccountGroups.swift"), trustW = s6Source("CompliantCalendar/TrustWiring.swift")
+    let trustW = s6Source("CompliantCalendar/TrustWiring.swift")
     check(shell.contains("SidebarAccountsModel.shared.layout(app)") && classic.contains("SidebarAccountsModel.shared.layout(app)")
           && shell.contains("if groups.showsAllInboxes { AllInboxesSidebarRow() }") && classic.contains("if groups.showsAllInboxes { Section { AllInboxesSidebarRow() } }"),
           "both skins: All Inboxes on top, then one group per account")

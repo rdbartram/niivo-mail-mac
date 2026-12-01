@@ -38,13 +38,15 @@ final class SidebarAccountsModel {
         if app.trust.wipeLayout.isTombstoned(account: id) { return SidebarAccountInput(state: .removed) }
         if app.trust.isLocked || app.sessions.lockReason(id) != nil { return SidebarAccountInput(state: .locked) }
         guard let s = app.sessions.session(id) else { return SidebarAccountInput(state: .opening) }
-        if s.lifecycle.mailTokenNeedsInteraction { return SidebarAccountInput(state: .signInNeeded) }
         if s === app.session {
-            // The focused account: the live blocks render its content; only the header count is needed here.
+            // The focused account: its live blocks stay usable from the cache (also while it needs a sign-in, which the
+            // footer's status row offers); only the header count is read here.
             _ = app.mail.folders
-            guard !app.trust.hidesContent, let store = app.mail.store else { return SidebarAccountInput(state: .opening) }
-            return SidebarAccountInput(state: .open, unread: SidebarAccountGroups.inboxUnread(store: store, mailboxes: Self.badgeMailboxes(app.mail.settings)))
+            if app.trust.hidesContent { return SidebarAccountInput(state: .locked) }
+            let unread = app.mail.store.map { SidebarAccountGroups.inboxUnread(store: $0, mailboxes: Self.badgeMailboxes(app.mail.settings)) } ?? 0
+            return SidebarAccountInput(state: .open, unread: unread)
         }
+        if s.lifecycle.mailTokenNeedsInteraction { return SidebarAccountInput(state: .signInNeeded) }
         guard let rs = app.sessions.rowSession(id), let store = rs.mailStore else { return SidebarAccountInput(state: .opening) }
         let settings = rs.mailSettings ?? (try? store.settings()) ?? MailSettings()
         // Read only: `FavouritesList.load` would persist a first-run list into a store whose own UI never opened.
@@ -78,7 +80,7 @@ final class SidebarAccountsModel {
     func visibleAccounts(_ app: AppModel) -> [String] {
         guard !app.trust.isLocked else { return [] }
         return SidebarAccountGroups.visibleAccounts(accounts: app.accounts.accounts.map(\.id), focused: app.sessions.focusedId,
-                                                    collapsed: collapse.ids, isOpen: { id in
+                                                    isOpen: { id in
             !app.trust.wipeLayout.isTombstoned(account: id) && app.sessions.rowSession(id)?.mailStore != nil
         })
     }
@@ -91,6 +93,12 @@ final class SidebarAccountsModel {
         defer { opening = nil }
         if app.sessions.focusedId != id { await app.accounts.focus(id, app: app) }
         let mail = app.mail
+        // The adopted engine's folders can reach the model a moment after focus returns: wait briefly (still B focused).
+        if let folderId {
+            for _ in 0..<60 where app.sessions.focusedId == id && mail.folder(id: folderId) == nil {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
         let outcome = SidebarAccountGroups.openAfterFocus(target: id, folderId: folderId, focusedNow: app.sessions.focusedId,
                                                           contentShown: !app.trust.hidesContent && mail.store != nil,
                                                           folderExists: { mail.folder(id: $0) != nil })

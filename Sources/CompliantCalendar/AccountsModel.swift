@@ -117,6 +117,7 @@ final class AccountsModel {
     func forget(_ id: String) {
         guard registry.account(id) != nil else { return }
         registry.remove(id); save()
+        SidebarAccountsModel.shared.prune(known: registry.accounts.map(\.id))   // step 6
         if Auth.activeAccountId == id { Auth.activeAccountId = registry.defaultAccount?.id }
         focusRevision += 1
     }

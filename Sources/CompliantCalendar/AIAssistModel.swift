@@ -111,7 +111,7 @@ final class AIAssistModel {
     /// started under one account checks it after each await and drops its result (and any further provider call) once
     /// focus moved, so a late answer of A never lands in B's view and B's mail never joins A's request.
     @ObservationIgnored private(set) var requestEpoch = 0
-    func reset() { requestEpoch &+= 1; inbox.reset(); promises.reset(); triageTask?.cancel(); triageTask = nil; triage = [:]; summaries = [:]; answer = nil; bulk = nil; VoiceLearnModel.shared.reset(); MeetingBriefModel.shared.close() }   // VOICE2-HOOK, CAL02-HOOK
+    func reset() { requestEpoch &+= 1; summarising = nil; inbox.reset(); promises.reset(); triageTask?.cancel(); triageTask = nil; triage = [:]; summaries = [:]; answer = nil; bulk = nil; VoiceLearnModel.shared.reset(); MeetingBriefModel.shared.close() }   // VOICE2-HOOK, CAL02-HOOK
 
     init() {
         if let d = UserDefaults.standard.data(forKey: "ai.settings"), let s = try? JSONDecoder().decode(AIAssistSettings.self, from: d) {

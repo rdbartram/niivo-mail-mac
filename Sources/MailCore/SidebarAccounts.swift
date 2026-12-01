@@ -69,9 +69,10 @@ public struct SidebarAccountsLayout: Sendable, Hashable {
     /// All Inboxes sits above the groups (more than one account and its show / hide setting on).
     public var showsAllInboxes: Bool
     public var groups: [SidebarAccountGroup]
-    /// A4: accounts whose folder names / counts the main window shows (expanded, open, non-focused groups).
+    /// A4: accounts whose content the main window shows: every open, non-focused group (expanded: folder names and
+    /// counts; collapsed: its unread count still shows).
     public var visibleAccounts: [String] {
-        groups.filter { !$0.isFocused && !$0.collapsed && $0.state == .open }.map(\.id)
+        groups.filter { !$0.isFocused && $0.state == .open }.map(\.id)
     }
 }
 
@@ -91,11 +92,10 @@ public enum SidebarAccountGroups {
     }
 
     /// A4 without building the layout (TrustWiring asks on every policy read): the same rule as
-    /// `SidebarAccountsLayout.visibleAccounts` — more than one account, not focused, expanded, open.
-    public static func visibleAccounts(accounts: [String], focused: String?, collapsed: Set<String>,
-                                       isOpen: (String) -> Bool) -> [String] {
+    /// `SidebarAccountsLayout.visibleAccounts` — more than one account, not focused, open (collapsed or not).
+    public static func visibleAccounts(accounts: [String], focused: String?, isOpen: (String) -> Bool) -> [String] {
         guard accounts.count > 1 else { return [] }
-        return accounts.filter { $0 != focused && !collapsed.contains($0) && isOpen($0) }
+        return accounts.filter { $0 != focused && isOpen($0) }
     }
 
     /// - accounts: registry order (the user's).
