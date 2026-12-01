@@ -428,6 +428,10 @@ final class MailModel {
             capWindows(&s, maxDays: maxWindowDays)
             await open(service: svc, store: store, mailboxes: ["me"] + shared + delegated, settings: s, throttle: throttle)
             guard stillAttached(session) else { return }
+            // ORG02: search folders use Mail's own service (same throttle), for the current binding only.
+            if let b = SessionBinder.shared.current, b.accountId == account {
+                SessionBinder.shared.set(.searchFolders, svc as MailSearchFolderService, for: b)
+            }
             bodyPrefetchSource = svc   // PREFETCH-HOOK
             me = meAddr
             phase = .live
@@ -464,9 +468,15 @@ final class MailModel {
         let mailboxes = MailboxList.compose(configured: configuredMailboxes, settings: s)
         self.mailboxes = mailboxes
         if fixtures != nil { me = FixtureMailService.me }
+        // An event of this engine that arrives after the model moved to another session (switch / sign-out) is dropped:
+        // A's status, rows or token result never land under B (MULTI-ACCOUNT-PLAN hubs-follow-session).
+        let owner = session
         sync = MailSync(service: service, store: store, compliance: compliance, mailboxes: mailboxes, settings: s,
                         throttle: throttle, pageSize: 100) { [weak self] change in
-            Task { @MainActor in self?.handle(change) }
+            Task { @MainActor in
+                guard let self, self.session === owner else { return }
+                self.handle(change)
+            }
         }
         settings = s
     }

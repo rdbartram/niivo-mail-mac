@@ -184,6 +184,11 @@ public enum SessionTeardownStep: String, Sendable, CaseIterable {
     case org02Lists          // Org02ListCache.bind(owner: nil) (Screener / Feed / Paper Trail / search-folder rows)
     case readerExtras        // ReaderExtras.dropAll (inline images, previews, thumbnails, notifications, read receipts)
     case today               // TodayModel.reset (Today cards)
+    case messageWindows      // MessageWindows.readers + SearchReaderState.opened (standalone readers, decrypted)
+    case calendarExtras      // CalendarExtras.reset (added calendars, groups, categories, rooms, ICS import)
+    case rsvp                // RSVPState.reset (invite reply sheet)
+    case inlineEventEdit     // InlineEventEdit.cancel (inline event draft)
+    case triageTrainer       // TriageTrainer.reset (conversation + readers)
 }
 
 public enum SessionTeardown {

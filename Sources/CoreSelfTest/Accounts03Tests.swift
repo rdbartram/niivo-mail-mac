@@ -519,14 +519,17 @@ private struct HubStubService: Equatable { let tenant: String; let scope: LabelS
         check(cache.owner == nil && !cache.set(.feed(mailbox: "me"), [row], owner: nil) && !cache.set(.feed(mailbox: "me"), [row], owner: bB.key),
               "reset (teardown): no owner, every write dropped until the next attach")
         // Every trigger clears every cache step; the app maps each one (exhaustive, no default).
-        let caches: Set<SessionTeardownStep> = [.avatars, .conversation, .meetingBrief, .listLabelRanks, .org02Lists, .readerExtras, .today]
+        let caches: Set<SessionTeardownStep> = [.avatars, .conversation, .meetingBrief, .listLabelRanks, .org02Lists, .readerExtras, .today,
+                                                .messageWindows, .calendarExtras, .rsvp, .inlineEventEdit, .triageTrainer]
         for t in SessionTeardownTrigger.allCases {
             check(caches.isSubset(of: Set(SessionTeardown.steps(for: t))), "teardown on \(t.rawValue) clears every account-keyed cache")
         }
         let drop = s2Body("CompliantCalendar/AppModel.swift", "func dropSessionContent(")
         check(["AvatarCache.shared.reset()", "HoverCardModel.shared.shown = nil", "ConversationHub.shared.reset()",
                "MeetingBriefModel.shared.close()", "ListLabelRanks.shared.reset()", "Org02ListCache.shared.reset()",
-               "ReaderExtras.dropAll()", "TodayModel.shared.reset()"].allSatisfy(drop.contains) && !drop.contains("default:"),
+               "ReaderExtras.dropAll()", "TodayModel.shared.reset()", "MessageWindows.shared.readers = [:]",
+               "SearchReaderState.shared.opened = nil", "CalendarExtras.shared.reset()", "RSVPState.shared.reset()",
+               "InlineEventEdit.shared.cancel()", "TriageTrainer.shared.reset()"].allSatisfy(drop.contains) && !drop.contains("default:"),
               "AppModel.dropSessionContent clears AvatarCache, hover card, ConversationHub, MeetingBrief, ListLabelRanks, Org02 lists, reader extras, Today")
         let org = s2Source("CompliantCalendar/Organise02.swift")
         check(org.contains("Org02ListCache.shared.bind(owner: cacheOwner)") && !org.contains("r.screenerRows)\n")
@@ -536,6 +539,51 @@ private struct HubStubService: Equatable { let tenant: String; let scope: LabelS
         check(av.contains("guard !stale() else { return }") && ppl.contains("guard SessionBinder.shared.isCurrent(bound) else { return }   // a lookup of the previous session")
               && ppl.contains("guard SessionBinder.shared.isCurrent(bound) else { return nil }   // previous session's photo"),
               "avatar / photo / presence lookups finishing after a switch never land in the cache")
+    }
+
+    // MARK: 3b. The typed read-through with the app's real value shapes
+    section("Accounts 0.3 hubs: the binder hands back the app's real value shapes")
+    do {
+        struct Wrapped<S> { let service: S; var grant: (() async throws -> Void)? }   // shape of the app's HubService<S>
+        let binder = SessionBinder(), hub = SessionHub<S2Session>()
+        hub.binder = binder
+        let a = S2Session(idA)
+        hub.open(a)
+        let token: GraphHTTP.TokenProvider = { "tok-\(tA)" }
+        let mailSvc = GraphMailService(token: { "tok" }, labelScope: a.state.labelScope)
+        let fixtureList = ["x"]
+        let b = hub.bindHubs(to: a) { id in
+            switch id {
+            case .groupFiles: return token
+            case .searchFolders: return mailSvc as MailSearchFolderService
+            case .people: return Wrapped<any MailSearchFolderService>(service: mailSvc, grant: { })
+            case .compose: return fixtureList as [String]
+            default: return nil
+            }
+        }
+        let t = binder.value(.groupFiles, as: GraphHTTP.TokenProvider.self)
+        let got = await (try? t?()) ?? nil
+        check(got == "tok-\(tA)", "a token-provider closure round-trips (GroupManage.filesToken shape)")
+        let sf = binder.value(.searchFolders, as: (any MailSearchFolderService).self)
+        check(sf != nil && (sf as? ListHeaderSource) != nil && (sf as? GraphMailService) === mailSvc,
+              "a GraphMailService stored as MailSearchFolderService reads back as one (and as ListHeaderSource)")
+        let w = binder.value(.people, as: Wrapped<any MailSearchFolderService>.self)
+        check(w != nil && w?.grant != nil, "a generic wrapper over an existential round-trips (HubService<S> shape)")
+        check(binder.value(.people, as: Wrapped<GraphMailService>.self) == nil && binder.value(.compose, as: [String].self) == ["x"],
+              "a mismatched type reads nil (the app's builders annotate the exact type each hub reads)")
+        hub.end(idA, reason: .switchAccount)
+        check(binder.value(.groupFiles, as: GraphHTTP.TokenProvider.self) == nil && b != nil, "and all of it is gone after the switch")
+        // The app builds each hub with the exact type its read-through asks for.
+        let sess = s2Source("CompliantCalendar/AccountSession.swift")
+        let pairs = [("HubService<PeopleService>(service:", "value(.people, as: HubService<PeopleService>.self)"),
+                     ("HubService<TodoService>(service:", "value(.tasks, as: HubService<TodoService>.self)"),
+                     ("HubService<DriveService>(", "value(.drive, as: HubService<DriveService>.self)"),
+                     ("as ComposeService", "var service: ComposeService? { SessionBinder.shared.value(.compose) }"),
+                     ("as MailSearchFolderService", "var searchService: MailSearchFolderService? { SessionBinder.shared.value(.searchFolders) }"),
+                     ("let t: GraphHTTP.TokenProvider =", "var filesToken: GraphHTTP.TokenProvider? { SessionBinder.shared.value(.groupFiles) }")]
+        let hubsSrc = ["PeopleHub.swift", "DrivePicker.swift", "ComposerAssist.swift", "Organise02.swift", "GroupManage.swift"]
+            .map { s2Source("CompliantCalendar/\($0)") }.joined()
+        check(pairs.allSatisfy { sess.contains($0.0) && hubsSrc.contains($0.1) }, "app: each builder's type matches its hub's read-through")
     }
 
     // MARK: 4. Lock / sign-out / wipe fail closed
@@ -604,5 +652,8 @@ private struct HubStubService: Equatable { let tenant: String; let scope: LabelS
               && s2Body("CompliantCalendar/MailModel.swift", "func detachSession(").contains("sessionlessSync = nil; sessionlessStore = nil")
               && s2Body("CompliantCalendar/MailModel.swift", "func startLive(").components(separatedBy: "guard stillAttached(session)").count >= 4,
               "MailModel: the session is observed and detached explicitly; startLive re-checks it after every await")
+        check(mail.contains("guard let self, self.session === owner else { return }"),
+              "MailModel: a sync event of the previous session's engine is dropped")
+        check(start.contains("guard bindSessionHubs() != nil else { return }"), "app: Mail starts only with its session's hubs bound")
     }
 }

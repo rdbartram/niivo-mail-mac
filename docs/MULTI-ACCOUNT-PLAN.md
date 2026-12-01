@@ -169,7 +169,13 @@ focused account until step 1 removes its readers.
    writes for another owner; new `SessionTeardownStep`s clear `AvatarCache` + hover card, `ConversationHub` (new
    `reset`, late member loads dropped), `MeetingBriefModel`, `ListLabelRanks` (new `reset`), `Org02ListCache`,
    `ReaderExtras.dropAll` (inline images, previews, thumbnails, notifier, reader tools, read receipts) and `TodayModel`
-   (new `reset`) on every trigger, whether or not Mail had started. Presence values and its internal/external verdicts
+   (new `reset`), `MessageWindows.readers` + `SearchReaderState.opened`, `CalendarExtras` (new `reset`: added calendars,
+   groups, categories, rooms, ICS import), `RSVPState` (new `reset`), `InlineEventEdit` and `TriageTrainer` (new `reset`)
+   on every trigger, whether or not Mail had started. A `MailSync` event of the previous session's engine is dropped
+   (the engine's callback checks its owner session). Live search folders reuse Mail's own `GraphMailService` (same
+   throttle) once Mail is live; before that, a bound service of their own. Behaviour change: a lock now also empties
+   People, To Do, presence and compose state (rebound on unlock), and the People / To Do windows need the calendar
+   store open (live session unlocked) before they have a service. Presence values and its internal/external verdicts
    go with `PresenceHub.detach`. Tests: "Accounts 0.3 hubs" in `Accounts03Tests.swift` drive the real
    `SessionBinder` / `SessionHub` / `Org02ListCache` with stub Auths of two tenants (switch, B never live, caches,
    lock / sign-out / wipe / removal), plus source checks that every hub reads through the binder.

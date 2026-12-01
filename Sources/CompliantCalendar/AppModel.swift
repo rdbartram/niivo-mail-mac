@@ -258,7 +258,7 @@ final class AppModel {
             guard !trust.wipeLayout.isTombstoned(account: account) else { return }   // TRUST-WIRING
             // Before startLive: it awaits the first full sync pass, and the sidebar needs these meanwhile. No-op when
             // the session's hubs are already bound (openLiveStore); the one rebind path (AccountSession.swift).
-            bindSessionHubs()   // MAILBOXES-HOOK / GROUPS-HOOK / PEOPLE-HOOK / COMPOSE-HOOK
+            guard bindSessionHubs() != nil else { return }   // MAILBOXES-HOOK / GROUPS-HOOK / PEOPLE-HOOK / COMPOSE-HOOK
             guard mail.attach(session: session) else { return }
             await mail.startLive(compliance: compliance, keys: { try keyring.mailKeys(account: account) },
                                  shared: auth.ownsConfiguredMailboxes ? config.sharedMailboxes ?? [] : [],   // ACCOUNTS-HOOK
@@ -560,6 +560,11 @@ final class AppModel {
             case .org02Lists: Org02ListCache.shared.reset()
             case .readerExtras: ReaderExtras.dropAll()
             case .today: TodayModel.shared.reset()
+            case .messageWindows: MessageWindows.shared.readers = [:]; SearchReaderState.shared.opened = nil
+            case .calendarExtras: CalendarExtras.shared.reset()
+            case .rsvp: RSVPState.shared.reset()
+            case .inlineEventEdit: InlineEventEdit.shared.cancel()
+            case .triageTrainer: TriageTrainer.shared.reset()
             }
         }
     }

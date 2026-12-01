@@ -44,6 +44,12 @@ final class TriageTrainer {
     static let shared = TriageTrainer()
     weak var app: AppModel?
     private(set) var queue: [String] = []
+    /// Lock / sign-out / wipe / switch (SessionTeardownStep.triageTrainer): no conversation or reader of the previous
+    /// session.
+    func reset() {
+        queue = []; index = 0; wrongSender = false; answered = 0; scoreLine = nil; score = nil; notice = nil
+        thread = []; threadId = nil; snapshot = nil; expanded = []; readers = [:]; loading = []
+    }
     var index = 0
     var wrongSender = false
     private(set) var answered = 0
