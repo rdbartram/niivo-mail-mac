@@ -121,6 +121,30 @@ focused account until step 1 removes its readers.
    token, fixture labels resolve).
 2. **Extract `AccountSession` + `SessionHub`** (still one live session); MailModel `attach(session:)`; Auth reports via
    `onSession`; AppLifecycle per account. **CAE merge point.**
+   **Done 2026-12-01** (`feat/0.3-accounts-step2`, two commits). 2a, extraction: new target `AccountSessions`
+   (`AccountSessionState`: account id, tenant, label scope, claims episode, Purview tenant; `SessionHub`: sessions,
+   focus, report fan-in, opening one ends any other; `SessionEffect`; `SessionTeardown`). App `AccountSession` owns the
+   Auth, that state, the auth reporting, a per-account `SessionLifecycle` and the live-path references (calendar
+   service / store / engine, mail store / sync); `MailModel.attach(session:)`. 2b, account state onto the session:
+   `ClaimsEpisode.shared` deleted (one episode per session, ended with it; `claims:` required on `GraphHTTP` and every
+   Graph service), `PurviewPolicy.accountTenant` is a read-through of the focused session, `MIPMetadata.homeTenantId`
+   deleted. Deviations: (a) the testable part is a separate SwiftPM target (`AccountSessions`, CalendarCore + TrustCore)
+   so CoreSelfTest runs the same hub / state / effect code; the app-side bindings (hub resets, onSession routing) are
+   compile-enforced plus source checks, since CoreSelfTest can't link the app; (b) the stores and engines are reached
+   through the session but AppModel / MailModel stay the focused account's UI models (computed read-through; fixtures and
+   the DEV token path stay sessionless); (c) a lock suspends the session (its Auth keeps refreshing for the enforcer);
+   sign-out, wipe and switch end it; the session opens as soon as the Auth has an account, before the launch probe, so
+   a launch "prompt" lands on that account's lifecycle; (d) behaviour change: after a switch, A's "sign-in required" /
+   re-auth error no longer shows for B (per-account lifecycle); (e) `Auth.mailToken` reports `.mailToken` through
+   `onSession` (the session routes it to its lifecycle, the enforcer ignores it); (f) Auths that aren't a session
+   (sign-in screen, inactive-account probes, re-add check) and OfficeMCP / LiveWriteProbe / the DEV token path use an
+   unwired episode of their own: a claims challenge there stays an error; (g) PeopleHub reconfigures per session
+   (account key + episode), so sign-out → sign-in of the same account doesn't keep services on the ended episode;
+   (h) `AppModel.enforce` acts on `SessionEffect.of` (shared with the tests); (i) `AppModel.dropSessionContent` runs the
+   `SessionTeardown` steps (StoryHub, ContextPanelHub + loads, PromisesModel, KnowledgeHub, SearchBoxState) on lock,
+   sign-out, wipe and switch, besides the existing MailModel chains. Still process-wide until step 3: `PurviewPolicy`
+   (settings, provider, composer states), `trust.policy` / `sessionLock`, the label engine, `Auth.activeAccountId`
+   (mirror), and the singletons in the plan §2 buckets. Tests 1–5 of step 2 + the reworked T1 in `Accounts03Tests.swift`.
 3. **Concurrent sessions + per-account policy:** `TrustCore/TenantPolicies.swift`, `TrustModel.policies`,
    per-session TrustWiring, staggered open after unlock, focus rebind, AccountsModel `focus`/`lastFocusedId`, keyed
    singletons, window sharing. Tests T3, T8, T10.

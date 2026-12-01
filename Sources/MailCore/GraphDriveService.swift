@@ -251,7 +251,7 @@ public final class GraphDriveService: DriveService, @unchecked Sendable {
 
     /// `token`: the drive set (Files.ReadWrite + Files.Read.All). `labelToken`: used for extractSensitivityLabels; nil → labels unknown.
     public init(token: @escaping GraphHTTP.TokenProvider, labelToken: GraphHTTP.TokenProvider?, session: URLSession = .shared,
-                claims: ClaimsEpisode = .shared) {
+                claims: ClaimsEpisode) {
         http = GraphHTTP(token: token, session: session, claims: claims)
         labels = labelToken.map { GraphHTTP(token: $0, session: session, claims: claims) }
         self.session = session

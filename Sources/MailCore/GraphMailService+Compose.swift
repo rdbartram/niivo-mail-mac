@@ -1,4 +1,5 @@
 import Foundation
+import CalendarCore
 
 /// Composer lookups against Graph: recipient suggestions, MailTips, and the attachments of a message (reply with
 /// attachments, reopened drafts).
@@ -31,10 +32,10 @@ public final class GraphComposeService: ComposeService, @unchecked Sendable {
     private var disabled = Set<String>()
 
     public init(mailToken: @escaping GraphHTTP.TokenProvider, directoryToken: GraphHTTP.TokenProvider?,
-                groupToken: GraphHTTP.TokenProvider? = nil, session: URLSession = .shared) {
-        mail = GraphHTTP(token: mailToken, session: session)
-        directory = directoryToken.map { GraphHTTP(token: $0, session: session) }
-        groups = groupToken.map { GraphHTTP(token: $0, session: session) }
+                groupToken: GraphHTTP.TokenProvider? = nil, session: URLSession = .shared, claims: ClaimsEpisode) {
+        mail = GraphHTTP(token: mailToken, session: session, claims: claims)
+        directory = directoryToken.map { GraphHTTP(token: $0, session: session, claims: claims) }
+        groups = groupToken.map { GraphHTTP(token: $0, session: session, claims: claims) }
     }
 
     static func p(_ mailbox: String) -> String { mailbox == "me" ? "me" : "users/\(mailbox)" }

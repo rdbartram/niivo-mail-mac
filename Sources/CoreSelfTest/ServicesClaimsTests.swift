@@ -90,8 +90,8 @@ func runServicesClaimsTests() async {
                                         session: session, claims: st.ep, labelScope: .none)
         let people = GraphPeopleService(token: { st.token("people") }, session: session, photoSession: session, claims: st.ep)
         let cal = GraphCalendarService(token: { st.token("calendar") }, session: session,
-                                       scopedToken: { scope in st.token(scope == .calendar ? "calendar" : "\(scope)") }, labelScope: .none)
-        cal.claimsEpisode = st.ep
+                                       scopedToken: { scope in st.token(scope == .calendar ? "calendar" : "\(scope)") }, labelScope: .none,
+                                       claims: st.ep)
         return (st, hits, drive, groups, people, cal)
     }
 

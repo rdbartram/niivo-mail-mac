@@ -60,7 +60,7 @@ func runPeopleTodoPresenceTests() async {
     }
 
     // Contacts CRUD
-    let people = GraphPeopleService(token: { "people-t" }, session: session, photoSession: session)
+    let people = GraphPeopleService(token: { "people-t" }, session: session, photoSession: session, claims: ClaimsEpisode())
     do {
         let mine = try await people.contacts(folderId: nil, owner: nil)
         check(mine.count == 1 && mine[0].primaryAddress == "Marie@Fabrikam.example" && mine[0].folderId == "f1" && mine[0].owner == nil,
@@ -104,7 +104,7 @@ func runPeopleTodoPresenceTests() async {
           "merge: one row per address, contact name wins, directory id kept, bulk senders dropped")
 
     // To Do: create from a message (label-aware), patch shapes
-    let todo = GraphTodoService(token: { "todo-t" }, session: session)
+    let todo = GraphTodoService(token: { "todo-t" }, session: session, claims: ClaimsEpisode())
     let link = URL(string: "https://outlook.office365.com/owa/?ItemID=abc")!
     let msg = MailMessage(id: "m1", folderId: "inbox", conversationId: "c", subject: "Budget 2027 — secret numbers",
                           from: EmailAddress(name: "A", address: "a@x.example"), toRecipients: [], received: Date(),
@@ -146,7 +146,7 @@ func runPeopleTodoPresenceTests() async {
     } catch { check(false, "todo threw \(error)") }
 
     // Presence: batching, cache, internal resolution
-    let presence = GraphPresenceService(token: { "presence-t" }, session: session)
+    let presence = GraphPresenceService(token: { "presence-t" }, session: session, claims: ClaimsEpisode())
     do {
         let ids = (0..<1301).map { "id\($0)" } + ["id0", "id1"]
         MailStub.log = []

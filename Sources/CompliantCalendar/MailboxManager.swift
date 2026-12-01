@@ -141,11 +141,12 @@ extension MailModel {
         let lookup = (try? await auth.directoryToken()) != nil
         mailboxManager.configure(
             directory: GraphMailboxDirectory(mailToken: { try await auth.mailToken() },
-                                             directoryToken: { try await auth.directoryToken() }),
+                                             directoryToken: { try await auth.directoryToken() }, claims: auth.claims),
             lookup: lookup, grant: { try await auth.grantAccess(scopes: Auth.directoryScopes) })
         groups.configure(
             service: GraphGroupsService(readToken: { try await auth.groupToken(write: false) },
                                         writeToken: { try await auth.groupToken(write: true) },
+                                        claims: auth.claims,   // the account's own CAE episode (step 2)
                                         labelScope: LabelScope(auth.tenantId)),   // ACCOUNTS-HOOK (step 1)
             grant: { write in try await auth.grantAccess(scopes: write ? Auth.groupWriteScopes : Auth.groupReadScopes) })
         configureComposeLive(auth: auth)   // COMPOSE-HOOK: autocomplete + MailTips + draft attachments
@@ -153,7 +154,8 @@ extension MailModel {
         FindTimeHub.shared.configure(auth: auth)   // ORG2-HOOK: Find a time
         // ONEDRIVE-HOOK: own incremental consent set (Auth.driveScopes), asked on first use.
         DriveHub.shared.configure(
-            service: GraphDriveService(token: { try await auth.driveToken() }, labelToken: { try await auth.driveToken() }),
+            service: GraphDriveService(token: { try await auth.driveToken() }, labelToken: { try await auth.driveToken() },
+                                       claims: auth.claims),
             grant: { try await auth.grantAccess(scopes: Auth.driveScopes) })
         configurePeopleLive(auth: auth)   // PEOPLE-HOOK (PeopleHub.swift): own consent sets, silent tokens
     }

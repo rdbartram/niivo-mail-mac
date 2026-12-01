@@ -93,7 +93,7 @@ func runCalendarFeatureTests() async {
         case .mailboxSettings: return "tok-mbx"
         }
     }
-    let svc = GraphCalendarService(token: { "unused" }, session: session, scopedToken: scoped, labelScope: .none)
+    let svc = GraphCalendarService(token: { "unused" }, session: session, scopedToken: scoped, labelScope: .none, claims: ClaimsEpisode())
 
     // Probe: 403 and 404 stay distinct; default-only share falls back to /calendar.
     do { _ = try await svc.probe(source: .user(address: "ghost@x.example")); check(false, "404 probe should throw") }

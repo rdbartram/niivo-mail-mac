@@ -125,7 +125,7 @@ func runMailboxGroupsTests() async {
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
     let session = URLSession(configuration: cfg)
-    let dir = GraphMailboxDirectory(mailToken: { "mail-t" }, directoryToken: { "dir-t" }, session: session)
+    let dir = GraphMailboxDirectory(mailToken: { "mail-t" }, directoryToken: { "dir-t" }, session: session, claims: ClaimsEpisode())
     do {
         let v = try await dir.validate(mailbox: " Shared@Contoso.example ")
         check(v.address == "shared@contoso.example" && v.displayName == "Shared Desk", "200 → mailbox reachable, display name looked up")
@@ -143,7 +143,7 @@ func runMailboxGroupsTests() async {
     check(found.count == 2 && found.first?.address.lowercased() == "shared@contoso.example", "people + directory merged, de-duplicated (\(found.count))")
     check(flags.count("cl") == 1, "directory $search sent with ConsistencyLevel: eventual")
     check(MailStub.captured().contains { $0.path == "/v1.0/users" && $0.query.contains("%22displayName:shar%22") }, "$search value double-quoted")
-    let noDir = GraphMailboxDirectory(mailToken: { "mail-t" }, directoryToken: nil, session: session)
+    let noDir = GraphMailboxDirectory(mailToken: { "mail-t" }, directoryToken: nil, session: session, claims: ClaimsEpisode())
     check(((try? await noDir.search("shar")) ?? ["x"].map { EmailAddress(name: "", address: $0) }).isEmpty, "no directory consent → empty lookup, typed address still works")
 
     section("Additional mailboxes: remove purges the cache; a 403 mailbox doesn't stop the others")
@@ -210,7 +210,7 @@ func runMailboxGroupsTests() async {
         default: return (404, [:], #"{"error":{"code":"NotFound"}}"#)
         }
     }
-    let gsvc = GraphGroupsService(readToken: { "r" }, writeToken: { "w" }, session: session, labelScope: .none)
+    let gsvc = GraphGroupsService(readToken: { "r" }, writeToken: { "w" }, session: session, claims: ClaimsEpisode(), labelScope: .none)
     let engine = mailEngine()
     do {
         let groups = try await gsvc.myGroups()

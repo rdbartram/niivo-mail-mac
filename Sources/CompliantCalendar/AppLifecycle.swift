@@ -38,7 +38,7 @@ final class LifecycleDelegate: NSObject, NSApplicationDelegate {
 final class AppLifecycle {
     static let shared = AppLifecycle()
 
-    @ObservationIgnored weak var model: AppModel? { didSet { installClaimsEpisode() } }
+    @ObservationIgnored weak var model: AppModel?
     /// Captured from a live view: lets the menu bar, notifications and URL handlers recreate a closed main window.
     @ObservationIgnored var openWindow: OpenWindowAction?
 
@@ -223,105 +223,35 @@ final class AppLifecycle {
         }
     }
 
-    // MARK: Auth state (fed by Auth.mailToken)
+    // MARK: Auth state (per account: AccountSession.lifecycle; this forwards to the focused session's)
 
-    /// The silent mail token needs interaction (refresh token expired / revoked, MFA step-up).
-    private(set) var mailTokenNeedsInteraction = false
-    private(set) var reauthInFlight = false
-    private(set) var reauthError: String?
-    @ObservationIgnored private var silentTriedFor: String?
+    /// MULTI-ACCOUNT-PLAN step 2: the sign-in-again state belongs to one account (`SessionLifecycle`); the views and
+    /// the menu bar read the focused session's. No session (fixtures, sign-in screen): nothing pending.
+    private var current: SessionLifecycle? { model?.session?.lifecycle }
 
-    /// TRUST-WIRING: the session enforcer decided "prompt" (MFA, CA, consent, interaction required) on the calendar or
-    /// mail token path: the existing "Sign-in required" state, content stays on screen.
-    func sessionNeedsInteraction() { mailTokenNeedsInteraction = true }
+    var reauthInFlight: Bool { current?.reauthInFlight ?? false }
+    var reauthError: String? { current?.reauthError }
 
-    func mailTokenSucceeded() { if mailTokenNeedsInteraction { mailTokenNeedsInteraction = false } }
-
-    func mailTokenFailed(_ error: Error) {
-        let ns = error as NSError
-        // MSALErrorInteractionRequired = -50002 in MSALErrorDomain; "Not signed in" (Auth code 2).
-        if (ns.domain == "MSALErrorDomain" && ns.code == -50002) || (ns.domain == "Auth" && ns.code == 2) {
-            mailTokenNeedsInteraction = true
-        }
-    }
+    /// TRUST-WIRING: the session enforcer decided "prompt" for the active account.
+    func sessionNeedsInteraction() { current?.sessionNeedsInteraction() }
 
     /// What the footer and the menu bar show.
     func health(_ s: MailSyncStatus, now: Date = Date()) -> MailSyncHealth {
         let h = s.health(now: now)
-        if mailTokenNeedsInteraction, !h.needsSignIn { return .authRequired }
+        if current?.mailTokenNeedsInteraction == true, !h.needsSignIn { return .authRequired }
         return h
     }
 
     /// Network work pauses while sign-in is needed (no replaying a refused token every 30 s).
     var mailNeedsSignIn: Bool { model.map { health($0.mail.status).needsSignIn } ?? false }
 
-    /// MailModel status hook: a fresh claims challenge gets one silent retry with the claims (queued, no UI).
-    func statusChanged(_ s: MailSyncStatus) {
-        guard s.authRequired || s.claimsChallenge != nil else { silentTriedFor = nil; return }
-        // A claims challenge: the shared episode's one silent attempt (joined, never repeated, when Drive / Groups /
-        // People / the calendar hit the same claims first). A plain 401: silent with a forced refresh. Once per episode.
-        let key = s.claimsChallenge ?? "401"
-        guard silentTriedFor != key, !reauthInFlight else { return }
-        silentTriedFor = key
-        if let claims = s.claimsChallenge {
-            reauthInFlight = true
-            Task {
-                defer { reauthInFlight = false; silentTriedFor = claims }
-                guard await ClaimsEpisode.shared.challenge(claims), let model else { return }
-                mailTokenNeedsInteraction = false
-                await model.mail.sync?.clearAuthChallenge()
-                await model.mail.syncNow()
-                // Refused again with the same claims: the silent route didn't satisfy them. End the silent phase
-                // (no clear → sync → 401 loop); the status keeps "Sign in again".
-                if model.mail.status.claimsChallenge == claims { ClaimsEpisode.shared.retryRefused(claims) }
-            }
-        } else {
-            Task { await reauthenticate(interactive: false) }
-        }
+    /// MailModel status hook, routed to the account whose mail reported it.
+    func statusChanged(_ s: MailSyncStatus, account: String?) {
+        model?.sessions.session(account)?.lifecycle.statusChanged(s)
     }
 
-    /// LIFECYCLE-HOOK: wire the shared CAE claims episode (CalendarCore/ClaimsEpisode.swift) to this session's Auth.
-    /// Silent re-auth only; the prompt comes from "Sign in again".
-    private func installClaimsEpisode() {
-        ClaimsEpisode.shared.install(
-            reauth: { claims in try await AppLifecycle.shared.silentClaimsReauth(claims) },
-            unresolved: { claims in Task { @MainActor in await AppLifecycle.shared.claimsUnresolved(claims) } })
-    }
-
-    func silentClaimsReauth(_ claims: String) async throws {
-        guard let auth = model?.auth else { throw NSError(domain: "Auth", code: 2, userInfo: [NSLocalizedDescriptionKey: L("Not signed in")]) }
-        try await auth.reauthenticateForClaims(claims)
-    }
-
-    /// The episode's silent attempt failed (or its retry was refused): show the existing "Your organisation asks you
-    /// to sign in again" state on the mail status, whichever Graph client was challenged. `silentTriedFor` is set first
-    /// so the status change doesn't start a second silent attempt. UNVERIFIED gap: before Mail has been started there
-    /// is no mail status to carry it; the challenged feature shows its own "sign in again" error instead.
-    func claimsUnresolved(_ claims: String) async {
-        silentTriedFor = claims
-        await model?.mail.sync?.noteClaimsChallenge(claims)
-    }
-
-    /// "Sign in again": silent with the claims, then the sign-in sheet (interactive only from a click), then a sync.
-    func reauthenticate(interactive: Bool) async {
-        guard let model, let auth = model.auth, !reauthInFlight else { return }
-        if interactive {
-            // From the menu bar the key window is the panel: bring up the main window to present the sign-in sheet.
-            ensureMainWindow()
-            try? await Task.sleep(for: .milliseconds(400))
-        }
-        reauthInFlight = true; reauthError = nil
-        defer { reauthInFlight = false }
-        do {
-            try await auth.reauthenticateMail(claims: model.mail.status.claimsChallenge, interactive: interactive)
-            mailTokenNeedsInteraction = false
-            await model.mail.sync?.clearAuthChallenge()
-            await model.mail.syncNow()
-        } catch {
-            if interactive { reauthError = L("Sign-in didn't complete. Try again.") }
-            mailTokenFailed(error)
-        }
-    }
+    /// "Sign in again" (focused account).
+    func reauthenticate(interactive: Bool) async { await current?.reauthenticate(interactive: interactive) }
 
     /// Mail has started on this Mac before (consent granted): start it in the background after login / unlock even
     /// when the calendar is showing, so notifications and counts work without visiting Mail first.
@@ -344,6 +274,100 @@ struct OpenWindowCapture: ViewModifier {
     @Environment(\.openWindow) private var openWindow
     func body(content: Content) -> some View {
         content.onAppear { AppLifecycle.shared.openWindow = openWindow }
+    }
+}
+
+// MARK: - Per-account auth state
+
+/// LIFECYCLE-HOOK, one per `AccountSession` (MULTI-ACCOUNT-PLAN step 2): the account's "sign in again" state, its CAE
+/// silent retry and the interactive re-auth. Fed by its Auth (`onSession` → `.mailToken`), its mail status and its
+/// claims episode; never by another account.
+@MainActor @Observable
+final class SessionLifecycle {
+    @ObservationIgnored private weak var auth: Auth?
+    @ObservationIgnored private let claims: ClaimsEpisode
+    /// The MailModel attached to this session (`MailModel.attach(session:)`).
+    @ObservationIgnored weak var mail: MailModel?
+
+    /// The silent mail token needs interaction (refresh token expired / revoked, MFA step-up).
+    private(set) var mailTokenNeedsInteraction = false
+    private(set) var reauthInFlight = false
+    private(set) var reauthError: String?
+    @ObservationIgnored private var silentTriedFor: String?
+
+    init(auth: Auth, claims: ClaimsEpisode) { self.auth = auth; self.claims = claims }
+
+    /// The session ended: nothing of it is pending any more.
+    func reset() { mailTokenNeedsInteraction = false; reauthError = nil; silentTriedFor = nil; mail = nil }
+
+    /// TRUST-WIRING: the session enforcer decided "prompt" (MFA, CA, consent, interaction required) on the calendar or
+    /// mail token path: the existing "Sign-in required" state, content stays on screen.
+    func sessionNeedsInteraction() { mailTokenNeedsInteraction = true }
+
+    func mailTokenSucceeded() { if mailTokenNeedsInteraction { mailTokenNeedsInteraction = false } }
+
+    func mailTokenFailed(_ error: Error) {
+        let ns = error as NSError
+        // MSALErrorInteractionRequired = -50002 in MSALErrorDomain; "Not signed in" (Auth code 2).
+        if (ns.domain == "MSALErrorDomain" && ns.code == -50002) || (ns.domain == "Auth" && ns.code == 2) {
+            mailTokenNeedsInteraction = true
+        }
+    }
+
+    /// MailModel status hook: a fresh claims challenge gets one silent retry with the claims (queued, no UI).
+    func statusChanged(_ s: MailSyncStatus) {
+        guard s.authRequired || s.claimsChallenge != nil else { silentTriedFor = nil; return }
+        // A claims challenge: this account's episode's one silent attempt (joined, never repeated, when Drive / Groups /
+        // People / the calendar hit the same claims first). A plain 401: silent with a forced refresh. Once per episode.
+        let key = s.claimsChallenge ?? "401"
+        guard silentTriedFor != key, !reauthInFlight else { return }
+        silentTriedFor = key
+        if let claims = s.claimsChallenge {
+            reauthInFlight = true
+            let episode = self.claims
+            Task {
+                defer { reauthInFlight = false; silentTriedFor = claims }
+                guard await episode.challenge(claims), let mail else { return }
+                mailTokenNeedsInteraction = false
+                await mail.sync?.clearAuthChallenge()
+                await mail.syncNow()
+                // Refused again with the same claims: the silent route didn't satisfy them. End the silent phase
+                // (no clear → sync → 401 loop); the status keeps "Sign in again".
+                if mail.status.claimsChallenge == claims { episode.retryRefused(claims) }
+            }
+        } else {
+            Task { await reauthenticate(interactive: false) }
+        }
+    }
+
+    /// The episode's silent attempt failed (or its retry was refused): show the existing "Your organisation asks you
+    /// to sign in again" state on this account's mail status, whichever Graph client was challenged. `silentTriedFor`
+    /// is set first so the status change doesn't start a second silent attempt. UNVERIFIED gap: before Mail has been
+    /// started there is no mail status to carry it; the challenged feature shows its own "sign in again" error instead.
+    func claimsUnresolved(_ claims: String) async {
+        silentTriedFor = claims
+        await mail?.sync?.noteClaimsChallenge(claims)
+    }
+
+    /// "Sign in again": silent with the claims, then the sign-in sheet (interactive only from a click), then a sync.
+    func reauthenticate(interactive: Bool) async {
+        guard let auth, let mail, !reauthInFlight else { return }
+        if interactive {
+            // From the menu bar the key window is the panel: bring up the main window to present the sign-in sheet.
+            AppLifecycle.shared.ensureMainWindow()
+            try? await Task.sleep(for: .milliseconds(400))
+        }
+        reauthInFlight = true; reauthError = nil
+        defer { reauthInFlight = false }
+        do {
+            try await auth.reauthenticateMail(claims: mail.status.claimsChallenge, interactive: interactive)
+            mailTokenNeedsInteraction = false
+            await mail.sync?.clearAuthChallenge()
+            await mail.syncNow()
+        } catch {
+            if interactive { reauthError = L("Sign-in didn't complete. Try again.") }
+            mailTokenFailed(error)
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import CalendarCore
+import AccountSessions
 import MailCore
 import ProtectedContent
 
@@ -20,10 +21,12 @@ final class PurviewPolicy {
     static var stampDisabled: Bool { UserDefaults.standard.bool(forKey: stampDisabledKey) }
 
     private(set) var settings: LabelPolicySettings = .graphFallback
-    /// ACCOUNTS-HOOK: tenant of the open (signed-in) account, stamped into msip_labels SiteId. Set only by
-    /// AppModel.goLive, next to the MIPMetadata tenant write; nil in fixture mode (→ `settings.tenantId`, as before).
-    /// Step 3 makes this per account.
-    var accountTenant: String?
+    /// ACCOUNTS-HOOK (MULTI-ACCOUNT-PLAN step 2): the tenant stamped into msip_labels SiteId is the focused session's
+    /// (`AccountSession.purviewTenant`), read live and never stored here: nil without a live session (fixtures →
+    /// `settings.tenantId`, as before) and nil the moment the session ends, so a stale tenant can't stamp another
+    /// account's mail. Set once by AppModel.start. Step 3 keys PurviewPolicy itself per account.
+    @ObservationIgnored weak var sessions: SessionHub<AccountSession>?
+    var accountTenant: String? { sessions?.focused?.purviewTenant }
     /// Short, content-free state for Settings / diagnostics.
     private(set) var status = "Graph label list (no policy SDK)"
     var provider: (any LabelPolicyProvider)?

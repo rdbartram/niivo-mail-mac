@@ -29,8 +29,9 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
     public let labelScope: LabelScope
 
     public init(token: @escaping TokenProvider, delegatedMailboxes: [String] = [], session: URLSession = .shared,
-                scopedToken: ScopedTokenProvider? = nil, labelScope: LabelScope) {
+                scopedToken: ScopedTokenProvider? = nil, labelScope: LabelScope, claims: ClaimsEpisode) {
         self.labelScope = labelScope
+        self.claimsEpisode = claims
         self.token = token
         self.scopedToken = scopedToken
         self.delegatedMailboxes = delegatedMailboxes
@@ -332,11 +333,11 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
         return try await send(url, method: "GET", body: nil, headers: h)
     }
 
-    /// LIFECYCLE-HOOK: the shared CAE claims episode. Primary calendar requests leave a claims challenge to SyncEngine
+    /// LIFECYCLE-HOOK: the account's CAE claims episode. Primary calendar requests leave a claims challenge to SyncEngine
     /// (its one silent re-auth joins this episode via AppModel); the separately scoped sets (group calendars, group
     /// membership, places, categories) join it here and retry once, like `GraphHTTP`, since their failures are
     /// per-calendar / per-feature issues the engine never re-auths.
-    public var claimsEpisode: ClaimsEpisode = .shared
+    public var claimsEpisode: ClaimsEpisode
 
     func send<T: Decodable>(_ url: URL, method: String, body: Data?, headers: [String: String] = [:]) async throws -> T {
         do { return try await attempt(url, method: method, body: body, headers: headers) }
@@ -457,16 +458,6 @@ public enum MIPMetadata {
     /// MIP labels are written into the item's `msip_labels` named property (PS_INTERNET_HEADERS namespace).
     /// UNVERIFIED for calendar items: confirmed only for mail; verify against a labelled meeting in a tenant.
     public static let extendedPropertyId = "String {00020386-0000-0000-C000-000000000046} Name msip_labels"
-
-    /// The signed-in tenant (from the MSAL home account id `<oid>.<tid>`). Set once at sign-in (AppModel.goLive).
-    /// MULTI-ACCOUNT-PLAN step 1: write-only — no label is parsed against it any more; every parser takes an explicit
-    /// `LabelScope`. Kept as the A9 compatibility value until the plan removes it.
-    public static var homeTenantId: String? {
-        get { tenantLock.withLock { _homeTenant } }
-        set { tenantLock.withLock { _homeTenant = newValue?.lowercased() } }
-    }
-    nonisolated(unsafe) private static var _homeTenant: String?
-    private static let tenantLock = NSLock()
 
     /// Parses `MSIP_Label_<guid>_Enabled=true; MSIP_Label_<guid>_SiteId=<tenant>; …` and returns the enabled label of
     /// *our* tenant. Mail from another organisation carries that organisation's labels (SiteId = their tenant); those

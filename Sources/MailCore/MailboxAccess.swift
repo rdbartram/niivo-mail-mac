@@ -165,9 +165,9 @@ public final class GraphMailboxDirectory: MailboxDirectory, @unchecked Sendable 
     private let directory: GraphHTTP?
 
     public init(mailToken: @escaping GraphHTTP.TokenProvider, directoryToken: GraphHTTP.TokenProvider?,
-                session: URLSession = .shared) {
-        mail = GraphHTTP(token: mailToken, session: session)
-        directory = directoryToken.map { GraphHTTP(token: $0, session: session) }
+                session: URLSession = .shared, claims: ClaimsEpisode) {
+        mail = GraphHTTP(token: mailToken, session: session, claims: claims)
+        directory = directoryToken.map { GraphHTTP(token: $0, session: session, claims: claims) }
     }
 
     public func search(_ query: String) async throws -> [EmailAddress] {
@@ -240,11 +240,11 @@ public struct GraphHTTP: Sendable {
     public typealias TokenProvider = @Sendable () async throws -> String
     let token: TokenProvider
     let session: URLSession
-    /// LIFECYCLE-HOOK: the shared CAE claims-challenge episode (one silent re-auth across every Graph client).
+    /// LIFECYCLE-HOOK: the account's CAE claims-challenge episode (one silent re-auth across its Graph clients).
     let claims: ClaimsEpisode
     let base = URL(string: "https://graph.microsoft.com/v1.0")!
 
-    public init(token: @escaping TokenProvider, session: URLSession, claims: ClaimsEpisode = .shared) {
+    public init(token: @escaping TokenProvider, session: URLSession, claims: ClaimsEpisode) {
         self.token = token; self.session = session; self.claims = claims
     }
 
@@ -256,7 +256,7 @@ public struct GraphHTTP: Sendable {
     }
 
     /// LIFECYCLE-HOOK: a 401 carrying a CAE / Conditional Access claims challenge (`insufficient_claims`) joins the
-    /// shared episode (one silent re-auth for all Graph clients); after it succeeds the request is sent once more with
+    /// account's episode (one silent re-auth for all its Graph clients); after it succeeds the request is sent once more with
     /// a freshly fetched token. A refused retry, a failed re-auth or a plain 401 throw `.http(401, code)` as before
     /// (callers map that to "sign in again"). Safe for non-idempotent requests: a 401 was not applied.
     @discardableResult
