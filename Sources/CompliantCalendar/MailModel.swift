@@ -146,6 +146,8 @@ final class ComposerState: Identifiable {
         needsNewLabel = requireNew
         PurviewPolicy.shared.adoptBaseline(self)
     }
+    /// Step 5: a failed move puts the floor back as it was.
+    func setFloor(_ id: String?) { floorLabelId = id }
     /// Step 5: back in a draft of the original's own tenant (or same tenant): the floor applies again.
     func restoreFloor(tree: LabelTree) {
         guard kind != .new, let o = original else { return }
@@ -1405,7 +1407,8 @@ final class MailModel {
         }
         // Writing from a shared/delegated mailbox defaults to that mailbox's identity.
         let mb = selectedMailbox
-        let from = settings.identities.first { $0.mailbox == mb && mb != "me" } ?? defaultIdentity
+        let from = defaultFrom(kind: .new, sourceAccount: nil, message: nil, mailbox: mb, newMailAccount: session?.accountId)?.identity
+            ?? settings.identities.first { $0.mailbox == mb && mb != "me" } ?? defaultIdentity
         present(ComposerState(kind: .new, original: nil, from: from))
     }
 
@@ -1463,7 +1466,9 @@ final class MailModel {
             c = ComposerState(kind: kind, original: o, from: from, accountId: r.accountId, tree: engine.labelTree(), policyDefaults: false)
         } else {
             // COMPOSE-HOOK: the mailbox's own identity (case-insensitive, send as before on behalf; ComposeAssist.swift).
-            let from = ReplyIdentity.pick(identities: settings.identities, mailbox: mb, addressedTo: o.toRecipients + o.ccRecipients) ?? defaultIdentity
+            // MULTI-ACCOUNT step 5: FromDefault (ReplyIdentity.pick first) within the focused account; same result as before.
+            let from = defaultFrom(kind: kind, sourceAccount: session?.accountId, message: o, mailbox: mb, newMailAccount: session?.accountId)?.identity
+                ?? ReplyIdentity.pick(identities: settings.identities, mailbox: mb, addressedTo: o.toRecipients + o.ccRecipients) ?? defaultIdentity
             c = ComposerState(kind: kind, original: o, from: from)
         }
         c.omitHistory = kind != .forward && composerPrefs.replyHistory == .omit   // COMPOSE2: a forward always carries the message

@@ -257,7 +257,7 @@ struct ComposerMoreMenu: View {
             Toggle(L("Formatting Bar"), isOn: Binding(get: { ui.formatPinned }, set: { ui.formatPinned = $0 }))
             ComposerMoreMenu02(composer: c)   // COMPOSE02: text direction, image size, emoji (Composer02.swift)
             Divider()
-            if DriveHub.shared.isConfigured {
+            if DriveHub.shared.isConfigured && mail.isFocusedDraft(c) {   // MULTI-ACCOUNT step 5: the focused account's OneDrive
                 Button(L("Attach from OneDrive…")) { DriveHub.shared.open(for: c) }.disabled(blocked != nil)
             }
             Button(L("Encryption: niivo can't encrypt yet — encrypting labels are sent from Outlook")) {}.disabled(true)

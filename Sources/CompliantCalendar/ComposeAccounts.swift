@@ -172,6 +172,19 @@ extension MailModel {
         return CrossAccountForward.gate(verdict, source: src, sending: snd)
     }
 
+    /// `CrossAccountForward.step` with this composer's acceptances (MailCore decides; tested in Accounts05Tests).
+    func gateStep(_ c: ComposerState, sendingAccount: String?) -> CrossAccountForward.Step {
+        CrossAccountForward.step(forwardGate(c, sendingAccount: sendingAccount)) {
+            c.acceptedGates.contains(gateKey(c, sendingAccount: sendingAccount, $0))
+        }
+    }
+
+    /// Send is disabled while the gate blocks the pending or current From, or a required label is missing.
+    func sendDisabledByGate(_ c: ComposerState) -> Bool {
+        if case .blocked = gateStep(c, sendingAccount: pendingTarget(c)) { return true }
+        return c.needsNewLabel && c.labelId == nil
+    }
+
     func gateKey(_ c: ComposerState, sendingAccount: String?, _ r: ForwardGateReason) -> String {
         let srcId = c.original != nil ? (c.sourceAccountId ?? c.accountId) : c.accountId
         return CrossAccountForward.acceptanceKey(source: srcId ?? "", sending: sendingAccount ?? "", reason: r)
@@ -195,13 +208,11 @@ extension MailModel {
         }
         c.pendingFrom = choice
         c.gateSendPending = false
-        guard let g = forwardGate(c, sendingAccount: target) else { Task { await moveDraft(c) }; return }
-        if g.block != nil { return }   // the banner explains; Send stays refused until another From is picked
-        if let r = g.confirmation, !c.acceptedGates.contains(gateKey(c, sendingAccount: target, r)) {
-            c.showGateConfirm = true
-            return
+        switch gateStep(c, sendingAccount: target) {
+        case .blocked: return   // the banner explains; Send stays disabled until another From is picked
+        case .confirm: c.showGateConfirm = true
+        case .proceed: Task { await moveDraft(c) }
         }
-        Task { await moveDraft(c) }
     }
 
     /// Confirm sheet: accepted (one acceptance per source / sending / verdict).
@@ -238,10 +249,13 @@ extension MailModel {
 
     private func moveDraftNow(_ c: ComposerState, to choice: FromChoice) async -> Bool {
         guard c.pendingFrom == choice else { return false }
+        // A reopened draft whose body hasn't loaded would be saved empty in the new account and deleted in the old one.
+        if c.session.loading { c.error = L("Wait for the saved draft to finish loading."); return false }
         let targetId: String? = choice.accountId.isEmpty ? nil : choice.accountId
-        if let g = forwardGate(c, sendingAccount: targetId) {
-            if g.block != nil { return false }
-            if let r = g.confirmation, !c.acceptedGates.contains(gateKey(c, sendingAccount: targetId, r)) { c.showGateConfirm = true; return false }
+        switch gateStep(c, sendingAccount: targetId) {
+        case .blocked: return false
+        case .confirm: c.showGateConfirm = true; return false
+        case .proceed: break
         }
         guard let target = composeRoute(targetId) else {
             c.error = L("%@ isn't available right now.", accountTitle(targetId)); return false
@@ -255,10 +269,27 @@ extension MailModel {
         // Snapshot: a failed save in the new account leaves the composer as it was.
         let snapAccount = c.accountId, snapFrom = c.from, snapCross = c.crossAccount, snapCarried = c.editor.carried
         let snapHistory = c.editor.historyHTML, snapLocal = c.localHistory, snapAtt = c.editor.attachments
-        let snapCopied = c.copiedAttachments
+        let snapCopied = c.copiedAttachments, snapServer = c.editor.serverAttachments, snapFloor = c.floorLabelId
         func rollbackContent() {
             c.editor.carried = snapCarried; c.editor.historyHTML = snapHistory; c.localHistory = snapLocal
-            c.editor.attachments = snapAtt; c.copiedAttachments = snapCopied
+            c.editor.attachments = snapAtt; c.copiedAttachments = snapCopied; c.editor.serverAttachments = snapServer
+        }
+        // A reopened draft's attachments live on its server copy (chips, never re-uploaded): they come along as files,
+        // fetched through the old account (the reopened draft is always the focused account's), or the move is refused.
+        if !c.editor.serverAttachments.isEmpty {
+            guard let oldId = c.savedDraftId, isFocusedDraft(c), let svc = ComposeHub.shared.service else {
+                c.error = L("Couldn't copy the draft's attachments to %@.", accountTitle(targetId)); return false
+            }
+            let mb = c.from.map { $0.mode == .selfSend ? "me" : $0.mailbox } ?? "me"
+            var files: [OutgoingAttachment] = []
+            for a in c.editor.serverAttachments {
+                guard case let f?? = try? await svc.attachmentContent(messageId: oldId, attachment: a, mailbox: mb) else {
+                    c.error = L("Couldn't copy the draft's attachments to %@.", accountTitle(targetId)); return false
+                }
+                files.append(f)
+            }
+            c.editor.attachments += files
+            c.editor.serverAttachments = []
         }
         // Cross-account reply / forward: history (and a forward's attachments) through the SOURCE account's session.
         if plan.crossAccount, !c.crossAccount, let o = c.original {
@@ -310,6 +341,7 @@ extension MailModel {
         } catch {
             c.accountId = snapAccount; c.from = snapFrom; c.crossAccount = snapCross
             rollbackContent()
+            c.setFloor(snapFloor)
             if let l = labelBefore { c.setLabel(l, engine: old?.engine ?? CachedLabelPolicyEngine()) }
             c.needsNewLabel = neededBefore
             c.error = L("Couldn't save the draft in %1$@. It stays in %2$@.", accountTitle(targetId), accountTitle(snapAccount))
@@ -324,16 +356,18 @@ extension MailModel {
     /// Send-time checks of step 5, before anything else: nil = may go on; "" = the confirm sheet is up.
     func crossAccountSendBlock(_ c: ComposerState, at: Date?) -> String? {
         if let p = c.pendingFrom {
-            if let b = forwardGate(c, sendingAccount: p.accountId.isEmpty ? nil : p.accountId)?.block { return ForwardGateText.message(b) }
-            c.gateSendPending = true; c.gateSendAt = at; c.showGateConfirm = true
+            switch gateStep(c, sendingAccount: p.accountId.isEmpty ? nil : p.accountId) {
+            case .blocked(let b): return ForwardGateText.message(b)
+            case .confirm: c.gateSendPending = true; c.gateSendAt = at; c.showGateConfirm = true
+            case .proceed:   // accepted / nothing to confirm, but the move hasn't happened (failed / running): retry it
+                Task { await moveDraft(c); if c.pendingFrom == nil { send(c, at: at) } }
+            }
             return ""
         }
-        if let g = forwardGate(c, sendingAccount: c.accountId) {   // re-checked: labels / policy may have changed since
-            if let b = g.block { return ForwardGateText.message(b) }
-            if let r = g.confirmation, !c.acceptedGates.contains(gateKey(c, sendingAccount: c.accountId, r)) {
-                c.gateSendPending = true; c.gateSendAt = at; c.showGateConfirm = true
-                return ""
-            }
+        switch gateStep(c, sendingAccount: c.accountId) {   // re-checked: labels / policy may have changed since
+        case .blocked(let b): return ForwardGateText.message(b)
+        case .confirm: c.gateSendPending = true; c.gateSendAt = at; c.showGateConfirm = true; return ""
+        case .proceed: break
         }
         if c.needsNewLabel && c.labelId == nil {
             return L("Choose a sensitivity label of %@ — the previous label belongs to another organisation.", accountTitle(c.accountId))

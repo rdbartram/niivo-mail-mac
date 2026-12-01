@@ -139,6 +139,16 @@ public enum CrossAccountForward {
         }
     }
 
+    /// The one decision every caller takes (From change, the move itself, Send): blocked → stop with the reason; a
+    /// confirmation not yet accepted → the sheet; otherwise go on. nil gate = nothing to gate.
+    public enum Step: Equatable, Sendable { case proceed, confirm(ForwardGateReason), blocked(ForwardGateReason) }
+    public static func step(_ gate: Gate?, accepted: (ForwardGateReason) -> Bool) -> Step {
+        guard let gate else { return .proceed }
+        if let b = gate.block { return .blocked(b) }
+        if let r = gate.confirmation, !accepted(r) { return .confirm(r) }
+        return .proceed
+    }
+
     /// What one acceptance covers: this source account, this sending account, this verdict. A From change to another
     /// account, or a tightened verdict at send, needs a new acceptance.
     public static func acceptanceKey(source: String, sending: String, reason: ForwardGateReason) -> String {

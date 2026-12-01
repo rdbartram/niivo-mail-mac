@@ -15087,6 +15087,28 @@
         }
       }
     },
+    "Couldn't copy the draft's attachments to %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Anhänge des Entwurfs konnten nicht nach %@ kopiert werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de copier les pièces jointes du brouillon vers %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile copiare gli allegati della bozza in %@."
+          }
+        }
+      }
+    },
     "Couldn't copy the original's attachments from %@.": {
       "localizations": {
         "de": {
@@ -54341,6 +54363,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Elaborazione…"
+          }
+        }
+      }
+    },
+    "This From can't send this message — see the notice above": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Absender kann diese Nachricht nicht senden – siehe Hinweis oben"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet expéditeur ne peut pas envoyer ce message : voir l'avis ci-dessus"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo mittente non può inviare il messaggio: vedi l'avviso sopra"
           }
         }
       }

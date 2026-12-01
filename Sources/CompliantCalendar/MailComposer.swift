@@ -49,13 +49,13 @@ struct ComposerView: View {
                 ComposerEditorBox(composer: c, ui: ui, attachBlocked: blocked, minHeight: max(80, min(160, geo.size.height * 0.3)))
                 VStack(alignment: .leading, spacing: 6) {
                     ComposerAttachmentChips(editor: c.editor)
-                    CloudAttachmentRow(composer: c)   // ONEDRIVE-HOOK
+                    if mail.isFocusedDraft(c) { CloudAttachmentRow(composer: c) }   // ONEDRIVE-HOOK (focused account's OneDrive only — step 5)
                     ComposerExtrasRow(composer: c)   // COMPOSE-HOOK: reopened draft's server attachments + link chips
                     ComposerHistoryBlock(composer: c)   // COMPOSE2-HOOK: collapsed quoted history (ComposerHistory.swift)
                     if let f = lp.footerMarking { FooterMarking(text: f) }
                 }
                 .padding(.horizontal, 18).padding(.top, 4)
-                if mail.composer === c {   // AI-HOOK (primary composer only) COMPOSE2-HOOK
+                if mail.composer === c && mail.isFocusedDraft(c) {   // AI-HOOK (primary composer only) COMPOSE2-HOOK; MULTI-ACCOUNT step 5: AI follows focus (A5)
                     if mail.ai.enabled && c.original != nil {   // VOICE2-HOOK: voice suggestions card (was in AIComposerBar)
                         VoiceLearnCard(composer: c).padding(.horizontal, 18)
                     }
@@ -108,7 +108,6 @@ struct ComposerHeader: View {
                 NSymbol(icon).foregroundStyle(.tint)
                 Text(title).font(.headline)
             }
-            ComposerAccountChip(composer: composer)   // MULTI-ACCOUNT step 5: which account sends
             Spacer()
             if skin.brand && ComposeHost.shared.placement == .inline && app.mail.composer === composer { ComposerPopButton() }   // COMPOSE2-HOOK: pane draft only
             Button { app.mail.closeComposer(composer) } label: { NSymbol("xmark", size: 11) }   // COMPOSE-LAYOUT: no footer Close

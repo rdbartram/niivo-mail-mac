@@ -130,6 +130,12 @@ private func m5(_ id: String, label: String? = nil, to: [EmailAddress] = [], att
     check(CrossAccountForward.acceptanceKey(source: idA, sending: idB, reason: r1) != CrossAccountForward.acceptanceKey(source: idA, sending: idA2, reason: r1)
           && CrossAccountForward.acceptanceKey(source: idA, sending: idB, reason: r1) != CrossAccountForward.acceptanceKey(source: idA, sending: idB, reason: ForwardGateReason(.labelledLeavesTenant, ["Confidential", "Contoso", "Fabrikam"])),
           "T6: one acceptance per (source, sending, verdict)")
+    // The one decision From change, the move and Send all take.
+    check(CrossAccountForward.step(nil) { _ in false } == .proceed, "step: nothing to gate → proceed")
+    check(CrossAccountForward.step(gb) { _ in true } == .blocked(ForwardGateReason(.protectedLabel, ["Highly Confidential", "Fabrikam"])),
+          "step: a block can't be accepted away")
+    check(CrossAccountForward.step(g) { _ in false } == .confirm(r1) && CrossAccountForward.step(g) { $0 == r1 } == .proceed,
+          "step: unaccepted → confirm sheet; accepted → proceed")
 
     // MARK: T7
     section("Accounts 0.3 step 5 T7: From choices across accounts + default From")
@@ -242,9 +248,18 @@ private func m5(_ id: String, label: String? = nil, to: [EmailAddress] = [], att
         do { _ = try await DraftMove.move(d, from: moved, oldSync: syncB, to: syncC); check(false, "move to a failing account throws") }
         catch { check(error as? DraftMove.MoveError == .newAccountSaveFailed, "move: a failed save in the new account throws") }
         check(moved.draftId != nil && svcB.calls.count("apply") == deletesB, "move failed: the old draft stays (nothing deleted)")
+        // Attachments come along: a moved draft carrying files (copied from the original / the old server copy).
+        var withFiles = d
+        withFiles.attachments = [OutgoingAttachment(name: "plan.xlsx", contentType: "application/vnd.ms-excel", data: Data(repeating: 7, count: 64))]
+        let s2 = DraftSession()
+        _ = try await s2.save(withFiles, sync: syncA)
+        let movedFiles = try await DraftMove.move(withFiles, from: s2, oldSync: syncA, to: syncB)
+        let inB = (try? stB.message(id: movedFiles.draftId ?? "", includeBody: false)) ?? nil
+        check(svcB.saved.last?.attachments.map(\.name) == ["plan.xlsx"] && inB?.attachments.map(\.name) == ["plan.xlsx"],
+              "move: the draft's attachments arrive in B")
         // Never saved: nothing to move or delete.
         let fresh = try await DraftMove.move(d, from: DraftSession(), oldSync: syncA, to: syncB)
-        check(fresh.draftId == nil && svcB.calls.count("saveDraft") == 1, "move of an unsaved draft: nothing written anywhere")
+        check(fresh.draftId == nil && svcB.calls.count("saveDraft") == 2, "move of an unsaved draft: nothing written anywhere")
         // Send through B (the chosen account): B's service sends, A's doesn't.
         let (sid, mb) = try await moved.prepareSend(d, sync: syncB)
         _ = await syncB.queueSend(draftId: sid, mailbox: mb, sendAt: nil, undoSeconds: 0)
@@ -296,6 +311,15 @@ private func m5(_ id: String, label: String? = nil, to: [EmailAddress] = [], att
     let ai = (try? String(contentsOf: root.appendingPathComponent("CompliantCalendar/AllInboxes.swift"), encoding: .utf8)) ?? ""
     check(ai.contains("mail.reply(kind, to: k.messageId, inAccount: k.accountId)") && !ai.contains("case .reply, .replyAll, .forward, .snooze"),
           "app: All Inboxes reply / forward open in the row's account (no toast)")
+    let ca = app, mc = (try? String(contentsOf: root.appendingPathComponent("CompliantCalendar/MailComposer.swift"), encoding: .utf8)) ?? ""
+    let gt = (try? String(contentsOf: root.appendingPathComponent("CompliantCalendar/Extras02GhostText.swift"), encoding: .utf8)) ?? ""
+    let cx = (try? String(contentsOf: root.appendingPathComponent("CompliantCalendar/ComposerAssist.swift"), encoding: .utf8)) ?? ""
+    check(mc.contains("if mail.composer === c && mail.isFocusedDraft(c)") && mc.contains("if mail.isFocusedDraft(c) { CloudAttachmentRow")
+          && gt.contains("mail.isFocusedDraft(c) else { return }") && cx.contains("app.mail.isFocusedDraft(composer), let svc = hub.service")
+          && mm.contains("guard let self, let c, self.isFocusedDraft(c) else { return }") && mm.contains("if composer === c, focusedDraft, ai.interceptSend"),
+          "app: AI, ghost text, OneDrive and MailTips only for drafts of the focused account (A5)")
+    check(ca.contains("if c.session.loading { c.error") && ca.contains("c.editor.serverAttachments.isEmpty") && ca.contains("CrossAccountForward.step("),
+          "app: the move waits for a loading draft, carries server attachments, decides through CrossAccountForward.step")
     let pv = (try? String(contentsOf: root.appendingPathComponent("CompliantCalendar/PurviewLabelPolicy.swift"), encoding: .utf8)) ?? ""
     check(pv.contains("if let own = c.stampTenant"), "app: msip_labels SiteId from the draft account's session")
 }
