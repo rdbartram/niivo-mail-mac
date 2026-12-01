@@ -246,19 +246,20 @@ final class AppModel {
         let days = trust.policy.cacheWindowMaxDays
         switch mode {
         case .fixtures:
-            mail.configureFixtureExtras()   // MAILBOXES-HOOK / GROUPS-HOOK (MailboxManager.swift)
+            bindSessionHubs()   // MAILBOXES-HOOK / GROUPS-HOOK / PEOPLE-HOOK / COMPOSE-HOOK: sessionless fixture binding
             await mail.startFixtures(compliance: compliance, maxWindowDays: days)
         case .live:
             guard let auth, let session, session.auth === auth else { return }
             let config = AppConfig.load()
             guard let keyring = trust.keyring, await trust.ensureKeys() else { return }
+            // Switched / signed out while the keys were checked: this session is no longer the one to start.
+            guard self.session === session, session.state.ended == nil else { return }
             let account = session.accountId
             guard !trust.wipeLayout.isTombstoned(account: account) else { return }   // TRUST-WIRING
-            // Before startLive: it awaits the first full sync pass, and the sidebar needs these meanwhile.
-            let t0 = Date()
-            await mail.configureLiveExtras(auth: auth)   // MAILBOXES-HOOK / GROUPS-HOOK (MailboxManager.swift)
-            PerfLog.log("unlock.mailExtras", since: t0)
-            mail.attach(session: session)
+            // Before startLive: it awaits the first full sync pass, and the sidebar needs these meanwhile. No-op when
+            // the session's hubs are already bound (openLiveStore); the one rebind path (AccountSession.swift).
+            guard bindSessionHubs() != nil else { return }   // MAILBOXES-HOOK / GROUPS-HOOK / PEOPLE-HOOK / COMPOSE-HOOK
+            guard mail.attach(session: session) else { return }
             await mail.startLive(compliance: compliance, keys: { try keyring.mailKeys(account: account) },
                                  shared: auth.ownsConfiguredMailboxes ? config.sharedMailboxes ?? [] : [],   // ACCOUNTS-HOOK
                                  delegated: auth.ownsConfiguredMailboxes ? config.delegatedMailboxes ?? [] : [],
@@ -277,6 +278,7 @@ final class AppModel {
         wipeExecutor = ex
         trust.simulateRemoteWipe(executor: ex)
         guard trust.isWiped else { return }
+        SessionBinder.shared.detach()   // fixture hubs go with the wipe; resetWipeSimulation → startMailIfNeeded rebinds
         mail.clearAfterWipe()
         OverlayCalendarsModel.shared.clear()   // CAL02-HOOK: wipe
         sync = nil; store = nil; service = nil; calendarReady = false
@@ -370,6 +372,7 @@ final class AppModel {
         // TRUST-WIRING: every session's auth reports reach the session enforcer (AccountSession → hub → here).
         sessions.onReport = { [weak self] id, ev in self?.handleSession(ev, tenant: Account.tenant(fromHomeAccountId: id)) }
         wireTenantPolicies()   // step 3: per-tenant trust policy (TrustWiring.swift)
+        wireSessionHubs()   // hubs follow the focused session: detach on every focus change / lock, rebind once live
         PurviewPolicy.shared.sessions = sessions   // the stamp's tenant is the focused session's (never stored there)
         // Unconfigured (release, no client ID): nothing to protect yet, so no vault and no Keychain either.
         trust.start(fixtures: useFixtures || !config.isConfigured)
@@ -507,6 +510,7 @@ final class AppModel {
         openingLive = true
         defer { openingLive = false }
         guard await trust.ensureKeys(), !trust.isLocked else { return }
+        guard self.session === session, session.state.ended == nil else { return }   // switched meanwhile
         let account = session.accountId   // == auth.accountKey (A8)
         guard !trust.wipeLayout.isTombstoned(account: account) else { return }   // TRUST-WIRING: wiped, awaiting sign-in
         do {
@@ -517,6 +521,7 @@ final class AppModel {
             let layout = trust.wipeLayout
             accounts.load(keyring: keyring, auth: auth, isTombstoned: { layout.isTombstoned(account: $0) })   // ACCOUNTS-HOOK: registry needs the unlocked keyring
             trust.resolveHomeTenantIfNeeded()   // step 3: a provisional home tenant (registry was sealed) is settled now
+            bindSessionHubs()   // the session is live: its hubs bind (and only now; a session that never gets here has none)
         } catch { lastError = L("Cache key: %@", String(describing: error)) }
     }
 
@@ -528,6 +533,7 @@ final class AppModel {
         ListThumbnailStore.shared.clear()   // UI02: list attachment thumbnails, fixtures too
         OverlayCalendarsModel.shared.clear()   // CAL02-HOOK: subscriptions / feeds / birthdays leave memory on lock
         guard mode == .live else { return }
+        SessionBinder.shared.detach()   // lock: no hub keeps a service or a list; unlock rebinds (openLiveStore)
         resetProtectedContent()   // decrypted bodies + licence rights don't survive a lock
         sync = nil; store = nil; calendarReady = false
         calendars = []; weekEvents = []; searchResults = []; selectedEventId = nil
@@ -550,6 +556,18 @@ final class AppModel {
             case .promises: mail.ai.promises.reset()
             case .knowledge: KnowledgeHub.shared.reset()
             case .searchBox: SearchBoxState.shared.reset()
+            case .avatars: AvatarCache.shared.reset(); HoverCardModel.shared.shown = nil; HoverCardModel.shared.person = nil
+            case .conversation: ConversationHub.shared.reset()
+            case .meetingBrief: MeetingBriefModel.shared.close()
+            case .listLabelRanks: ListLabelRanks.shared.reset()
+            case .org02Lists: Org02ListCache.shared.reset()
+            case .readerExtras: ReaderExtras.dropAll()
+            case .today: TodayModel.shared.reset()
+            case .messageWindows: MessageWindows.shared.readers = [:]; SearchReaderState.shared.opened = nil
+            case .calendarExtras: CalendarExtras.shared.reset()
+            case .rsvp: RSVPState.shared.reset()
+            case .inlineEventEdit: InlineEventEdit.shared.cancel()
+            case .triageTrainer: TriageTrainer.shared.reset()
             }
         }
     }

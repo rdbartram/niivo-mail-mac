@@ -146,6 +146,40 @@ focused account until step 1 removes its readers.
    sign-out, wipe and switch, besides the existing MailModel chains. Still process-wide until step 3: `PurviewPolicy`
    (settings, provider, composer states), `trust.policy` / `sessionLock`, the label engine, `Auth.activeAccountId`
    (mirror), and the singletons in the plan §2 buckets. Tests 1–5 of step 2 + the reworked T1 in `Accounts03Tests.swift`.
+   **Follow-up 2026-12-01 (`fix/0.3-hubs-follow-session`): hubs follow the focused session.** Step 2 left
+   PeopleHub / TasksHub / PresenceHub / DriveHub / ComposeHub / FindTimeHub, `GroupManage.filesToken`,
+   `Organise02.shared.searchService`, `MailModel.groups` and `mailboxManager`'s directory on A's Auth after a switch
+   until B's mail started (indefinitely if B never went live), `MailModel.session` was weak and unobserved, and several
+   account-keyed caches outlived the switch. Now: (j) one path. `SessionBinder` (AccountSessions) holds every
+   session-bound hub's service, keyed by `SessionBinding` (account id + generation); the hubs keep **no stored copy**,
+   they read through `SessionBinder.shared.value(_:as:)` (`SessionBoundHubID`, 10 cases). `SessionHub.open` / `end`
+   detach the binder synchronously on every focus change (switch, sign-out, wipe, removal, the early returns of
+   `switchAccount`), and `suspendForLock` detaches it on lock. `AppModel.bindSessionHubs` is the only builder:
+   `SessionHub.bindHubs(to:make:)` refuses a session that isn't the focused, open one, and it runs only once the
+   session is live (end of a successful `openLiveStore`, which covers unlock; `startMailIfNeeded` and the lazy
+   `ensurePeopleHubs` call it too and are no-ops when already bound). A session that never goes live leaves every hub
+   empty. Live services take the session's Auth, claims episode and label scope, never `AppModel.auth`. Fixtures bind
+   synthetic services on a sessionless binding. `detachSessionHubs` (exhaustive switch) drops each hub's per-account
+   UI state. Writes after an await (People / To Do / Groups loads, photos, presence lookups, the directory consent
+   probe, search-folder loads) check the binding and are dropped when it changed. `PeopleHubAccount` and the
+   `configure*Live` / `configure*Fixtures` / `configureLiveExtras` paths are deleted. (k) `MailModel.session` is a
+   strong, observed property with explicit `attach` (refused for an ended session) / `detachSession` (also clears the
+   sessionless slots, label scope and `me`), driven by `SessionHub.onFocusChange`; `startLive` and
+   `startMailIfNeeded` / `openLiveStore` re-check the session after every await, so a switch mid-start can't open A's
+   store into B's session. (l) Caches: `Org02ListCache` (MailCore) is keyed by owner (the binding key) and drops
+   writes for another owner; new `SessionTeardownStep`s clear `AvatarCache` + hover card, `ConversationHub` (new
+   `reset`, late member loads dropped), `MeetingBriefModel`, `ListLabelRanks` (new `reset`), `Org02ListCache`,
+   `ReaderExtras.dropAll` (inline images, previews, thumbnails, notifier, reader tools, read receipts) and `TodayModel`
+   (new `reset`), `MessageWindows.readers` + `SearchReaderState.opened`, `CalendarExtras` (new `reset`: added calendars,
+   groups, categories, rooms, ICS import), `RSVPState` (new `reset`), `InlineEventEdit` and `TriageTrainer` (new `reset`)
+   on every trigger, whether or not Mail had started. A `MailSync` event of the previous session's engine is dropped
+   (the engine's callback checks its owner session). Live search folders reuse Mail's own `GraphMailService` (same
+   throttle) once Mail is live; before that, a bound service of their own. Behaviour change: a lock now also empties
+   People, To Do, presence and compose state (rebound on unlock), and the People / To Do windows need the calendar
+   store open (live session unlocked) before they have a service. Presence values and its internal/external verdicts
+   go with `PresenceHub.detach`. Tests: "Accounts 0.3 hubs" in `Accounts03Tests.swift` drive the real
+   `SessionBinder` / `SessionHub` / `Org02ListCache` with stub Auths of two tenants (switch, B never live, caches,
+   lock / sign-out / wipe / removal), plus source checks that every hub reads through the binder.
 3. **Concurrent sessions + per-account policy:** `TrustCore/TenantPolicies.swift`, `TrustModel.policies`,
    per-session TrustWiring, staggered open after unlock, focus rebind, AccountsModel `focus`/`lastFocusedId`, keyed
    singletons, window sharing. Tests T3, T8, T10.

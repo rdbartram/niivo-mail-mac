@@ -24,6 +24,15 @@ final class CalendarExtras {
     private(set) var groupsError: CalendarSourceError?
     private(set) var loadingGroups = false
 
+    /// Lock / sign-out / wipe / switch (SessionTeardownStep.calendarExtras): nothing of the previous account's added
+    /// calendars, groups, categories, rooms or ICS import stays on screen.
+    func reset() {
+        sources = []; showAddCalendar = false; addressDraft = ""; addError = nil; adding = false
+        groups = []; groupsError = nil; loadingGroups = false; categories = []
+        showRooms = false; roomLists = []; rooms = []; roomList = nil; roomBusy = [:]; roomsError = nil; loadingRooms = false
+        showImport = false; importEvents = []; importCalendarId = ""; importFileName = ""; importError = nil
+    }
+
     /// CAL02: sealed read off main, published on main.
     func loadSources(_ app: AppModel) {
         guard let store = app.extrasStore else { sources = []; return }

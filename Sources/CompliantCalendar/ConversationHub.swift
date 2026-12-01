@@ -23,6 +23,8 @@ import MailCore
     /// Per-message reader states for expanded members other than the pane's own `mail.reader`.
     private(set) var readers: [String: ReaderState] = [:]
     @ObservationIgnored private var loading: Set<String> = []
+    /// Bumped on reset: a member reader still loading for the previous session (lock / switch) is dropped.
+    @ObservationIgnored private var generation = 0
     /// The conversation reader is on screen.
     var active = false
     var newestOnTop: Bool = MailThreadPreferences.load().newestOnTop {
@@ -45,6 +47,13 @@ import MailCore
         for id in expanded { load(id, mail: mail) }
     }
 
+    /// Lock / sign-out / wipe / switch (SessionTeardownStep.conversation): nothing of the previous session's thread.
+    func reset() {
+        generation &+= 1
+        conversationId = nil; memberIds = []; expanded = []; focusedId = nil; showQuoted = []; heights = [:]
+        readers = [:]; loading = []; active = false
+    }
+
     func ordered(_ thread: [MailMessage]) -> [MailMessage] {
         let asc = thread.sorted { ($0.received, $0.id) < ($1.received, $1.id) }
         return newestOnTop ? asc.reversed() : asc
@@ -58,12 +67,12 @@ import MailCore
     func load(_ id: String, mail: MailModel) {
         guard mail.reader?.header.id != id, readers[id] == nil, !loading.contains(id) else { return }
         loading.insert(id)
-        let conv = conversationId
+        let conv = conversationId, gen = generation
         Task { @MainActor [weak mail] in
             guard let mail else { return }
             let r = await mail.standaloneReader(id: id)   // same fail-closed rules as the pane's reader
             loading.remove(id)
-            guard conversationId == conv, let r else { return }
+            guard gen == generation, conversationId == conv, let r else { return }
             readers[id] = r
         }
     }

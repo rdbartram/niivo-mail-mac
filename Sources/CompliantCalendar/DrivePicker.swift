@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import CalendarCore
 import MailCore
+import AccountSessions
 
 // MARK: - OneDrive cloud attachments (Outlook's "Share link" / "Attach a copy" / "Upload and share")
 //
@@ -14,9 +15,10 @@ import MailCore
 @MainActor @Observable
 final class DriveHub {
     static let shared = DriveHub()
-    @ObservationIgnored private(set) var service: DriveService?
+    /// The focused session's OneDrive service (SessionBinder `.drive`): no stored copy.
+    var service: DriveService? { SessionBinder.shared.value(.drive, as: HubService<DriveService>.self)?.service }
     /// Live only: interactive incremental consent for `Auth.driveScopes` (Files.ReadWrite + Files.Read.All).
-    @ObservationIgnored var grant: (() async throws -> Void)?
+    var grant: (() async throws -> Void)? { SessionBinder.shared.value(.drive, as: HubService<DriveService>.self)?.grant }
     var picker: DrivePickerModel?
     /// Upload-and-share in progress: attachment/progress id → (name, fraction).
     var uploads: [UUID: (name: String, fraction: Double, composer: UUID)] = [:]
@@ -26,9 +28,8 @@ final class DriveHub {
 
     var isConfigured: Bool { service != nil }
 
-    func configure(service: DriveService, grant: (() async throws -> Void)? = nil) {
-        self.service = service; self.grant = grant
-    }
+    /// SessionBinder detach: the picker and upload rows of the previous session go.
+    func detach() { picker = nil; uploads = [:] }
 
     func open(for c: ComposerState) {
         guard let service else { c.editor.notice = L("OneDrive isn't available."); return }

@@ -30,6 +30,8 @@ struct MailListViewMenu: View {
 @MainActor final class ListLabelRanks {
     static let shared = ListLabelRanks()
     private var cached: (at: Date, rank: Int?)?
+    /// Lock / sign-out / wipe / switch: the next tenant's rank is read from its own tree.
+    func reset() { cached = nil }
     func confidential(_ engine: CachedLabelPolicyEngine) -> Int? {
         if let c = cached, Date().timeIntervalSince(c.at) < 5 { return c.rank }
         let r = engine.labelTree().confidentialRank

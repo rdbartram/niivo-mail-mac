@@ -2,6 +2,7 @@ import SwiftUI
 import CryptoKit
 import CalendarCore
 import MailCore
+import AccountSessions
 import ProtectedContent
 
 /// One row in the message list: a message, or the newest message of a conversation (`count` > 1).
@@ -163,8 +164,10 @@ final class MailModel {
     }
     private var sessionlessSync: MailSync?
     private var sessionlessStore: MailStore?
-    /// The account session this model shows (live only; weak: the hub owns it, an ended session falls away).
-    @ObservationIgnored private(set) weak var session: AccountSession?
+    /// The account session this model shows (live only). Observed and explicit (MULTI-ACCOUNT-PLAN hubs-follow-session):
+    /// `attach` / `detach` re-publish it, and every focus change (switch, sign-out, wipe) detaches it, so the store / sync
+    /// read-through never silently lands on another session or on the sessionless slots.
+    private(set) var session: AccountSession?
     private var fixtures: FixtureMailService?
     /// Tenant this mailbox's labels are read against (the session's; `.none` in fixture mode). MULTI-ACCOUNT-PLAN step 1.
     private(set) var labelScope: LabelScope = .none
@@ -340,7 +343,10 @@ final class MailModel {
         self.maxWindowDays = maxWindowDays
         let svc = FixtureMailService()
         fixtures = svc
-        Organise02.shared.searchService = FixtureSearchFolders(base: svc)   // ORG02: search folders (fixtures)
+        // ORG02: search folders (fixtures) on the sessionless binding (AppModel.bindSessionHubs made it).
+        if let b = SessionBinder.shared.current, b.accountId == nil {
+            SessionBinder.shared.set(.searchFolders, FixtureSearchFolders(base: svc) as MailSearchFolderService, for: b)
+        }
         var s = MailSettings(pinnedMailboxes: [FixtureMailService.sharedMailbox], identities: [
             SendIdentity(address: FixtureMailService.me.address, name: FixtureMailService.me.name),
             SendIdentity(address: FixtureMailService.sharedMailbox, name: "Contoso Support",
@@ -358,16 +364,34 @@ final class MailModel {
 
     /// MULTI-ACCOUNT-PLAN step 2: bind this (focused) model to an account session. Its mail token, account id, label
     /// scope and sign-in-again state come from the session; the store and sync engine it opens live on the session.
-    func attach(session: AccountSession) {
+    /// Refused for a session that already ended (a switch / sign-out happened while the caller awaited).
+    @discardableResult
+    func attach(session: AccountSession) -> Bool {
+        guard session.state.ended == nil else { return false }
+        if self.session !== session { detachSession() }
         self.session = session
         session.lifecycle.mail = self
+        return true
     }
+
+    /// Focus change (switch / sign-out / wipe / removal): no session, nothing in the sessionless slots, no label scope or
+    /// identity of the previous account. The store and sync engine themselves went with `clearAfterWipe` / the session.
+    func detachSession() {
+        if let s = session, s.lifecycle.mail === self { s.lifecycle.mail = nil }
+        session = nil
+        sessionlessSync = nil; sessionlessStore = nil
+        labelScope = .none
+        me = nil
+    }
+
+    /// The session `startLive` began with is still the one attached (and open): its results may land.
+    private func stillAttached(_ s: AccountSession) -> Bool { session === s && s.state.ended == nil }
 
     /// Live: Graph via the attached session's mail token. A token/consent failure stays inside Mail.
     /// `keys` comes from the SE-backed `CacheKeyring` (payload key + blind-index key; `fresh` → the old file is garbage).
     func startLive(compliance: CachedLabelPolicyEngine, keys: () throws -> (cache: SymmetricKey, index: SymmetricKey, fresh: Bool),
                    shared: [String], delegated: [String], maxWindowDays: Int) async {
-        guard phase == .notStarted, let session else { return }
+        guard phase == .notStarted, let session, session.state.ended == nil else { return }
         let auth = session.auth, account = session.accountId, labelScope = session.labelScope
         let token: GraphMailService.TokenProvider = { try await auth.mailToken() }
         phase = .starting
@@ -376,14 +400,17 @@ final class MailModel {
         self.labelScope = labelScope
         let throttle = ThrottleMonitor()
         let svc = GraphMailService(token: token, throttle: throttle, labelScope: labelScope)   // ACCOUNTS-HOOK
-        Organise02.shared.searchService = svc   // ORG02: search folders
+        // ORG02 search folders: SessionBinder `.searchFolders` (AppModel.bindSessionHubs), not set here.
         let meAddr: EmailAddress
         do { meAddr = try await svc.me() } catch {
+            guard stillAttached(session) else { return }   // switched / signed out meanwhile: not this model's phase
             phase = .needsConsent(L("Mail couldn't get access to your mailbox. The app registration needs the Mail permissions "
                                   + "(Mail.ReadWrite, Mail.Send, MailboxSettings.ReadWrite and the .Shared variants) consented, "
                                   + "then sign in again."))
             return
         }
+        // Switched / signed out while `/me` answered: never open this account's store into another session.
+        guard stillAttached(session) else { return }
         do {
             let k = try keys()
             let url = AppConfig.supportDir.appending(path: AccountStoreNaming.mailFile(account))   // unchanged name (A8)
@@ -400,6 +427,11 @@ final class MailModel {
             if s.internalDomains.isEmpty { s.internalDomains = [RecipientCheck.domain(of: meAddr.address)] }
             capWindows(&s, maxDays: maxWindowDays)
             await open(service: svc, store: store, mailboxes: ["me"] + shared + delegated, settings: s, throttle: throttle)
+            guard stillAttached(session) else { return }
+            // ORG02: search folders use Mail's own service (same throttle), for the current binding only.
+            if let b = SessionBinder.shared.current, b.accountId == account {
+                SessionBinder.shared.set(.searchFolders, svc as MailSearchFolderService, for: b)
+            }
             bodyPrefetchSource = svc   // PREFETCH-HOOK
             me = meAddr
             phase = .live
@@ -436,9 +468,15 @@ final class MailModel {
         let mailboxes = MailboxList.compose(configured: configuredMailboxes, settings: s)
         self.mailboxes = mailboxes
         if fixtures != nil { me = FixtureMailService.me }
+        // An event of this engine that arrives after the model moved to another session (switch / sign-out) is dropped:
+        // A's status, rows or token result never land under B (MULTI-ACCOUNT-PLAN hubs-follow-session).
+        let owner = session
         sync = MailSync(service: service, store: store, compliance: compliance, mailboxes: mailboxes, settings: s,
                         throttle: throttle, pageSize: 100) { [weak self] change in
-            Task { @MainActor in self?.handle(change) }
+            Task { @MainActor in
+                guard let self, self.session === owner else { return }
+                self.handle(change)
+            }
         }
         settings = s
     }

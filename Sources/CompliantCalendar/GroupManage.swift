@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import MailCore
+import AccountSessions
 
 // Microsoft 365 Groups management (GraphGroupsService+Manage.swift): files link, members, join / leave (public
 // groups), follow in inbox, server favourite + local Favourites pin. Membership changes need Group.ReadWrite.All
@@ -8,8 +9,9 @@ import MailCore
 
 @MainActor @Observable final class GroupManage {
     static let shared = GroupManage()
-    /// OneDrive token (Files.ReadWrite ⊇ Files.Read for /groups/{id}/drive). Set at mail configure.
-    @ObservationIgnored var filesToken: GraphHTTP.TokenProvider?
+    /// OneDrive token (Files.ReadWrite ⊇ Files.Read for /groups/{id}/drive): the focused session's
+    /// (SessionBinder `.groupFiles`), no stored copy.
+    var filesToken: GraphHTTP.TokenProvider? { SessionBinder.shared.value(.groupFiles) }
     var members: [GroupMember] = []
     var showMembers = false
     var showJoin = false
@@ -18,6 +20,12 @@ import MailCore
     var notice: String?
     var busy = false
     var confirmLeave: M365Group?
+
+    /// SessionBinder detach: no members, joinable groups or sheets of the previous session.
+    func detach() {
+        members = []; showMembers = false; showJoin = false; joinQuery = ""; joinable = []; notice = nil; busy = false
+        confirmLeave = nil
+    }
 
     private func service(_ mail: MailModel) -> GroupManageService? { mail.groups.searchService as? GroupManageService }
 

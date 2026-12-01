@@ -396,3 +396,264 @@ private func s2Body(_ path: String, _ signature: String) -> String {
               "the app opens its stores through AccountStoreNaming (pinned above)")
     }
 }
+
+// MARK: - Hubs follow the focused session (sign-out / wipe / switch)
+
+/// Stand-in for an app Auth: only the tenant it was built for matters here.
+private final class HubStubAuth { let tenant: String; init(_ t: String) { tenant = t } }
+/// A service "built from" an Auth and a label scope (what every app hub's Graph service captures).
+private struct HubStubService: Equatable { let tenant: String; let scope: LabelScope }
+
+@MainActor func runAccounts03HubTests() async {
+    let tA = "aaaaaaaa-0000-4000-8000-00000000000a", tB = "bbbbbbbb-0000-4000-8000-00000000000b"
+    let idA = "0a0a0a0a-1111-4000-8000-000000000001.\(tA)", idB = "0b0b0b0b-2222-4000-8000-000000000002.\(tB)"
+    let authA = HubStubAuth(tA), authB = HubStubAuth(tB)
+    func make(_ s: S2Session, _ auth: HubStubAuth) -> (SessionBoundHubID) -> Any? {
+        { _ in HubStubService(tenant: auth.tenant, scope: s.state.labelScope) }
+    }
+    func held(_ b: SessionBinder) -> [SessionBoundHubID: HubStubService] {
+        var out: [SessionBoundHubID: HubStubService] = [:]
+        for id in SessionBoundHubID.allCases { if let v = b.value(id, as: HubStubService.self) { out[id] = v } }
+        return out
+    }
+    let all = SessionBoundHubID.allCases
+    check(Set(all.map(\.rawValue)) == ["people", "tasks", "presence", "drive", "compose", "findTime", "groupFiles", "searchFolders",
+                                       "groups", "mailboxDirectory"],
+          "hubs: People, Tasks, Presence, Drive, Compose, FindTime, group files, search folders, Groups, mailbox directory")
+
+    // MARK: 1. Switch A → B
+    section("Accounts 0.3 hubs: after a switch A → B no hub holds a service of A's Auth or label scope")
+    do {
+        let binder = SessionBinder(), hub = SessionHub<S2Session>()
+        hub.binder = binder
+        var detaches = 0, focus: [String?] = []
+        binder.onDetach = { detaches += 1 }
+        hub.onFocusChange = { focus.append($0?.state.accountId) }
+        let a = S2Session(idA)
+        hub.open(a)
+        check(held(binder).isEmpty && binder.current == nil, "a freshly opened session has no hubs until it is live")
+        let bA = hub.bindHubs(to: a, make: make(a, authA))
+        check(bA?.accountId == idA && held(binder).count == all.count
+              && held(binder).values.allSatisfy { $0 == HubStubService(tenant: tA, scope: .tenant(tA)) },
+              "A live: every hub holds a service built from A's Auth and label scope")
+        check(hub.bindHubs(to: a, make: { _ in HubStubService(tenant: "other", scope: .none) }) == bA
+              && held(binder).values.allSatisfy { $0.tenant == tA }, "binding A again is a no-op (same binding, same services)")
+        let b = S2Session(idB)
+        hub.open(b)   // switch: A ends, B focused, not yet live
+        check(held(binder).isEmpty && binder.current == nil && a.state.ended == .switchAccount,
+              "switch: every hub is empty before B is live (detached inside SessionHub.open, synchronously)")
+        check(focus.last == .some(idB) && focus.contains(where: { $0 == nil }) && detaches >= 2,
+              "the focus change is published (MailModel detaches) and the hubs' UI state is dropped")
+        check(hub.bindHubs(to: a, make: make(a, authA)) == nil && held(binder).isEmpty,
+              "A's ended session can't take the hubs back")
+        let bB = hub.bindHubs(to: b, make: make(b, authB))
+        let now = held(binder)
+        check(bB?.accountId == idB && now.count == all.count
+              && now.values.allSatisfy { $0 == HubStubService(tenant: tB, scope: .tenant(tB)) },
+              "B live: every hub holds B's service, built from B's Auth and label scope")
+        check(!now.values.contains { $0.tenant == tA || $0.scope == .tenant(tA) }, "no hub holds anything built from A's Auth or scope")
+        // A late write from A's binding (a consent probe or a load that finished after the switch) is dropped.
+        check(!binder.set(.mailboxDirectory, HubStubService(tenant: tA, scope: .tenant(tA)), for: bA!)
+              && binder.value(.mailboxDirectory, as: HubStubService.self)?.tenant == tB && !binder.isCurrent(bA),
+              "a late write for A's binding is dropped; A's binding is never current again")
+        check(binder.binding(of: .people) == bB && bB!.key != bA!.key, "B's binding owns the hubs (cache owner key differs from A's)")
+    }
+
+    // MARK: 2. B never goes live
+    section("Accounts 0.3 hubs: if B never goes live, the hubs are empty (never A's)")
+    do {
+        let binder = SessionBinder(), hub = SessionHub<S2Session>()
+        hub.binder = binder
+        let a = S2Session(idA)
+        hub.open(a)
+        let bA = hub.bindHubs(to: a, make: make(a, authA))
+        let b = S2Session(idB)
+        hub.open(b)   // B's probe / enforce then locks or wipes it: no bindHubs
+        check(held(binder).isEmpty && binder.current == nil, "B opened but not live: no hub holds a service")
+        hub.end(idB, reason: .wipe)   // B wiped at enforce
+        check(held(binder).isEmpty && hub.focused == nil, "B wiped before going live: still empty")
+        check(hub.bindHubs(to: b, make: make(b, authB)) == nil && !binder.set(.people, HubStubService(tenant: tA, scope: .tenant(tA)), for: bA!),
+              "an ended B can't bind, and A's old binding can't write either")
+        // Switch to an account that isn't signed in (Auth has no account → no session opened at all).
+        let hub2 = SessionHub<S2Session>(), binder2 = SessionBinder()
+        hub2.binder = binder2
+        let a2 = S2Session(idA)
+        hub2.open(a2); hub2.bindHubs(to: a2, make: make(a2, authA))
+        hub2.endAll(reason: .switchAccount)
+        check(held(binder2).isEmpty && hub2.focused == nil, "switch to an account needing sign-in: endAll leaves every hub empty")
+        // A non-focused open session can't bind (only the focused one is live in step 2).
+        let hub3 = SessionHub<S2Session>(), binder3 = SessionBinder()
+        hub3.binder = binder3
+        let x = S2Session(idA)
+        hub3.open(x)
+        let y = S2Session(idB)
+        hub3.open(y)
+        check(hub3.bindHubs(to: x, make: make(x, authA)) == nil, "only the focused, open session binds")
+        let nobinder = SessionHub<S2Session>()
+        let z = S2Session(idA); nobinder.open(z)
+        check(nobinder.bindHubs(to: z, make: make(z, authA)) == nil, "no binder installed: nothing binds (fail closed)")
+    }
+
+    // MARK: 3. Account-keyed caches
+    section("Accounts 0.3 hubs: account-keyed caches are empty or keyed after a switch")
+    do {
+        let binder = SessionBinder(), hub = SessionHub<S2Session>()
+        hub.binder = binder
+        let cache = Org02ListCache()
+        let a = S2Session(idA)
+        hub.open(a)
+        let bA = hub.bindHubs(to: a, make: make(a, authA))!
+        cache.bind(owner: bA.key)
+        let row = MailMessage(id: "m-a", folderId: "inbox", conversationId: "c-a", subject: "A's mail", from: nil, received: Date())
+        check(cache.set(.screener(mailbox: "me"), [row], owner: bA.key) && cache.setTitle("A folder", for: "sf-a", owner: bA.key)
+              && cache.rows(.screener(mailbox: "me")).count == 1, "A's rows are cached under A's binding")
+        let b = S2Session(idB)
+        hub.open(b)
+        let bB = hub.bindHubs(to: b, make: make(b, authB))!
+        cache.bind(owner: bB.key)   // Organise02.attach for B
+        check(cache.rows(.screener(mailbox: "me")).isEmpty && cache.title(for: "sf-a") == nil, "B's owner starts empty: none of A's rows or titles")
+        check(!cache.set(.feed(mailbox: "me"), [row], owner: bA.key) && cache.rows(.feed(mailbox: "me")).isEmpty
+              && !cache.setTitle("A folder", for: "sf-a", owner: bA.key),
+              "a refresh computed for A that lands after the switch is dropped")
+        cache.reset()
+        check(cache.owner == nil && !cache.set(.feed(mailbox: "me"), [row], owner: nil) && !cache.set(.feed(mailbox: "me"), [row], owner: bB.key),
+              "reset (teardown): no owner, every write dropped until the next attach")
+        // Every trigger clears every cache step; the app maps each one (exhaustive, no default).
+        let caches: Set<SessionTeardownStep> = [.avatars, .conversation, .meetingBrief, .listLabelRanks, .org02Lists, .readerExtras, .today,
+                                                .messageWindows, .calendarExtras, .rsvp, .inlineEventEdit, .triageTrainer]
+        for t in SessionTeardownTrigger.allCases {
+            check(caches.isSubset(of: Set(SessionTeardown.steps(for: t))), "teardown on \(t.rawValue) clears every account-keyed cache")
+        }
+        let drop = s2Body("CompliantCalendar/AppModel.swift", "func dropSessionContent(")
+        check(["AvatarCache.shared.reset()", "HoverCardModel.shared.shown = nil", "ConversationHub.shared.reset()",
+               "MeetingBriefModel.shared.close()", "ListLabelRanks.shared.reset()", "Org02ListCache.shared.reset()",
+               "ReaderExtras.dropAll()", "TodayModel.shared.reset()", "MessageWindows.shared.readers = [:]",
+               "SearchReaderState.shared.opened = nil", "CalendarExtras.shared.reset()", "RSVPState.shared.reset()",
+               "InlineEventEdit.shared.cancel()", "TriageTrainer.shared.reset()"].allSatisfy(drop.contains) && !drop.contains("default:"),
+              "AppModel.dropSessionContent clears AvatarCache, hover card, ConversationHub, MeetingBrief, ListLabelRanks, Org02 lists, reader extras, Today")
+        let org = s2Source("CompliantCalendar/Organise02.swift")
+        check(org.contains("Org02ListCache.shared.bind(owner: cacheOwner)") && !org.contains("r.screenerRows)\n")
+              && org.contains("owner: owner)") && org.contains("guard gen == searchFolderGen else { return }   // detached meanwhile"),
+              "Organise02 writes its list cache under its own binding; a late search-folder load is dropped")
+        let av = s2Source("CompliantCalendar/MailAvatars.swift"), ppl = s2Source("CompliantCalendar/PeopleHub.swift")
+        check(av.contains("guard !stale() else { return }") && ppl.contains("guard SessionBinder.shared.isCurrent(bound) else { return }   // a lookup of the previous session")
+              && ppl.contains("guard SessionBinder.shared.isCurrent(bound) else { return nil }   // previous session's photo"),
+              "avatar / photo / presence lookups finishing after a switch never land in the cache")
+    }
+
+    // MARK: 3b. The typed read-through with the app's real value shapes
+    section("Accounts 0.3 hubs: the binder hands back the app's real value shapes")
+    do {
+        struct Wrapped<S> { let service: S; var grant: (() async throws -> Void)? }   // shape of the app's HubService<S>
+        let binder = SessionBinder(), hub = SessionHub<S2Session>()
+        hub.binder = binder
+        let a = S2Session(idA)
+        hub.open(a)
+        let token: GraphHTTP.TokenProvider = { "tok-\(tA)" }
+        let mailSvc = GraphMailService(token: { "tok" }, labelScope: a.state.labelScope)
+        let fixtureList = ["x"]
+        let b = hub.bindHubs(to: a) { id in
+            switch id {
+            case .groupFiles: return token
+            case .searchFolders: return mailSvc as MailSearchFolderService
+            case .people: return Wrapped<any MailSearchFolderService>(service: mailSvc, grant: { })
+            case .compose: return fixtureList as [String]
+            default: return nil
+            }
+        }
+        let t = binder.value(.groupFiles, as: GraphHTTP.TokenProvider.self)
+        let got = await (try? t?()) ?? nil
+        check(got == "tok-\(tA)", "a token-provider closure round-trips (GroupManage.filesToken shape)")
+        let sf = binder.value(.searchFolders, as: (any MailSearchFolderService).self)
+        check(sf != nil && (sf as? ListHeaderSource) != nil && (sf as? GraphMailService) === mailSvc,
+              "a GraphMailService stored as MailSearchFolderService reads back as one (and as ListHeaderSource)")
+        let w = binder.value(.people, as: Wrapped<any MailSearchFolderService>.self)
+        check(w != nil && w?.grant != nil, "a generic wrapper over an existential round-trips (HubService<S> shape)")
+        check(binder.value(.people, as: Wrapped<GraphMailService>.self) == nil && binder.value(.compose, as: [String].self) == ["x"],
+              "a mismatched type reads nil (the app's builders annotate the exact type each hub reads)")
+        hub.end(idA, reason: .switchAccount)
+        check(binder.value(.groupFiles, as: GraphHTTP.TokenProvider.self) == nil && b != nil, "and all of it is gone after the switch")
+        // The app builds each hub with the exact type its read-through asks for.
+        let sess = s2Source("CompliantCalendar/AccountSession.swift")
+        let pairs = [("HubService<PeopleService>(service:", "value(.people, as: HubService<PeopleService>.self)"),
+                     ("HubService<TodoService>(service:", "value(.tasks, as: HubService<TodoService>.self)"),
+                     ("HubService<DriveService>(", "value(.drive, as: HubService<DriveService>.self)"),
+                     ("as ComposeService", "var service: ComposeService? { SessionBinder.shared.value(.compose) }"),
+                     ("as MailSearchFolderService", "var searchService: MailSearchFolderService? { SessionBinder.shared.value(.searchFolders) }"),
+                     ("let t: GraphHTTP.TokenProvider =", "var filesToken: GraphHTTP.TokenProvider? { SessionBinder.shared.value(.groupFiles) }")]
+        let hubsSrc = ["PeopleHub.swift", "DrivePicker.swift", "ComposerAssist.swift", "Organise02.swift", "GroupManage.swift"]
+            .map { s2Source("CompliantCalendar/\($0)") }.joined()
+        check(pairs.allSatisfy { sess.contains($0.0) && hubsSrc.contains($0.1) }, "app: each builder's type matches its hub's read-through")
+    }
+
+    // MARK: 4. Lock / sign-out / wipe fail closed
+    section("Accounts 0.3 hubs: lock, sign-out and wipe leave the hubs empty")
+    do {
+        let binder = SessionBinder(), hub = SessionHub<S2Session>()
+        hub.binder = binder
+        let a = S2Session(idA)
+        hub.open(a)
+        let b1 = hub.bindHubs(to: a, make: make(a, authA))
+        hub.suspendAll(); binder.detach()   // AppModel.suspendForLock: session suspended, hubs detached
+        check(held(binder).isEmpty && hub.focused === a, "lock: no hub keeps a service; the session stays focused")
+        let b2 = hub.bindHubs(to: a, make: make(a, authA))   // unlock → openLiveStore → bindSessionHubs
+        check(b2 != nil && b2 != b1 && held(binder).count == all.count && !binder.isCurrent(b1),
+              "unlock rebinds with a new binding (a load started before the lock can't land)")
+        for reason in [SessionEndReason.signOut, .wipe, .removed] {
+            hub.end(idA, reason: reason)
+            check(held(binder).isEmpty && binder.current == nil, "\(reason.rawValue): every hub empty")
+            let s = S2Session(idA); hub.open(s); hub.bindHubs(to: s, make: make(s, authA))
+        }
+        // App: every hub reads its service through the binder (no stored copy) and the one path builds them.
+        let src = { (f: String) in s2Source("CompliantCalendar/\(f)") }
+        let reads: [(String, String)] = [
+            ("PeopleHub.swift", "var service: PeopleService? { SessionBinder.shared.value(.people"),
+            ("PeopleHub.swift", "var service: TodoService? { SessionBinder.shared.value(.tasks"),
+            ("PeopleHub.swift", "private var cache: PresenceCache? { SessionBinder.shared.value(.presence"),
+            ("DrivePicker.swift", "var service: DriveService? { SessionBinder.shared.value(.drive"),
+            ("ComposerAssist.swift", "var service: ComposeService? { SessionBinder.shared.value(.compose) }"),
+            ("FindTime.swift", "var client: FindMeetingTimesClient? { SessionBinder.shared.value(.findTime) }"),
+            ("GroupManage.swift", "var filesToken: GraphHTTP.TokenProvider? { SessionBinder.shared.value(.groupFiles) }"),
+            ("Organise02.swift", "var searchService: MailSearchFolderService? { SessionBinder.shared.value(.searchFolders) }"),
+            ("GroupsModel.swift", "private var service: GroupsService? { SessionBinder.shared.value(.groups"),
+            ("MailboxManager.swift", "private var directory: MailboxDirectory? { SessionBinder.shared.value(.mailboxDirectory"),
+        ]
+        for (f, line) in reads { check(src(f).contains(line), "\(f): \(line.prefix(48))… reads through SessionBinder") }
+        let stored = ["@ObservationIgnored private(set) var service:", "@ObservationIgnored var client:", "@ObservationIgnored var filesToken",
+                      "@ObservationIgnored var searchService", "@ObservationIgnored private var cache: PresenceCache?",
+                      "@ObservationIgnored private var directory:", "@ObservationIgnored private var service: GroupsService?"]
+        let hubFiles = ["PeopleHub.swift", "DrivePicker.swift", "ComposerAssist.swift", "FindTime.swift", "GroupManage.swift",
+                        "Organise02.swift", "GroupsModel.swift", "MailboxManager.swift"]
+        check(hubFiles.allSatisfy { f in stored.allSatisfy { !src(f).contains($0) } }, "no hub keeps a stored service")
+        let all = hubFiles.map(src).joined() + src("AppModel.swift") + src("MailModel.swift") + src("ComposerAssistModel.swift")
+        check(!all.contains("configurePeopleLive") && !all.contains("configureLiveExtras") && !all.contains("configureComposeLive")
+              && !all.contains("PeopleHubAccount") && !all.contains("Organise02.shared.searchService ="),
+              "no ad-hoc configure path is left (one rebind path)")
+        let sess = src("AccountSession.swift")
+        let live = s2Body("CompliantCalendar/AccountSession.swift", "    private static func liveHub(")
+        check(sess.contains("sessions.binder = SessionBinder.shared") && sess.contains("sessions.onFocusChange = { [weak self] _ in self?.mail.detachSession() }")
+              && sess.contains("sessions.bindHubs(to: session, make:") && live.contains("let auth = session.auth, claims = session.claims, scope = session.labelScope")
+              && !live.contains("self.auth") && !live.contains("auth.claims"),
+              "app: the binder is the SessionHub's; live services come from the focused session's Auth, episode and scope only")
+        let detach = s2Body("CompliantCalendar/AccountSession.swift", "    func detachSessionHubs(")
+        check(detach.contains("PeopleHub.shared.detach()") && detach.contains("PresenceHub.shared.detach()") && !detach.contains("default:"),
+              "app: detachSessionHubs is exhaustive over the hub ids")
+        let app = "CompliantCalendar/AppModel.swift"
+        check(s2Body(app, "func suspendForLock(").contains("SessionBinder.shared.detach()")
+              && s2Body(app, "private func openLiveStore(").contains("bindSessionHubs()")
+              && s2Body(app, "private func openLiveStore(").contains("guard self.session === session, session.state.ended == nil else { return }"),
+              "app: lock detaches; the session binds only once its store opened (and only if it's still the focused one)")
+        let start = s2Body(app, "func startMailIfNeeded(")
+        check(start.contains("guard self.session === session, session.state.ended == nil else { return }")
+              && start.contains("guard mail.attach(session: session) else { return }"),
+              "app: a switch during Mail's start can't re-attach the previous session")
+        let mail = src("MailModel.swift")
+        check(mail.contains("    private(set) var session: AccountSession?") && !mail.contains("weak var session: AccountSession?")
+              && s2Body("CompliantCalendar/MailModel.swift", "func detachSession(").contains("sessionlessSync = nil; sessionlessStore = nil")
+              && s2Body("CompliantCalendar/MailModel.swift", "func startLive(").components(separatedBy: "guard stillAttached(session)").count >= 4,
+              "MailModel: the session is observed and detached explicitly; startLive re-checks it after every await")
+        check(mail.contains("guard let self, self.session === owner else { return }"),
+              "MailModel: a sync event of the previous session's engine is dropped")
+        check(start.contains("guard bindSessionHubs() != nil else { return }"), "app: Mail starts only with its session's hubs bound")
+    }
+}

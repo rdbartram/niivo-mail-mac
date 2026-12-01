@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import CalendarCore
 import MailCore
+import AccountSessions
 
 /// Thread shown in the group reader: posts in memory only, each with its own label policy, plus the strictest
 /// policy over all of them (capture shield, watermark, copy/print of the shared web view).
@@ -40,9 +41,10 @@ final class GroupsModel {
     enum LoadState: Equatable { case idle, loading, ready, needsConsent(String), failed(String) }
 
     @ObservationIgnored weak var mail: MailModel?
-    @ObservationIgnored private var service: GroupsService?
+    /// The focused session's Groups service (SessionBinder `.groups`): no stored copy.
+    private var service: GroupsService? { SessionBinder.shared.value(.groups, as: GroupsBinding.self)?.service }
     /// Live only: interactive consent (`write` = Group.ReadWrite.All for posting, else the read set).
-    @ObservationIgnored var grant: ((_ write: Bool) async throws -> Void)?
+    var grant: ((_ write: Bool) async throws -> Void)? { SessionBinder.shared.value(.groups, as: GroupsBinding.self)?.grant }
     static let undoSeconds = 10
 
     private(set) var state: LoadState = .idle
@@ -72,18 +74,12 @@ final class GroupsModel {
     var isActive: Bool { selectedGroupId != nil && mail?.selectedFolderId == nil }
     var selectedGroup: M365Group? { groups.first { $0.id == selectedGroupId } }
 
-    func configure(service: GroupsService, grant: ((_ write: Bool) async throws -> Void)? = nil) {
-        self.service = service
-        self.grant = grant
-        state = .idle
-    }
 
     func reset() {
         pendingTask?.cancel(); pendingTask = nil; pendingPost = nil; pendingComposer = nil; heldComposer = nil
         groups = []; conversations = []; thread = nil; composer = nil
         selectedGroupId = nil; selectedConversationId = nil
         state = .idle
-        service = nil
     }
 
     // MARK: Load
@@ -95,9 +91,11 @@ final class GroupsModel {
 
     func reload() async {
         guard let service else { return }
+        let bound = SessionBinder.shared.binding(of: .groups)
         state = .loading
         do {
             var gs = try await service.myGroups()
+            guard SessionBinder.shared.isCurrent(bound) else { return }   // switched / locked meanwhile
             state = .ready
             groups = gs
             // Unread (unseen) counts: one small GET per group, best effort, 4 at a time.
@@ -112,9 +110,11 @@ final class GroupsModel {
                 }
                 return out
             }
+            guard SessionBinder.shared.isCurrent(bound) else { return }
             for i in gs.indices { gs[i].unseenCount = counts[gs[i].id] }
             groups = gs
         } catch {
+            guard SessionBinder.shared.isCurrent(bound) else { return }
             state = Self.loadState(for: error)
         }
     }

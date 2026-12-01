@@ -124,6 +124,9 @@ final class RSVPState {
     var error: String?
     var sending = false
 
+    /// Lock / sign-out / wipe / switch (SessionTeardownStep.rsvp): the previous account's invite reply goes.
+    func reset() { target = nil; show = false; comment = ""; proposing = false; error = nil; sending = false }
+
     func begin(_ t: Target, response: InviteResponse, propose: Bool = false) {
         target = t; self.response = propose && response == .accept ? .tentativelyAccept : response
         comment = ""; sendResponse = true; proposing = propose; error = nil; sending = false

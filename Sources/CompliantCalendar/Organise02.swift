@@ -1,5 +1,6 @@
 import SwiftUI
 import MailCore
+import AccountSessions
 
 // ORG02 (app side): search folders, Run rules now, pin to top, Screener, Feed / Paper Trail, bundles, private notes.
 // Decisions live in MailCore/Organise02.swift + MailStore+Org02.swift (CoreSelfTest/Organise02Tests.swift).
@@ -51,7 +52,11 @@ import MailCore
     /// The open reader message's note (memory; the reader bar shows it).
     private(set) var readerNote: (id: String, text: String)?
 
-    @ObservationIgnored var searchService: MailSearchFolderService?
+    /// The focused session's search-folder service (SessionBinder, `.searchFolders`): no stored copy, so it can't
+    /// outlive a switch / lock / sign-out (MULTI-ACCOUNT-PLAN hubs-follow-session).
+    var searchService: MailSearchFolderService? { SessionBinder.shared.value(.searchFolders) }
+    /// `Org02ListCache` owner for this attach (the session binding's key); a write for another owner is dropped.
+    @ObservationIgnored private var cacheOwner: String?
     /// Bumped on detach: a search-folder list still loading for the previous session is dropped (ACCOUNTS: switch).
     @ObservationIgnored private var searchFolderGen = 0
     @ObservationIgnored private weak var mail: MailModel?
@@ -75,6 +80,8 @@ import MailCore
 
     func attach(_ mail: MailModel, store: MailStore) {
         self.mail = mail; self.store = store
+        cacheOwner = SessionBinder.shared.current?.key   // nil (detached): every list write is dropped (fail closed)
+        Org02ListCache.shared.bind(owner: cacheOwner)
         Task.detached(priority: .utility) { [store] in
             let p = store.pins(), n = store.noteIds()
             await MainActor.run { [weak self] in
@@ -89,7 +96,7 @@ import MailCore
 
     func detach() {
         refreshTask?.cancel(); pinTask?.cancel(); listHeaderTask?.cancel(); listHeaderTask = nil; listIds = [:]
-        mail = nil; store = nil; searchService = nil; searchFolderGen += 1
+        mail = nil; store = nil; cacheOwner = nil; searchFolderGen += 1
         pins = [:]; pinnedConversations = []; pinnedHeaders = []; noteIds = []; readerNote = nil
         screenedIds = []; blockedIds = []; feedIds = []; paperIds = []; searchFolders = []; searchFolderError = nil
         kindMemo = [:]; known = []; decisions = [:]; expandedBundles = []
@@ -160,9 +167,10 @@ import MailCore
             self.pinnedHeaders = r.pinned
             let listChanged = r.listIds != self.listIds
             self.listIds = r.listIds
-            Org02ListCache.shared.set(.screener(mailbox: "me"), r.screenerRows)
-            Org02ListCache.shared.set(.feed(mailbox: "me"), r.feedRows)
-            Org02ListCache.shared.set(.paperTrail(mailbox: "me"), r.paperRows)
+            let owner = self.cacheOwner
+            Org02ListCache.shared.set(.screener(mailbox: "me"), r.screenerRows, owner: owner)
+            Org02ListCache.shared.set(.feed(mailbox: "me"), r.feedRows, owner: owner)
+            Org02ListCache.shared.set(.paperTrail(mailbox: "me"), r.paperRows, owner: owner)
             self.version &+= 1
             // Only on change: reloadList schedules the next refresh (no loop).
             if changed || (listChanged && self.bundleBy == .list), let id = mail.selectedFolderId, id == folderId || FilterList(id: id) != nil { mail.reloadList() }
@@ -340,7 +348,7 @@ import MailCore
         do {
             let list = try await svc.searchFolders(mailbox: "me")
             guard gen == searchFolderGen else { return }   // detached (lock / switch) meanwhile: not this account's list
-            for f in list { if let id = f.id { Org02ListCache.shared.setTitle(f.displayName, for: id) } }
+            for f in list { if let id = f.id { Org02ListCache.shared.setTitle(f.displayName, for: id, owner: cacheOwner) } }
             searchFolders = list.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
             searchFolderError = nil
         } catch {
@@ -358,13 +366,16 @@ import MailCore
 
     func refreshSearchFolder(_ f: SearchFolderSpec) async {
         guard let id = f.id, let svc = searchService, let mail else { return }
+        let gen = searchFolderGen, owner = cacheOwner
         do {
             // The folder message path (`GET /mailFolders/{id}/messages`, label + private flag). Rows stay in memory under
             // their real folder id; nothing is cached under the search folder's id.
             let msgs = try await svc.searchFolderMessages(id: id, mailbox: f.mailbox, top: 200)
-            Org02ListCache.shared.set(.searchFolder(id: id, mailbox: f.mailbox), msgs.filter { $0.folderId != id })
+            guard gen == searchFolderGen else { return }   // detached meanwhile: not this account's rows
+            Org02ListCache.shared.set(.searchFolder(id: id, mailbox: f.mailbox), msgs.filter { $0.folderId != id }, owner: owner)
             if mail.selectedFolderId == VirtualFolder.list(.org02(.searchFolder(id: id, mailbox: f.mailbox))).id { mail.reloadList() }
         } catch {
+            guard gen == searchFolderGen else { return }
             mail.toast(MailToast(text: L("Couldn't load «%@»", f.displayName), symbol: "exclamationmark.triangle", isError: true))
         }
     }
