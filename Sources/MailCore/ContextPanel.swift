@@ -354,8 +354,8 @@ public struct ContextPanelLoaded: Sendable {
         self.recent = recent; self.ownAddresses = ownAddresses; self.internalDomains = internalDomains
     }
 
-    /// The cheap path, run on every refresh. `related` = StoryHub's in-memory snapshot as it is now; `fresh` re-reads a
-    /// message header by id (a relabel since the load shows up); `policy` resolves against the label policy as it is now.
+    /// The cheap path, run on every refresh. `related` = StoryHub's in-memory snapshot as it is now; `fresh` re-reads the
+    /// header of each related / promise-source / recent message by id (a relabel since the load shows up; not the seed); `policy` resolves against the label policy as it is now.
     public func input(mode: ContextPanelMode, seed: ContextSource?, related: [ContextSource], relatedSize: Int,
                       relatedNote: ContextRelatedNote?, fresh: (String) -> MailMessage?,
                       policy: (MailMessage, String) -> ContentPolicy, now: Date = Date()) -> ContextPanelInput {
@@ -364,7 +364,10 @@ public struct ContextPanelLoaded: Sendable {
             return ContextItem(message: m, mailbox: s.mailbox, policy: policy(m, s.mailbox))
         }
         let rel = mode == .composerNew ? (recent ?? []) : related
-        return ContextPanelInput(mode: mode, seed: seed.map(item), recipients: recipients, related: rel.map(item),
+        // The seed is used as given (the reader header / composer original): its label is in the gate key and the lock
+        // check, so the row must be built from that same copy, never a store copy that may lag behind it.
+        let seedItem = seed.map { ContextItem(message: $0.message, mailbox: $0.mailbox, policy: policy($0.message, $0.mailbox)) }
+        return ContextPanelInput(mode: mode, seed: seedItem, recipients: recipients, related: rel.map(item),
                                  relatedSize: relatedSize, relatedNote: relatedNote, people: people, promises: promises,
                                  promiseSources: promiseSources.mapValues(item), ownAddresses: ownAddresses,
                                  internalDomains: internalDomains, now: now)
