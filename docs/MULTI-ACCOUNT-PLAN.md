@@ -246,6 +246,39 @@ focused account until step 1 removes its readers.
 4. **All Inboxes + unified search:** `UnifiedInbox.page(accounts:)`, `AccountCursor`, `.allAccounts`,
    `UnifiedRows.mergePage/visible`, SearchBoxState keyed, reader resolves the session from the row, row account
    bar/dot. Tests T2, T4.
+   **Done 2026-12-01 (`feat/0.3-all-inboxes`).** Rule: every row, action, reader and policy check resolves through the
+   row's account (its session via `SessionHub.rowSession`, never focus). Core (MailCore `AllAccounts.swift`, tested):
+   `UnifiedRowKey` (account, id; `token` for SwiftUI / `MailChrome.marked`), `AccountCursor` (whole-second received →
+   account id → message id, all desc) with per-store cursors derived per account (same account → `(t, id)`, accounts
+   already emitted at t → `(t, "")`, accounts not yet emitted → `(t+1 s, "")`), `UnifiedInbox.page(accounts:)` /
+   `mergeTagged` (dedup per (account, id)), `UnifiedRows.mergePage / visible / purge / policies` (each row by its own
+   account's label engine; no engine → that row fails closed), `CrossAccountBulk` (split per account in list order, one
+   `BulkPlanner.plan` per account against its own store, apply / undo through each account's own `MailSync`; an
+   account without an engine fails its part), `MailActionInverse` (the app's `TriageUndo.inverse` delegates),
+   `UnifiedSearch.merge` (newest by (received, account, id); best match interleaves per-account rankings rank by rank,
+   since scores of two indexes aren't comparable), `SearchBoxKey` (`SearchBoxState.key`). AccountSessions:
+   `SessionHub.rowSession(_:)` (open, unlocked, not ended) and `availableForMixedViews`. App: `VirtualFolder.allAccounts`
+   (`niivo-virtual:all-accounts`, title "All Inboxes"); `AllInboxes.swift` (`AllInboxesModel` + `AllInboxesListView` /
+   `AllInboxesRow` / `AllInboxesReaderView`) swapped in for the message list and reader like the groups surface, in
+   both skins; sidebar: with more than one account the "All Inboxes" smart item is the all-accounts one (it replaces the
+   per-mailbox one, whose inboxes it includes; same show / hide setting); `MailModel.run` / search / reloadList /
+   applySearchOrder / screenPolicy branch to it; one ⌘Z via `UndoEntry.crossAccount` on the mail undo stack; A4:
+   TrustWiring's visible set adds the accounts All Inboxes lists; `AccountSession.suspend` (lock, session lock,
+   sign-out, wipe and removal all pass through it) purges that account's rows, policies, marks, selection and reader from
+   memory; a background session's mail event reloads the list; one account left → the Inbox opens. Tests: T2, T4 and the
+   step-4 cases in `CoreSelfTest/Accounts04Tests.swift` (two real stores, two real `MailSync` engines, the real hub).
+   Deviations: (u) unfocused rows don't go through `ReaderContent` / `MessageWindows` (their protected-body,
+   inline-image, preview, AI and action paths read the focused account's stores — (m) is still in force): the All
+   Inboxes reader shows header + sanitised body (no remote or inline images, no attachment previews) under the row's own
+   policy; private-redacted, protected or unknown-label bodies show "Open in Its Account" instead of decrypting;
+   (v) reply / forward / snooze / categorise from All Inboxes ask to open the message in its account (step 5 brings the
+   From / forward gate); (w) paging and search are local-cache only (no server `loadOlder` / `$search`), no
+   conversation grouping, no Ask / group hits; all-accounts searches aren't remembered in any account's store
+   (suggestions still list the focused account's recents); (x) no `MailSearchScope.allAccounts` case: the all-accounts
+   scope is implied by the All Inboxes selection (a new case in the persisted, `CaseIterable` scope would show in
+   single-account pickers); (y) `AccountBadge` is the dock-count sum, so the row marker is a colour bar + `AccountDot`
+   (AccountsViews); (z) the reader logic duplicates `MailModel.standaloneReader`'s fail-closed rules with the row's
+   engine (no thread). Open: live verification with two accounts.
 5. **From across accounts + forward gate:** Verdict as reason codes + arguments (localised in the app, no English in
    MailCore), `fromChoices(sessions:)`, ComposerState ids, grouped picker, block banner, confirm sheet, header chip.
    Tests T6, T7.
