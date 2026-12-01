@@ -10,8 +10,8 @@ struct PeopleCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     var body: some Commands {
         CommandGroup(after: .windowArrangement) {
-            Button(L("People")) { openWindow(id: "people") }.keyboardShortcut("3", modifiers: [.command, .control])
-            Button(L("Tasks")) { openWindow(id: "tasks") }.keyboardShortcut("4", modifiers: [.command, .control])
+            Button(L("People")) { WindowFront.shared.open("people", openWindow) }.keyboardShortcut("3", modifiers: [.command, .control])
+            Button(L("Tasks")) { WindowFront.shared.open("tasks", openWindow) }.keyboardShortcut("4", modifiers: [.command, .control])
             Button(L("People Directory")) { KnowledgeHub.shared.openDirectory(openWindow: openWindow) }.keyboardShortcut("5", modifiers: [.command, .control])   // PEOPLE2-HOOK
         }
     }
@@ -76,16 +76,21 @@ private struct PersonCardLink: ViewModifier {
             }
         } else { content }
     }
-    private func open(_ who: EmailAddress) {
-        // PEOPLE-HOOK: clicking a sender opens the person page (timeline, role, voice notes); its "Contact card"
-        // button still reaches the directory card. Falls back to the card when nothing is visible yet.
+    private func open(_ who: EmailAddress) { PersonOpen.open(who, app: model, openWindow: openWindow) }
+}
+
+/// The one route for "show this person" (sender names, context panel people rows).
+@MainActor enum PersonOpen {
+    // PEOPLE-HOOK: clicking a sender opens the person page (timeline, role, voice notes); its "Contact card"
+    // button still reaches the directory card. Falls back to the card when nothing is visible yet.
+    static func open(_ who: EmailAddress, app model: AppModel, openWindow: OpenWindowAction) {
         if model.mail.started, model.mail.store != nil {
             KnowledgeHub.shared.open(person: who.address, mail: model.mail, openWindow: openWindow); return
         }
         let hub = PeopleHub.shared
         hub.app = model
         hub.show(address: who.address, name: who.name)
-        openWindow(id: "people")
+        WindowFront.shared.open("people", openWindow)
     }
 }
 

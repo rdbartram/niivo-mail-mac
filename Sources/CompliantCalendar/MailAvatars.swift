@@ -184,7 +184,7 @@ private struct HoverCardView: View {
                     let hub = PeopleHub.shared
                     hub.app = model
                     hub.show(address: who.address, name: who.name)
-                    openWindow(id: "people")
+                    WindowFront.shared.open("people", openWindow)
                 }
                 let vip = org.isVIP(a)
                 Button(vip ? L("Remove VIP") : L("Add VIP")) { org.setVIP(a, !vip) }

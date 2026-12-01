@@ -101,14 +101,14 @@ struct CompliantCalendarApp: App {
         }
 
         // niivo pop-out composer (one active draft, moved — not copied — between pane and window).
-        Window(L("Search"), id: "search") { SearchWindowRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled).commands { SearchCommands() }   // SEARCH-HOOK
-        Window(L("People"), id: "people") { PeopleWindowRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled).commands { PeopleCommands() }; Window(L("Tasks"), id: "tasks") { TasksWindowRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // PEOPLE-HOOK (PeopleViews.swift)
+        Window(L("Search"), id: "search") { SearchWindowRoot().environment(model).raisesWhenOpened("search") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled).commands { SearchCommands() }   // SEARCH-HOOK
+        Window(L("People"), id: "people") { PeopleWindowRoot().environment(model).raisesWhenOpened("people") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled).commands { PeopleCommands() }; Window(L("Tasks"), id: "tasks") { TasksWindowRoot().environment(model).raisesWhenOpened("tasks") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // PEOPLE-HOOK (PeopleViews.swift)
         WindowGroup(L("Message"), id: "composer-extra", for: UUID.self) { $id in ExtraComposerWindowRoot(composerId: id).environment(model) }   // COMPOSE2-HOOK: further drafts
             .windowStyle(.titleBar).defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)
-        Window(L("Person"), id: "knowledge") { KnowledgePageRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // PEOPLE-HOOK: person / matter pages
-        Window(L("Loop"), id: "loop") { LoopPageRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // LOOPS-HOOK: loop page
-        Window(L("When"), id: "when") { WhenWindowRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled).commands { WorkCommands() }; Window(L("Deep"), id: "deep") { DeepWindowRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // WHEN-HOOK / DEEP-HOOK (WhenViews.swift, DeepViews.swift)
-        Window(L("Train Triage"), id: "triage-train") { TriageTrainerRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // TRIAGE2-HOOK
+        Window(L("Person"), id: "knowledge") { KnowledgePageRoot().environment(model).raisesWhenOpened("knowledge") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // PEOPLE-HOOK: person / matter pages
+        Window(L("Loop"), id: "loop") { LoopPageRoot().environment(model).raisesWhenOpened("loop") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // LOOPS-HOOK: loop page
+        Window(L("When"), id: "when") { WhenWindowRoot().environment(model).raisesWhenOpened("when") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled).commands { WorkCommands() }; Window(L("Deep"), id: "deep") { DeepWindowRoot().environment(model).raisesWhenOpened("deep") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // WHEN-HOOK / DEEP-HOOK (WhenViews.swift, DeepViews.swift)
+        Window(L("Train Triage"), id: "triage-train") { TriageTrainerRoot().environment(model).raisesWhenOpened("triage-train") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // TRIAGE2-HOOK
         Window(L("Message"), id: "composer") { ComposerWindowRoot().environment(model) }
             .windowStyle(.titleBar)   // standard title bar: traffic lights always visible (hidden one lost the close button)
             .defaultLaunchBehavior(.suppressed)
@@ -386,7 +386,7 @@ struct MailMenuContent: View {
         let enabled = model.section == .mail && mail.started && !model.trust.hidesContent
         Button(L("Re-triage Inbox (AI)")) { mail.ai.retriage() }.keyboardShortcut("t", modifiers: [.command, .control, .shift])
             .disabled(!enabled || !mail.ai.enabled)
-        Button(L("Train Triage…")) { openWindow(id: "triage-train") }.keyboardShortcut("l", modifiers: [.command, .control, .shift])   // TRIAGE2-HOOK
+        Button(L("Train Triage…")) { WindowFront.shared.open("triage-train", openWindow) }.keyboardShortcut("l", modifiers: [.command, .control, .shift])   // TRIAGE2-HOOK
             .disabled(!enabled || !mail.ai.usesConversationTriage)
         Divider()
         ForEach(MailKeymap.groups, id: \.title) { g in

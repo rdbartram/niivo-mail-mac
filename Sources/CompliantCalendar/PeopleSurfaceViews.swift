@@ -83,6 +83,13 @@ final class PeopleSurfaceModel {
         guard mail.started, let k = KnowledgeHub.shared.engine(mail) else { finish(nil, reason: .mailNotStarted); return }
         notePlaces()
         loading = true
+        // LOOPS-HOOK: wire (and seed) the loops engine first. Before, the page could build before anything had opened
+        // the engine (only Signal / Today / the loop page did), and then showed the read-only "suggested matters"
+        // fallback, with nothing to accept, dismiss or close.
+        if LoopsModel.shared.needsSeed(mail) {   // once per knowledge snapshot, not per reload (search bumps it per key)
+            await LoopsModel.shared.refresh(mail, heavy: true)
+            guard gen == generation else { return }
+        }
         let triage = mail.ai.inbox.engine
         let loopBox = LoopBox(source: loopSource)
         let q = query, placeMap = places
@@ -132,7 +139,7 @@ final class PeopleSurfaceModel {
                                              + PeopleSurface.noteInputs(p.addresses.flatMap { k.notes(address: $0) }))
             let owes = PeopleSurface.owes(addresses: addrs, conversations: p.conversations, account: acct,
                                           states: p.conversations.flatMap { byConv[$0] ?? [] })
-            let ls = loops.map { PeopleSurface.loops($0, addresses: p.addresses, account: k.account) } ?? []
+            let ls = loops.map { PeopleSurface.loops($0, addresses: p.addresses, account: k.account, includeSnoozed: true, now: now) } ?? []
             let sug = loops == nil ? Array(KnowledgeAsk.allMatters(for: p, engine: k, tier: .user).prefix(4)) : []
             let org = p.org.flatMap { o in dir.orgs.first { $0.id == o } }
             var kind = OrgKind.external
@@ -170,6 +177,45 @@ final class PeopleSurfaceModel {
     private func notePlaces() {
         for d in [HoverCardModel.shared.person, PeopleHub.shared.card?.directory].compactMap({ $0 }) {
             if let a = d.address?.lowercased(), let o = d.officeLocation?.trimmingCharacters(in: .whitespaces), !o.isEmpty { places[a] = o }
+        }
+    }
+
+    // MARK: Loop row actions (LOOPS-HOOK)
+
+    /// Runs a loop edit off the main thread, then reloads this page (its loop list is a snapshot).
+    func editLoop(_ app: AppModel, _ body: @escaping @Sendable (LoopsEngine) -> Void) {
+        LoopsModel.shared.edit(app.mail, body) { [weak self] in self?.reloadToken += 1 }
+    }
+
+    func acceptLoop(_ id: String, app: AppModel) { editLoop(app) { $0.acceptSuggestion(id) } }
+    func dismissLoop(_ id: String, app: AppModel) { editLoop(app) { $0.dismissSuggestion(id) } }
+    func doneLoop(_ id: String, app: AppModel) { editLoop(app) { $0.setState(id, .done) } }
+    func snoozeLoop(_ id: String, until: Date?, app: AppModel) { editLoop(app) { $0.snooze(id, until: until) } }
+
+    /// Snooze choices: tomorrow 08:00, in three days, next week (Monday 08:00), in the regional calendar.
+    static func snoozeChoices(now: Date = Date()) -> [(title: String, date: Date)] {
+        var cal = Calendar.current; cal.locale = Loc.locale
+        let start = cal.startOfDay(for: now)
+        func at8(_ d: Date) -> Date { cal.date(bySettingHour: 8, minute: 0, second: 0, of: d) ?? d }
+        let tomorrow = at8(cal.date(byAdding: .day, value: 1, to: start) ?? now)
+        let three = at8(cal.date(byAdding: .day, value: 3, to: start) ?? now)
+        var c = DateComponents(); c.weekday = 2
+        let monday = at8(cal.nextDate(after: start, matching: c, matchingPolicy: .nextTime) ?? now.addingTimeInterval(7 * 86_400))
+        return [(L("Tomorrow"), tomorrow), (L("In 3 days"), three), (L("Next week"), monday)]
+    }
+
+    /// The loop's newest visible conversation in Mail, through the normal reader gate. Resolved at click time from
+    /// the loop detail (member threads are nil / absent when nothing of a conversation is visible); message ids are
+    /// never stored. Nothing visible → a notice, nothing opens.
+    func openLoopMessage(_ id: String, app: AppModel) {
+        guard let l = LoopsModel.shared.engine(app.mail) else { return }
+        Task { @MainActor in
+            let d = await Task.detached(priority: .userInitiated) { l.detail(id, tier: .user) }.value
+            guard let t = d?.timeline.first else {
+                app.mail.toast(MailToast(text: L("No visible message in this loop."), symbol: "eye.slash")); return
+            }
+            AppLifecycle.shared.ensureMainWindow()
+            app.openMailMessage(t.latestId, raise: true)
         }
     }
 
@@ -252,28 +298,47 @@ struct PeopleSurfaceView: View {
     @Environment(\.skin) private var skin
     var body: some View {
         let m = PeopleSurfaceModel.shared
-        let hub = KnowledgeHub.shared
-        HStack(spacing: 0) {
-            PeopleDirectoryColumn(model: m).frame(width: 270)
-            Rectangle().fill(skin.hair).frame(width: 1)
-            Group {
-                if case .matter(let pk, let mid)? = hub.page, let k = hub.engine(app.mail) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        NButton(L("Back to person"), systemImage: "chevron.left", kind: .quiet) { hub.page = nil }.fixedSize().padding(10)
-                        KnowledgeMatterPage(engine: k, personKey: pk, matterId: mid)
-                    }
+        // Three fixed columns need ~990 pt. The window's minimum is 1000, but a Desk tile can be much narrower: there
+        // the side column moves under the person column, and below ~720 pt the directory column goes (the person
+        // shown is still picked from Mail / the hover card). Columns never overflow into each other.
+        GeometryReader { g in
+            let w = g.size.width
+            HStack(spacing: 0) {
+                if w >= 720 {
+                    PeopleDirectoryColumn(model: m).frame(width: w >= 990 ? 270 : 230)
+                    Rectangle().fill(skin.hair).frame(width: 1)
+                }
+                if w >= 990 {
+                    centre(m).frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                    Rectangle().fill(skin.hair).frame(width: 1)
+                    PeopleSideColumn(model: m).frame(width: 290)
                 } else {
-                    PeoplePersonColumn(model: m)
+                    VStack(spacing: 0) {
+                        centre(m).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        Rectangle().fill(skin.hair).frame(height: 1)
+                        PeopleSideColumn(model: m, compact: true).frame(maxWidth: .infinity)
+                    }
                 }
             }
-            .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
-            Rectangle().fill(skin.hair).frame(width: 1)
-            PeopleSideColumn(model: m).frame(width: 290)
+            .frame(width: w, height: g.size.height)
+            .clipped()
         }
         .background(skin.ground)
         // Always-present container: the load runs on open, on selection, after a note and when Mail starts or the
         // lock changes (never on an empty Group).
         .task(id: "\(m.reloadToken)|\(app.mail.started)|\(app.trust.hidesContent)") { await m.refresh(app) }
+    }
+
+    @ViewBuilder private func centre(_ m: PeopleSurfaceModel) -> some View {
+        let hub = KnowledgeHub.shared
+        if case .matter(let pk, let mid)? = hub.page, let k = hub.engine(app.mail) {
+            VStack(alignment: .leading, spacing: 0) {
+                NButton(L("Back to person"), systemImage: "chevron.left", kind: .quiet) { hub.page = nil }.fixedSize().padding(10)
+                KnowledgeMatterPage(engine: k, personKey: pk, matterId: mid)
+            }
+        } else {
+            PeoplePersonColumn(model: m)
+        }
     }
 }
 
@@ -426,7 +491,7 @@ struct PeoplePersonColumn: View {
                 Spacer()
                 NButton(L("Contact card"), kind: .ghost) {
                     let ph = PeopleHub.shared; ph.app = app
-                    ph.show(address: person.addresses.first ?? person.key, name: person.name); openWindow(id: "people")
+                    ph.show(address: person.addresses.first ?? person.key, name: person.name); WindowFront.shared.open("people", openWindow)
                 }.fixedSize()
             }
             HStack(spacing: 6) {
@@ -439,15 +504,18 @@ struct PeoplePersonColumn: View {
     }
 
     private func chips(_ p: PeopleSurfaceModel.Page) -> some View {
-        HStack(spacing: 6) {
+        NWrap(spacing: 6, lineSpacing: 6) {
             if let l = p.person.last { NChip(L("Last contact %@", Self.relative(l)), tone: .muted) }
             if p.owes.youOwe > 0 { NChip(L("You owe them a reply"), tone: .warning) }
             if p.owes.theyOwe > 0 { NChip(L("They owe you a reply"), tone: .accent) }
             if let n = p.next {
-                NChip(L("Next: %@", (p.nextRedacted ? L("meeting") : n.subject) + " " + (A11yPrefs.shared.regional.template(n.start, "EEE") + " " + A11yPrefs.shared.regional.shortTime(n.start))), tone: .ink)
+                NChip(L("Next: %@", (p.nextRedacted ? L("meeting") : Self.short(n.subject, 36)) + " " + (A11yPrefs.shared.regional.template(n.start, "EEE") + " " + A11yPrefs.shared.regional.shortTime(n.start))), tone: .ink)
             }
         }
     }
+
+    /// Chips never shrink (`NChip` is fixed-size): long tenant text is cut before it goes in.
+    static func short(_ s: String, _ n: Int) -> String { s.count > n ? String(s.prefix(n - 1)) + "…" : s }
 
     static func relative(_ d: Date) -> String {
         let f = RelativeDateTimeFormatter(); f.unitsStyle = .full; f.locale = Loc.locale
@@ -456,32 +524,25 @@ struct PeoplePersonColumn: View {
 
     @ViewBuilder private func loops(_ p: PeopleSurfaceModel.Page) -> some View {
         if model.loopSource != nil {
-            NSectionHeader(L("Loops · %lld open", p.loops.count))
+            let now = Date()
+            let awake = p.loops.filter { !$0.isSnoozed(at: now) }
+            NSectionHeader(L("Loops · %lld open", awake.count))
             if p.loops.isEmpty { Text(L("No open loops.")).font(.caption).foregroundStyle(skin.muted) }
-            ForEach(p.loops) { l in
-                HStack {
-                    Image(systemName: l.waitingOn == .me ? "circle.lefthalf.filled" : "circle").accessibilityHidden(true)
-                    Text(l.title ?? L("Loop")).font(skin.sans(NV.Size.body)).lineLimit(1)   // LOOPS-HOOK: title is nil when its source is gated
-                    if !l.confirmed { NChip(L("suggested"), tone: .muted) }   // LOOPS-HOOK: seeded, not yet confirmed
-                    Spacer()
-                    if let due = l.due { Text(L("due %@", A11yPrefs.shared.regional.template(due, "EEE"))).font(.caption).foregroundStyle(skin.muted) }
-                    else if l.waitingOn == .them { Text(L("waiting on them")).font(.caption).foregroundStyle(skin.muted) }
-                }
-                .padding(8).background(skin.card)
-            }
+            ForEach(awake + p.loops.filter { $0.isSnoozed(at: now) }) { l in PeopleLoopRow(model: model, loop: l, now: now) }
         } else {
             NSectionHeader(L("Loops · suggested"))
             Text(L("Loops aren't tracked yet; these matters are suggested from your mail.")).font(.caption2).foregroundStyle(skin.muted)
+                .fixedSize(horizontal: false, vertical: true)
             if p.suggested.isEmpty { Text(L("No matters found with this person.")).font(.caption).foregroundStyle(skin.muted) }
             ForEach(p.suggested) { m in
                 Button { KnowledgeHub.shared.page = .matter(person: p.person.key, matter: m.id); KnowledgeHub.shared.revision += 1 } label: {
-                    HStack {
+                    HStack(alignment: .firstTextBaseline) {
                         Image(systemName: "circle.dashed").accessibilityHidden(true)
-                        Text(m.title).lineLimit(1)
-                        Spacer()
-                        Text(A11yPrefs.shared.regional.shortDate(m.last)).font(.caption).foregroundStyle(skin.muted)
+                        Text(m.title).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 6)
+                        Text(A11yPrefs.shared.regional.shortDate(m.last)).font(.caption).foregroundStyle(skin.muted).fixedSize()
                     }
-                    .padding(8).background(skin.card).contentShape(Rectangle())
+                    .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(skin.card).contentShape(Rectangle())
                 }.buttonStyle(.plain).help(L("Open matter"))
             }
         }
@@ -532,10 +593,12 @@ struct PeoplePersonColumn: View {
 
 struct PeopleSideColumn: View {
     @Bindable var model: PeopleSurfaceModel
+    /// Under the person column (narrow Desk tile): no flexible gap, height of its content only.
+    var compact = false
     @Environment(AppModel.self) private var app
     @Environment(\.skin) private var skin
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: compact ? 8 : 12) {
             if let o = orgRow {
                 panel {
                     HStack { MonoLabel(L("Organisation"), color: skin.muted); Spacer(); MonoLabel(L("%lld people", o.people), color: skin.muted) }
@@ -552,10 +615,11 @@ struct PeopleSideColumn: View {
                     Text(pl.name).font(skin.sans(15).weight(.semibold)).lineLimit(1)
                 }
             }
-            Spacer(minLength: 0)
+            if !compact { Spacer(minLength: 0) }
             if model.page != nil { actions }
         }
         .padding(12)
+        .fixedSize(horizontal: false, vertical: compact)
     }
 
     private var orgRow: PeopleOrgRow? {
@@ -601,12 +665,20 @@ struct PeopleSideColumn: View {
             Button { model.nudge(app) } label: { strip(L("Send the drafted nudge"), key: "1") }
                 .buttonStyle(NiivoGlassKeyStyle(primary: true)).disabled(!canNudge)
                 .help(canNudge ? L("Opens a follow-up draft to your last message. Nothing is sent until you send it.") : L("Only when they owe you a reply"))
-            HStack(spacing: 8) {
-                Button { model.noteOpen.toggle() } label: { strip(L("Log a note"), key: "2") }.buttonStyle(NiivoGlassKeyStyle())
-                Button { model.findTime(app) } label: { strip(L("Find time"), key: "3") }.buttonStyle(NiivoGlassKeyStyle())
+            // Side by side when both labels fit, else stacked (DE "Notiz erfassen" was cut to "Notiz erfas…").
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { noteKey.fixedSize(); timeKey.fixedSize() }
+                VStack(spacing: 8) { noteKey; timeKey }
             }
         }
         .padding(10).background(skin.soft)
+    }
+
+    private var noteKey: some View {
+        Button { model.noteOpen.toggle() } label: { strip(L("Log a note"), key: "2") }.buttonStyle(NiivoGlassKeyStyle())
+    }
+    private var timeKey: some View {
+        Button { model.findTime(app) } label: { strip(L("Find time"), key: "3") }.buttonStyle(NiivoGlassKeyStyle())
     }
 
     private func strip(_ title: String, key: String) -> some View {
@@ -616,5 +688,134 @@ struct PeopleSideColumn: View {
             NiivoKeyCap(key: key)
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: Loop row (LOOPS-HOOK)
+
+/// One loop on the person page: title (opens the loop page), state line, and the actions the loop model has:
+/// suggested → Accept suggestion / Dismiss; open → Mark done / Snooze… (or Wake now); always → Open the message.
+/// The same actions sit in the context menu. Wraps instead of overlapping at narrow widths and in DE/FR/IT.
+struct PeopleLoopRow: View {
+    @Bindable var model: PeopleSurfaceModel
+    var loop: LoopSummary
+    var now: Date
+    @Environment(AppModel.self) private var app
+    @Environment(\.skin) private var skin
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        let l = loop
+        let snoozed = l.isSnoozed(at: now)
+        VStack(alignment: .leading, spacing: 6) {
+            Button { LoopsModel.shared.open(l.id, mail: app.mail, openWindow: openWindow) } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: snoozed ? "moon.zzz" : l.waitingOn == .me ? "circle.lefthalf.filled" : "circle").accessibilityHidden(true)
+                    Text(l.title ?? L("Loop")).font(skin.sans(NV.Size.body)).foregroundStyle(snoozed ? skin.muted : skin.ink)   // title is nil when its source is gated
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let s = status(l, snoozed: snoozed) {
+                        Text(s).font(.caption).foregroundStyle(skin.muted).lineLimit(1).fixedSize()
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L("Open this loop"))
+            NWrap(spacing: 6, lineSpacing: 6) {
+                if !l.confirmed { NChip(L("suggested"), tone: .muted) }   // seeded, not yet confirmed
+                if !l.confirmed {
+                    NButton(L("Accept suggestion"), kind: .primary) { model.acceptLoop(l.id, app: app) }.fixedSize()
+                    NButton(L("Dismiss"), kind: .quiet) { model.dismissLoop(l.id, app: app) }.fixedSize()
+                } else {
+                    NButton(L("Mark done"), kind: .ghost) { model.doneLoop(l.id, app: app) }.fixedSize()
+                }
+                if snoozed {
+                    NButton(L("Wake now"), kind: .quiet) { model.snoozeLoop(l.id, until: nil, app: app) }.fixedSize()
+                } else {
+                    Menu {
+                        ForEach(PeopleSurfaceModel.snoozeChoices(now: now), id: \.title) { c in
+                            Button(c.title) { model.snoozeLoop(l.id, until: c.date, app: app) }
+                        }
+                    } label: { Text(L("Snooze…")) }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .font(skin.sans(NV.Size.bodySm))
+                }
+                NButton(L("Open the message"), kind: .quiet) { model.openLoopMessage(l.id, app: app) }.fixedSize()
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(skin.card)
+        .contextMenu {
+            Button(L("Open this loop")) { LoopsModel.shared.open(l.id, mail: app.mail, openWindow: openWindow) }
+            Button(L("Open the message")) { model.openLoopMessage(l.id, app: app) }
+            Divider()
+            if !l.confirmed {
+                Button(L("Accept suggestion")) { model.acceptLoop(l.id, app: app) }
+                Button(L("Dismiss")) { model.dismissLoop(l.id, app: app) }
+            }
+            Button(L("Mark done")) { model.doneLoop(l.id, app: app) }
+            if snoozed {
+                Button(L("Wake now")) { model.snoozeLoop(l.id, until: nil, app: app) }
+            } else {
+                Menu(L("Snooze…")) {
+                    ForEach(PeopleSurfaceModel.snoozeChoices(now: now), id: \.title) { c in
+                        Button(c.title) { model.snoozeLoop(l.id, until: c.date, app: app) }
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func status(_ l: LoopSummary, snoozed: Bool) -> String? {
+        if snoozed, let u = l.snoozedUntil { return L("Snoozed until %@", A11yPrefs.shared.regional.template(u, "EEEdMMM")) }
+        if let due = l.due { return L("due %@", A11yPrefs.shared.regional.template(due, "EEE")) }
+        if l.waitingOn == .them { return L("waiting on them") }
+        return nil
+    }
+}
+
+/// Left-aligned wrapping row (chips, row buttons): children keep their ideal size and move to the next line instead
+/// of overlapping or running past the column.
+struct NWrap: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews)
+        let w = rows.map { $0.width }.max() ?? 0
+        let h = rows.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: proposal.width.map { min($0, w) } ?? w, height: h)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(width: bounds.width, subviews) {
+            var x = bounds.minX
+            for i in row.items {
+                let s = subviews[i].sizeThatFits(.unspecified)
+                subviews[i].place(at: CGPoint(x: x, y: y + (row.height - s.height) / 2), proposal: ProposedViewSize(width: min(s.width, bounds.width), height: s.height))
+                x += s.width + spacing
+            }
+            y += row.height + lineSpacing
+        }
+    }
+
+    private struct Row { var items: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func arrange(width: CGFloat, _ subviews: Subviews) -> [Row] {
+        var rows: [Row] = [], cur = Row()
+        for i in subviews.indices {
+            let s = subviews[i].sizeThatFits(.unspecified)
+            if s.width == 0 && s.height == 0 { continue }   // an `if` that produced nothing
+            let next = cur.items.isEmpty ? s.width : cur.width + spacing + s.width
+            if !cur.items.isEmpty && next > width { rows.append(cur); cur = Row() }
+            cur.width = cur.items.isEmpty ? s.width : cur.width + spacing + s.width
+            cur.height = max(cur.height, s.height)
+            cur.items.append(i)
+        }
+        if !cur.items.isEmpty { rows.append(cur) }
+        return rows
     }
 }

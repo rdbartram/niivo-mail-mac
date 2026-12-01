@@ -176,10 +176,13 @@ public enum PeopleSurface {
     // MARK: Open counts
 
     /// Open loops through a `LoopSource` (every address of the person, deduplicated, open only).
-    public static func loops(_ source: LoopSource, addresses: [String], account: String) -> [LoopSummary] {
+    /// Snoozed loops are left out of the open count; the person page passes `includeSnoozed` to list them (to wake them).
+    public static func loops(_ source: LoopSource, addresses: [String], account: String, includeSnoozed: Bool = false,
+                             now: Date = Date()) -> [LoopSummary] {
         var seen: Set<String> = [], out: [LoopSummary] = []
         for a in addresses {
-            for l in source.loops(involving: a.lowercased(), account: account) where l.isOpen && seen.insert(l.id).inserted { out.append(l) }
+            for l in source.loops(involving: a.lowercased(), account: account)
+            where l.isOpen && (includeSnoozed || !l.isSnoozed(at: now)) && seen.insert(l.id).inserted { out.append(l) }
         }
         return out.sorted { ($0.due ?? .distantFuture, $0.id) < ($1.due ?? .distantFuture, $1.id) }
     }

@@ -424,29 +424,41 @@ struct ContextPanel: View {
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
-        .onTapGesture { app.mail.selectedMessageId = r.messageId }
+        // Through the reader (its gate decides what shows). `reveal` switches folder / clears a search when the
+        // message isn't in the current list; setting `selectedMessageId` alone did nothing for those rows.
+        .onTapGesture { app.openMailMessage(r.messageId, raise: false) }
         .simultaneousGesture(TapGesture(count: 2).onEnded { openWindow(id: "message", value: r.messageId) })
         .help(L("Open · double-click for a window"))
+        .accessibilityAddTraits(.isButton)
     }
 
-    // 2. People.
+    // 2. People. The whole row (name, waiting lines) opens the person's People page (contact card before Mail has
+    // started), the same route as clicking a sender. That page lists who owes whom and the loops with them.
     @ViewBuilder private func people(_ s: ContextPanelSnapshot) -> some View {
         section("people", L("People")) {
             if s.people.isEmpty { note(L("No one to show.")) }
             ForEach(s.people) { p in
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 4) {
-                        Text(p.name).font(.caption.weight(.medium)).lineLimit(1)
-                            .personCard(EmailAddress(name: p.name, address: p.address))
-                        Spacer(minLength: 4)
-                        Text(p.isInternal ? L("Internal") : L("External")).font(.caption2).foregroundStyle(.secondary)
+                let who = EmailAddress(name: p.name, address: p.address)
+                Button { PersonOpen.open(who, app: app, openWindow: openWindow) } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 4) {
+                            PresenceDot(address: p.address)
+                            Text(p.name).font(.caption.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
+                                .senderHoverCard(who)
+                            Spacer(minLength: 4)
+                            Text(p.isInternal ? L("Internal") : L("External")).font(.caption2).foregroundStyle(.secondary)
+                        }
+                        if let c = p.company { Text(c).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                        if let d = p.lastContact { Text(L("Last contact %@", MessageRowView.time(d))).font(.caption2).foregroundStyle(.secondary) }
+                        if p.waitingOnYou > 0 { Text(L("Waiting on you · %lld", p.waitingOnYou)).font(.caption2).foregroundStyle(.orange) }
+                        if p.waitingOnThem > 0 { Text(L("Waiting on them · %lld", p.waitingOnThem)).font(.caption2).foregroundStyle(.secondary) }
                     }
-                    if let c = p.company { Text(c).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
-                    if let d = p.lastContact { Text(L("Last contact %@", MessageRowView.time(d))).font(.caption2).foregroundStyle(.secondary) }
-                    if p.waitingOnYou > 0 { Text(L("Waiting on you · %lld", p.waitingOnYou)).font(.caption2).foregroundStyle(.orange) }
-                    if p.waitingOnThem > 0 { Text(L("Waiting on them · %lld", p.waitingOnThem)).font(.caption2).foregroundStyle(.secondary) }
+                    .padding(.vertical, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, 2)
+                .buttonStyle(.plain)
+                .help(L("Show person"))
             }
         }
     }
@@ -476,6 +488,8 @@ struct ContextPanel: View {
                 .padding(.vertical, 2)
                 .contentShape(Rectangle())
                 .onTapGesture { app.openMailMessage(p.sourceMessageId, raise: false) }
+                .help(L("Open the message"))
+                .accessibilityAddTraits(.isButton)
             }
         }
     }
@@ -492,8 +506,9 @@ struct ContextPanel: View {
                     Text(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file)).font(.caption2).foregroundStyle(.secondary)
                 }
                 .contentShape(Rectangle())
-                .onTapGesture { app.mail.selectedMessageId = f.sourceMessageId }
+                .onTapGesture { app.openMailMessage(f.sourceMessageId, raise: false) }
                 .help(L("Open the message"))
+                .accessibilityAddTraits(.isButton)
             }
         }
     }
