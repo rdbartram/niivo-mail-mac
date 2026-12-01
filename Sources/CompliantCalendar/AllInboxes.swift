@@ -62,7 +62,8 @@ import TrustCore
     /// What the list shows: only accounts that are open and unlocked right now.
     var visible: [AccountTagged<MailMessage>] { UnifiedRows.visible(searchHits ?? rows, available: available) }
     /// A4: the accounts this surface puts in the window (window capture / copy-out strictest across them).
-    var shownAccounts: [String] { Array(Set(visible.prefix(200).map(\.accountId))).sorted() + (reader?.accountId.map { [$0] } ?? []) }
+    /// Every account the list can show, not only the loaded rows' (a row further down must not leave its account out).
+    var shownAccounts: [String] { hub?.availableForMixedViews ?? [] }
 
     /// Content shown by this surface, for the window's capture shield (each row's own policy, merged only here, at
     /// window level — A4).
@@ -336,16 +337,21 @@ struct AllInboxesListView: View {
         }
         .task(id: app.sessions.availableForMixedViews) {
             model.app = app
+            if app.accounts.accounts.count < 2 { leave(); return }
             model.reload()
         }
-        .onChange(of: app.accounts.accounts.count) { _, n in
-            // One account left: All Inboxes goes; its inbox opens.
-            if n < 2 { app.mail.selectedFolderId = (try? app.mail.store?.folder(wellKnown: .inbox, mailbox: "me"))?.id }
-        }
+        .onChange(of: app.accounts.accounts.count) { _, n in if n < 2 { leave() } }
+        .focusable()
+        .focusEffectDisabled()
         .onKeyPress(.upArrow) { model.move(-1); return .handled }
         .onKeyPress(.downArrow) { model.move(1); return .handled }
         .onKeyPress(.return) { if let k = model.selected { model.openInAccount(k) }; return .handled }
     }
+}
+
+extension AllInboxesListView {
+    /// One account left (or arriving here with one): All Inboxes goes; that account's Inbox opens.
+    private func leave() { app.mail.selectedFolderId = (try? app.mail.store?.folder(wellKnown: .inbox, mailbox: "me"))?.id }
 }
 
 struct AllInboxesRow: View {
@@ -377,6 +383,8 @@ struct AllInboxesRow: View {
             }
         }
         .padding(.vertical, 4).padding(.horizontal, 6)
+        // A3: a row of an account whose policy blocks capture is shielded per row; other accounts' rows aren't.
+        .captureShield(!app.trust.effectivePolicy(forAccount: row.accountId).allowScreenCapture) { $0.environment(app).skinned(app.skin) }
         .background(selected ? Color.accentColor.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 6))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -422,6 +430,8 @@ struct AllInboxesReaderView: View {
                 if let f = p.footerMarking { FooterMarking(text: f) }
             }
             .overlay { if let w = p.watermark { Watermark(text: w) } }
+            // Per region, as ReaderView: the row's label, or its own account's trust policy (A2 / A3).
+            .captureShield(p.preventScreenCapture || !trust.allowScreenCapture) { $0.environment(app).skinned(app.skin) }
         } else {
             Text(L("Select a message")).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         }

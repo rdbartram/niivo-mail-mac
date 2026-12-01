@@ -37350,7 +37350,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öffne die Nachricht in ihrem Konto, um das zu tun"
+            "value": "Öffnen Sie die Nachricht in ihrem Konto, um das zu tun"
           }
         },
         "fr": {
@@ -37438,7 +37438,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öffne diese Nachricht in ihrem Konto, um sie zu lesen."
+            "value": "Öffnen Sie diese Nachricht in ihrem Konto, um sie zu lesen."
           }
         },
         "fr": {
@@ -46400,7 +46400,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wähle eine Nachricht aus"
+            "value": "Wählen Sie eine Nachricht aus"
           }
         },
         "fr": {

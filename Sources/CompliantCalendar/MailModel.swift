@@ -191,6 +191,8 @@ final class MailModel {
     var selectedFolderId: String? {
         didSet {
             guard oldValue != selectedFolderId else { return }
+            // MULTI-ACCOUNT step 4: leaving All Inboxes drops its rows, search hits and reader (no stale hits on return).
+            if oldValue == VirtualFolder.allAccounts.id { AllInboxesModel.shared.reset() }
             searchText = ""
             if let c = composer {   // another folder: the pane composer goes (saved or deleted by content)
                 ai.keepApplied()   // AI text is already in the body

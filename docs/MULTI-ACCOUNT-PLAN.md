@@ -267,10 +267,13 @@ focused account until step 1 removes its readers.
    sign-out, wipe and removal all pass through it) purges that account's rows, policies, marks, selection and reader from
    memory; a background session's mail event reloads the list; one account left → the Inbox opens. Tests: T2, T4 and the
    step-4 cases in `CoreSelfTest/Accounts04Tests.swift` (two real stores, two real `MailSync` engines, the real hub).
-   Deviations: (u) unfocused rows don't go through `ReaderContent` / `MessageWindows` (their protected-body,
-   inline-image, preview, AI and action paths read the focused account's stores — (m) is still in force): the All
-   Inboxes reader shows header + sanitised body (no remote or inline images, no attachment previews) under the row's own
-   policy; private-redacted, protected or unknown-label bodies show "Open in Its Account" instead of decrypting;
+   Deviations: (u) All Inboxes rows — of every account, the focused one's too — don't go through `ReaderContent` /
+   `MessageWindows` (their protected-body, inline-image, preview, AI and action paths read the focused account's stores
+   — (m) is still in force): the All Inboxes reader shows header + sanitised body (no remote or inline images, no
+   attachment previews, no mark-as-read on open) under the row's own policy and capture shield (label or the account's
+   trust policy, per region; rows of an account that blocks capture are shielded per row); private-redacted, protected
+   or unknown-label bodies show "Open in Its Account" instead of decrypting; keys: ↑ / ↓ / ↩ in the list, the rest via
+   the Mail menu commands;
    (v) reply / forward / snooze / categorise from All Inboxes ask to open the message in its account (step 5 brings the
    From / forward gate); (w) paging and search are local-cache only (no server `loadOlder` / `$search`), no
    conversation grouping, no Ask / group hits; all-accounts searches aren't remembered in any account's store
