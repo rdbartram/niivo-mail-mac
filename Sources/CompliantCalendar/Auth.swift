@@ -130,10 +130,15 @@ final class Auth {
     enum SessionEvent {
         case success(account: String)
         case failure(account: String, error: Error, path: AuthPath)
+        /// LIFECYCLE-HOOK: a mail-token result for the account's "sign in again" state (AccountSession routes it to its
+        /// `SessionLifecycle`, never to the enforcer: success / failure above already carry the mail set).
+        case mailToken(account: String, error: Error?)
     }
     var onSession: ((SessionEvent) -> Void)?
     private func report(_ e: SessionEvent) { onSession?(e) }
     private(set) var lastCacheError: String?
+    /// LIFECYCLE-HOOK: this account's CAE claims episode. Its `AccountSession` sets it when the session opens.
+    var claims: ClaimsEpisode = .shared
 
     /// ACCOUNTS-HOOK: which signed-in account this Auth serves. nil → the active account (persisted id), else the only
     /// cached account. Never an arbitrary `allAccounts().first` once several accounts are cached (docs/ACCOUNTS.md).
@@ -275,8 +280,8 @@ final class Auth {
     /// Mail's own silent token (fails with interaction-required until the mail scopes are consented).
     /// LIFECYCLE-HOOK: success / failure feeds the sync status ("Sign-in required" when MSAL needs interaction).
     func mailToken() async throws -> String {
-        do { let t = try await token(scopes: Self.mailScopes); AppLifecycle.shared.mailTokenSucceeded(); return t }
-        catch { AppLifecycle.shared.mailTokenFailed(error); throw error }
+        do { let t = try await token(scopes: Self.mailScopes); report(.mailToken(account: accountKey, error: nil)); return t }
+        catch { report(.mailToken(account: accountKey, error: error)); throw error }
     }
 
     /// LIFECYCLE-HOOK: re-acquire the mail token, with a CAE / Conditional Access claims request when Graph sent one.
@@ -291,7 +296,7 @@ final class Auth {
         try await reauthenticate(scopes: Self.calendarScopes, claims: claims, interactive: interactive)
     }
 
-    /// LIFECYCLE-HOOK: the shared claims episode's one silent attempt (ClaimsEpisode.install in AppLifecycle). Redeems
+    /// LIFECYCLE-HOOK: the account claims episode's one silent attempt (installed by AccountSession). Redeems
     /// the refresh token with the claims on the calendar set: consented at every sign-in (mail or an optional set may
     /// not be) and already the session enforcer's path, so a refusal here is a real session event. Never interactive.
     func reauthenticateForClaims(_ claims: String) async throws {
@@ -312,7 +317,7 @@ final class Auth {
             do { _ = try await app.acquireTokenSilent(with: p) }
             catch { if let id { report(.failure(account: id, error: error, path: .silentRefresh)) }; throw error }
             if let id { report(.success(account: id)) }
-            if let claims { ClaimsEpisode.shared.resolved(claims, scopeKey: episodeKey(scopes)) }
+            if let claims { self.claims.resolved(claims, scopeKey: episodeKey(scopes)) }
             return
         } catch where interactive {
             let main = NSApp.windows.first { ($0.identifier?.rawValue ?? "").hasPrefix("main") && $0.isVisible }
@@ -332,7 +337,7 @@ final class Auth {
             }
             self.account = result.account
             if let id = result.account.homeAccountId?.identifier { report(.success(account: id)) }
-            if let claims { ClaimsEpisode.shared.resolved(claims, scopeKey: episodeKey(scopes)) }
+            if let claims { self.claims.resolved(claims, scopeKey: episodeKey(scopes)) }
         }
     }
 
@@ -415,7 +420,7 @@ final class Auth {
         // MSAL skips its cache and redeems the refresh token with them.
         let key = episodeKey(scopes)
         var claimsError: NSError?
-        let pending = ClaimsEpisode.shared.claimsToApply(scopeKey: key)
+        let pending = claims.claimsToApply(scopeKey: key)
             .flatMap { c -> (String, MSALClaimsRequest)? in
                 let r = MSALClaimsRequest(jsonString: c, error: &claimsError)
                 return claimsError == nil ? (c, r) : nil
@@ -427,7 +432,7 @@ final class Auth {
         do {
             let result = try await app.acquireTokenSilent(with: p)
             if enforced, let id { report(.success(account: id)) }
-            if let pending { ClaimsEpisode.shared.resolved(pending.0, scopeKey: key) }
+            if let pending { claims.resolved(pending.0, scopeKey: key) }
             return result.accessToken
         } catch {
             if enforced, let id { report(.failure(account: id, error: error, path: .silentRefresh)) }

@@ -30,9 +30,12 @@ let package = Package(
             dependencies: ["CalendarCore"],
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
+        // MULTI-ACCOUNT-PLAN step 2: account session state + hub (one live session), shared by the app and CoreSelfTest.
+        .target(name: "AccountSessions", dependencies: ["CalendarCore", "TrustCore"]),
         .executableTarget(
             name: "CompliantCalendar",
             dependencies: [
+                "AccountSessions",
                 "CalendarCore",
                 "MailCore",
                 "TrustCore",
@@ -44,7 +47,7 @@ let package = Package(
             // niivo brand faces (OFL 1.1, see Resources/Fonts/OFL.txt). Located by NiivoFonts without Bundle.module.
             resources: [.copy("Resources/Fonts"), .copy("Resources/Localizable.xcstrings")]
         ),
-        .executableTarget(name: "CoreSelfTest", dependencies: ["CalendarCore", "MailCore", "TrustCore", "OfficeTools",
+        .executableTarget(name: "CoreSelfTest", dependencies: ["AccountSessions", "CalendarCore", "MailCore", "TrustCore", "OfficeTools",
                                                               "ProtectedContent", "MailProbeKit"]),
         // MCP server (stdio, JSON-RPC 2.0) so AI clients can work with mail + calendar under Purview policy.
         // The gated, read-mostly tool layer: one implementation behind the MCP server AND the in-app agent loop.

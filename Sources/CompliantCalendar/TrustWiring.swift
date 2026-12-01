@@ -1,6 +1,7 @@
 import Foundation
 import CalendarCore
 import TrustCore
+import AccountSessions
 @preconcurrency import MSAL
 
 // TRUST-WIRING: the app side of revocation / offline grace / wipe group / per-account wipe. All decisions are made by
@@ -62,16 +63,18 @@ extension AppModel {
         enforce(account: id)
     }
 
-    /// Every Auth that can refresh tokens reports here (the active one and the inactive-account probes).
+    /// Every Auth that can refresh tokens reports here. Session Auths report through their `AccountSession` and
+    /// `sessions.onReport` (AppModel.start); this direct wiring is for the Auths that aren't a session: the launch probe
+    /// before the session opens, the inactive-account probes and the re-add check.
     func wireSession(_ auth: Auth) {
         auth.onSession = { [weak self, weak auth] ev in
             guard let self, let auth else { return }
-            self.handleSession(ev, auth: auth)
+            self.handleSession(ev, tenant: auth.tenantId)
         }
     }
 
-    func handleSession(_ ev: Auth.SessionEvent, auth: Auth) {
-        guard enforcing, let tenant = auth.tenantId, !sessionClientId.isEmpty else { return }
+    func handleSession(_ ev: Auth.SessionEvent, tenant: String?) {
+        guard enforcing, let tenant, !sessionClientId.isEmpty else { return }
         switch ev {
         case .success(let a):
             trust.enforcer.recordSuccess(account: a, tenantId: tenant, clientId: sessionClientId)
@@ -83,6 +86,8 @@ extension AppModel {
                                                  clientId: sessionClientId)
             FileHandle.standardError.write(Data("[Trust] session \(path == .interactive ? "interactive" : "silent") → \(c)\n".utf8))
             enforce(account: a)
+        case .mailToken:
+            break   // the account's sign-in-again state (SessionLifecycle), not an enforcer signal
         }
     }
 
@@ -94,18 +99,18 @@ extension AppModel {
         let (_, action) = trust.enforcer.evaluate(account: a, policy: trust.policy,
                                                   tombstoned: trust.wipeLayout.isTombstoned(account: a))
         let active = a == auth?.account?.homeAccountId?.identifier
-        switch action {
-        case .wipe(.account(let id), let reason):
-            wipeAccount(id, reason: reason)
-        case .wipe(.device, let reason):
-            // Not produced today (no device-level wipe trigger exists); kept total: every known account.
-            for id in Set(trust.enforcer.knownAccounts + [a]) { wipeAccount(id, reason: reason) }
+        // AccountSessions `SessionEffect`: the one mapping the self-test also runs against the real enforcer.
+        switch SessionEffect.of(action, account: a, active: active, known: trust.enforcer.knownAccounts) {
+        case .wipe(let ids, let reason):
+            for id in ids { wipeAccount(id, reason: reason) }   // an open session of `id` ends (.wipe) in the teardown
         case .lock(let reason):
-            if active { enterSessionLock(reason) }
-        case .reauthPrompt:
-            if active { leaveSessionLock(); AppLifecycle.shared.sessionNeedsInteraction() }
+            enterSessionLock(reason)
+        case .prompt:
+            leaveSessionLock(); AppLifecycle.shared.sessionNeedsInteraction()
+        case .unlock:
+            leaveSessionLock()
         case .none:
-            if active { leaveSessionLock() }
+            break
         }
     }
 

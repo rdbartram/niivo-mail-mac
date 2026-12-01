@@ -1,0 +1,165 @@
+import Foundation
+import Observation
+import CalendarCore
+import TrustCore
+
+// MULTI-ACCOUNT-PLAN step 2: one signed-in account's session state and the hub that holds the sessions. Still ONE live
+// session at a time (step 3 runs several). UI-free, so CoreSelfTest drives the same code the app runs; the app's
+// `AccountSession` (CompliantCalendar/AccountSession.swift) wraps an `AccountSessionState` with its Auth, services and
+// stores.
+//
+// Policy stays per account (docs/ACCOUNTS.md A1–A4): nothing here merges anything across sessions.
+//
+// Singleton buckets (plan §2), unchanged in step 2 and keyed / split in step 3:
+//   global:        A11yPrefs, NUI, MailChrome, MailListUI, MailFocus, MailFolderUI, ComposeHost, ReaderTools,
+//                  OnboardingModel (app-wide settings and chrome, A6)
+//   account-keyed: MailNotifier, SearchBoxState, PurviewPolicy, LicenceRightsStore, AttachmentPreviewStore,
+//                  InlineImageStore, ListThumbnailStore, MessageWindows, ComposeHub
+//   focused-only:  the rest; reset on lock / sign-out / wipe / switch (`SessionTeardown`)
+
+/// Why a session ended. A lock is not an end: it suspends the session (stores and decrypted content go, the Auth
+/// keeps refreshing for the session enforcer) and unlock reopens the same session.
+public enum SessionEndReason: String, Sendable, CaseIterable {
+    case signOut, wipe, switchAccount, removed
+}
+
+/// The account-owned state of one session. Made when the account's session opens, never copied from another session,
+/// and nothing of it is reachable once the session ends.
+public final class AccountSessionState: @unchecked Sendable {
+    /// MSAL home-account identifier ("<oid>.<tid>"), byte-identical to the 0.2 `auth.accountKey` (A8).
+    public let accountId: String
+    /// The account's own tenant, from its home-account id.
+    public let tenantId: String?
+    /// Tenant every label of this account is read against (step 1: explicit, no global fallback).
+    public let labelScope: LabelScope
+    /// The CAE / Conditional Access claims episode this account's Graph clients share.
+    public let claims: ClaimsEpisode
+
+    private let lock = NSLock()
+    private var _ended: SessionEndReason?
+
+    public init(accountId: String, claims: ClaimsEpisode) {
+        self.accountId = accountId
+        tenantId = Account.tenant(fromHomeAccountId: accountId)
+        labelScope = LabelScope(tenantId)
+        self.claims = claims
+    }
+
+    /// nil while the session is open.
+    public var ended: SessionEndReason? { lock.withLock { _ended } }
+
+    /// The SiteId stamped into this account's outgoing `msip_labels`. nil once the session ended, so a stale session
+    /// can never stamp its tenant on another account's mail.
+    public var purviewTenant: String? { ended == nil ? tenantId : nil }
+
+    /// Called by `SessionHub.end` only.
+    func markEnded(_ reason: SessionEndReason) { lock.withLock { if _ended == nil { _ended = reason } } }
+}
+
+/// What the hub needs from a session (the app's `AccountSession`; a test double in CoreSelfTest).
+@MainActor public protocol HubSession: AnyObject {
+    associatedtype Report
+    var state: AccountSessionState { get }
+    /// Installed by `SessionHub.open`: every report of this session's auth goes here (the session enforcer's feed).
+    var reportSink: ((Report) -> Void)? { get set }
+    /// Lock: drop the stores and decrypted content; the session stays open.
+    func suspend()
+    /// The session is over: drop everything account-owned.
+    func end(_ reason: SessionEndReason)
+}
+
+/// The signed-in sessions and which one has focus. Step 2: at most one session is open.
+@MainActor @Observable
+public final class SessionHub<S: HubSession> {
+    /// Open sessions, in opening order (step 2: zero or one).
+    public private(set) var sessions: [S] = []
+    public private(set) var focusedId: String?
+    /// Every open session's auth reports, tagged with the session's account id. Reports from a session that already
+    /// ended still arrive (a late token result is still a fact about that account for the enforcer).
+    @ObservationIgnored public var onReport: ((_ accountId: String, _ report: S.Report) -> Void)?
+
+    public init() {}
+
+    public var focused: S? { focusedId.flatMap(session) }
+    public func session(_ id: String?) -> S? { id.flatMap { id in sessions.first { $0.state.accountId == id } } }
+
+    /// Opens `s` and focuses it. Step 2 runs one live session: every other open session ends first (`.switchAccount`),
+    /// so nothing of the previous account stays reachable from the hub. Opening an id that is already open ends the
+    /// old instance too.
+    public func open(_ s: S) {
+        for o in sessions { end(o.state.accountId, reason: .switchAccount) }
+        let id = s.state.accountId
+        s.reportSink = { [weak self] r in self?.onReport?(id, r) }
+        sessions.append(s)
+        focusedId = id
+    }
+
+    /// Ends one session (no-op when it isn't open). Returns the ended session.
+    @discardableResult
+    public func end(_ id: String, reason: SessionEndReason) -> S? {
+        guard let i = sessions.firstIndex(where: { $0.state.accountId == id }) else { return nil }
+        let s = sessions.remove(at: i)
+        if focusedId == id { focusedId = sessions.first?.state.accountId }
+        s.state.markEnded(reason)
+        s.end(reason)
+        return s
+    }
+
+    public func endAll(reason: SessionEndReason) {
+        for s in sessions { end(s.state.accountId, reason: reason) }
+    }
+
+    /// Lock: every open session drops its content; none ends.
+    public func suspendAll() { for s in sessions { s.suspend() } }
+}
+
+// MARK: - Enforcement → session
+
+/// What an enforcement decision means for the sessions. The app's `AppModel.enforce` switches over this, and the
+/// self-test runs the real `SessionEnforcer` through it, so both use one mapping.
+public enum SessionEffect: Equatable, Sendable {
+    case none
+    /// The active account is allowed again: leave a session lock.
+    case unlock
+    /// The active account needs a sign-in; content stays on screen.
+    case prompt
+    /// The active account's session locks (content hidden, keys leave memory).
+    case lock(String)
+    /// These accounts' data is wiped; an open session of one of them ends with `.wipe`.
+    case wipe([String], reason: String)
+
+    /// Inactive accounts can only be wiped (their lock / prompt applies when they become active).
+    public static func of(_ action: TrustAction, account: String, active: Bool, known: [String]) -> SessionEffect {
+        switch action {
+        case .wipe(.account(let id), let reason): .wipe([id], reason: reason)
+        // Not produced today (no device-level wipe trigger exists); kept total: every known account.
+        case .wipe(.device, let reason): .wipe(Set(known + [account]).sorted(), reason: reason)
+        case .lock(let reason): active ? .lock(reason) : .none
+        case .reauthPrompt: active ? .prompt : .none
+        case .none: active ? .unlock : .none
+        }
+    }
+}
+
+// MARK: - Teardown
+
+/// When account content leaves memory.
+public enum SessionTeardownTrigger: String, Sendable, CaseIterable {
+    case lock, sessionLock, signOut, wipe, switchAccount, removed
+}
+
+/// Focused-only singletons that hold decrypted content of the session's account. The app runs each step through an
+/// exhaustive switch (`AppModel.dropSessionContent`), so a new step can't be added without the app executing it.
+public enum SessionTeardownStep: String, Sendable, CaseIterable {
+    case storyHub            // StoryHub.close (Related strip, stories)
+    case contextPanel        // ContextPanelHub.reset (snapshot, people, promise rows)
+    case contextPanelLoads   // ContextPanelLoads.reset (expensive loads; a load finishing later is dropped)
+    case promises            // PromisesModel.reset
+    case knowledge           // KnowledgeHub.reset (answer card, person / matter page)
+    case searchBox           // SearchBoxState.reset (box results, suggestions)
+}
+
+public enum SessionTeardown {
+    /// Fail closed: every trigger drops every step.
+    public static func steps(for trigger: SessionTeardownTrigger) -> [SessionTeardownStep] { SessionTeardownStep.allCases }
+}

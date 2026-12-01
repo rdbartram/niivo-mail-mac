@@ -151,10 +151,22 @@ final class MailModel {
     var started: Bool { phase != .notStarted && phase != .wiped }
     var isFixtures: Bool { fixtures != nil }
     private(set) var compliance = CachedLabelPolicyEngine()
-    private(set) var sync: MailSync?
-    private(set) var store: MailStore?
+    /// MULTI-ACCOUNT-PLAN step 2: the live store and sync engine belong to the attached session; fixtures have no
+    /// session and keep theirs here.
+    private(set) var sync: MailSync? {
+        get { session != nil ? session?.mailSync : sessionlessSync }
+        set { if let session { session.mailSync = newValue } else { sessionlessSync = newValue } }
+    }
+    private(set) var store: MailStore? {
+        get { session != nil ? session?.mailStore : sessionlessStore }
+        set { if let session { session.mailStore = newValue } else { sessionlessStore = newValue } }
+    }
+    private var sessionlessSync: MailSync?
+    private var sessionlessStore: MailStore?
+    /// The account session this model shows (live only; weak: the hub owns it, an ended session falls away).
+    @ObservationIgnored private(set) weak var session: AccountSession?
     private var fixtures: FixtureMailService?
-    /// Tenant this mailbox's labels are read against (set by startLive; `.none` in fixture mode). MULTI-ACCOUNT-PLAN step 1.
+    /// Tenant this mailbox's labels are read against (the session's; `.none` in fixture mode). MULTI-ACCOUNT-PLAN step 1.
     private(set) var labelScope: LabelScope = .none
     private(set) var me: EmailAddress?
     private(set) var mailboxes: [String] = ["me"]
@@ -344,12 +356,20 @@ final class MailModel {
         await afterOpen()
     }
 
-    /// Live: Graph via the signed-in account's mail token. A token/consent failure stays inside Mail.
+    /// MULTI-ACCOUNT-PLAN step 2: bind this (focused) model to an account session. Its mail token, account id, label
+    /// scope and sign-in-again state come from the session; the store and sync engine it opens live on the session.
+    func attach(session: AccountSession) {
+        self.session = session
+        session.lifecycle.mail = self
+    }
+
+    /// Live: Graph via the attached session's mail token. A token/consent failure stays inside Mail.
     /// `keys` comes from the SE-backed `CacheKeyring` (payload key + blind-index key; `fresh` → the old file is garbage).
-    func startLive(compliance: CachedLabelPolicyEngine, token: @escaping GraphMailService.TokenProvider, account: String,
-                   keys: () throws -> (cache: SymmetricKey, index: SymmetricKey, fresh: Bool),
-                   shared: [String], delegated: [String], maxWindowDays: Int, labelScope: LabelScope) async {
-        guard phase == .notStarted else { return }
+    func startLive(compliance: CachedLabelPolicyEngine, keys: () throws -> (cache: SymmetricKey, index: SymmetricKey, fresh: Bool),
+                   shared: [String], delegated: [String], maxWindowDays: Int) async {
+        guard phase == .notStarted, let session else { return }
+        let auth = session.auth, account = session.accountId, labelScope = session.labelScope
+        let token: GraphMailService.TokenProvider = { try await auth.mailToken() }
         phase = .starting
         self.compliance = compliance
         self.maxWindowDays = maxWindowDays
@@ -366,7 +386,7 @@ final class MailModel {
         }
         do {
             let k = try keys()
-            let url = AppConfig.supportDir.appending(path: "\(CacheKeyring.safeName(account))-mail.sqlite")
+            let url = AppConfig.supportDir.appending(path: AccountStoreNaming.mailFile(account))   // unchanged name (A8)
             if k.fresh { CacheKeyring.discardStaleCache(at: url) }  // sealed with a lost key: unreadable, resync
             let t0 = Date()
             let store = try MailStore(url: url, cipher: AESGCMCipher(key: k.cache), indexKey: k.index)
@@ -595,7 +615,7 @@ final class MailModel {
         switch change {
         case .status(let s):
             if status.phase == .syncing, s.phase == .idle { logLabelCensus() }   // [Labels] once per sync pass
-            status = s; AppLifecycle.shared.statusChanged(s)   // LIFECYCLE-HOOK: CAE silent retry
+            status = s; AppLifecycle.shared.statusChanged(s, account: session?.accountId)   // LIFECYCLE-HOOK: CAE silent retry (this account)
         case .folders: refreshFolders()
         case .messages(let ids):
             scheduleReload()
