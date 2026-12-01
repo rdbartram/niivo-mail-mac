@@ -107,7 +107,11 @@ final class AIAssistModel {
     @ObservationIgnored var relatedCache: (id: String, members: [StoryMember])?
 
     /// Lock, settings change: drop in-memory results (the sealed cache stays in the encrypted store).
-    func reset() { inbox.reset(); promises.reset(); triageTask?.cancel(); triageTask = nil; triage = [:]; summaries = [:]; answer = nil; bulk = nil; VoiceLearnModel.shared.reset(); MeetingBriefModel.shared.close() }   // VOICE2-HOOK, CAL02-HOOK
+    /// MULTI-ACCOUNT step 6 (A5): bumped on every reset (focus change, lock, settings change) and wipe. A request
+    /// started under one account checks it after each await and drops its result (and any further provider call) once
+    /// focus moved, so a late answer of A never lands in B's view and B's mail never joins A's request.
+    @ObservationIgnored private(set) var requestEpoch = 0
+    func reset() { requestEpoch &+= 1; inbox.reset(); promises.reset(); triageTask?.cancel(); triageTask = nil; triage = [:]; summaries = [:]; answer = nil; bulk = nil; VoiceLearnModel.shared.reset(); MeetingBriefModel.shared.close() }   // VOICE2-HOOK, CAL02-HOOK
 
     init() {
         if let d = UserDefaults.standard.data(forKey: "ai.settings"), let s = try? JSONDecoder().decode(AIAssistSettings.self, from: d) {
@@ -221,6 +225,7 @@ final class AIAssistModel {
 
     /// Wipe / sign-out: in-memory results and the API key go. The sealed cache goes with the mail store.
     func wipe() {
+        requestEpoch &+= 1
         triageTask?.cancel(); composer.cancel(); inbox.reset(); promises.reset()   // TRIAGE2-HOOK, PROMISES-HOOK
         triage = [:]; summaries = [:]; answer = nil; bulk = nil
         VoiceLearnModel.shared.reset()   // VOICE2-HOOK
@@ -279,6 +284,7 @@ final class AIAssistModel {
             let thread = (try? store.conversation(id: m.conversationId, limit: 50)) ?? []
             context[m.id] = TriageContext.lines(for: m, me: me, thread: thread)
         }
+        let epoch = requestEpoch
         triageTask = Task { [weak self] in
             var ai = 0, rule = 0, failed = 0, tags: [AITriageTag: Int] = [:]
             defer {
@@ -300,6 +306,7 @@ final class AIAssistModel {
                     FileHandle.standardError.write(Data("[AI] triage batch failed: kind=\(kind) items=\(chunk.count)\n".utf8))   // TRIAGE2-HOOK (Phase 0)
                     continue
                 }
+                guard self?.requestEpoch == epoch else { return }   // A5: focus moved, drop the batch
                 for (m, mb) in chunk {
                     guard let t = res[m.id] else { continue }
                     if t.aiGenerated { ai += 1 } else { rule += 1 }
@@ -332,9 +339,10 @@ final class AIAssistModel {
 
     private func run(_ label: String, on c: AIComposerState, _ work: @escaping @MainActor () async throws -> Void) {
         c.task?.cancel(); c.error = nil; c.busy = label
-        c.task = Task { @MainActor in
+        let epoch = requestEpoch
+        c.task = Task { @MainActor [weak self] in
             do { try await work() } catch {
-                if !Task.isCancelled { c.error = "\(error)" }
+                if !Task.isCancelled, self?.requestEpoch == epoch { c.error = "\(error)" }
             }
             c.busy = nil; c.task = nil
         }
@@ -657,10 +665,13 @@ final class AIAssistModel {
         let conv = r.header.conversationId
         let thread = r.thread.isEmpty ? [r.header] : r.thread
         summarising = conv; summaryError = nil
+        let epoch = requestEpoch
         Task { @MainActor [weak self] in
             let full = await self?.withBodies(thread, mailbox: r.mailbox, feature: .summarise) ?? thread
+            guard self?.requestEpoch == epoch else { return }   // A5
             do {
                 let s = try await a.summarise(full, mailbox: r.mailbox)
+                guard self?.requestEpoch == epoch else { return }
                 self?.summaries[conv] = (s, thread.count)
             } catch { self?.summaryError = "\(error)" }
             self?.summarising = nil
@@ -732,27 +743,31 @@ final class AIAssistModel {
         if let r = agentRefusal { answer?.error = Self.refusalText(r); return }   // A5: one account per request
         if let tb = toolbox(), let p = a.route(.ask), agentCapable(p) {
             let pack = contextPack(tier: p.tier)
-            let id = answer?.id
+            let id = answer?.id, epoch = requestEpoch
             Task { @MainActor [weak self] in
                 do {
                     let r = try await a.agent(.ask, task: question, context: pack, toolbox: tb, progress: { s in
                         Task { @MainActor in if self?.answer?.id == id { self?.answer?.progress = s } }
                     })
                     let t = AIAssistant.textResult(r, provider: p.id)
-                    guard self?.answer?.id == id else { return }
+                    guard self?.answer?.id == id, self?.requestEpoch == epoch else { return }
                     self?.answer?.text = t.text; self?.answer?.sources = t.sources; self?.answer?.notes = t.notes; self?.answer?.progress = nil
                 } catch { if self?.answer?.id == id { self?.answer?.error = "\(error)"; self?.answer?.progress = nil } }
             }
             return
         }
+        let epoch = requestEpoch
         Task { @MainActor [weak self] in
             guard let self else { return }
             let q = await a.searchQuery(for: question)
+            guard self.requestEpoch == epoch else { return }   // A5: never search another account for A's question
             let hits = Array(await self.rankedSearch(question, parsed: q, limit: 8))   // SEARCHQ-HOOK
             let mb = mail.selectedMailbox
             let full = await self.withBodies(hits.reversed(), mailbox: mb, feature: .ask, limit: 8)
+            guard self.requestEpoch == epoch else { return }
             do {
                 let r = try await a.ask(question, retrieved: full.reversed().map { ($0, mb) })
+                guard self.requestEpoch == epoch else { return }
                 self.answer?.text = r.text; self.answer?.sources = r.sources; self.answer?.notes = r.notes
             } catch { self.answer?.error = "\(error)" }
         }
@@ -761,9 +776,12 @@ final class AIAssistModel {
     func planBulk(_ request: String) {
         guard let a = assistant else { return }
         bulk = AIBulkState(request: request)
+        let epoch = requestEpoch
         Task { @MainActor [weak self] in
             do {
-                guard let plan = try await a.bulkPlan(request) else { self?.bulk?.error = L("That isn't a supported bulk action (archive, mark read, flag, unflag)."); return }
+                let planned = try await a.bulkPlan(request)
+                guard self?.requestEpoch == epoch else { return }   // A5
+                guard let plan = planned else { self?.bulk?.error = L("That isn't a supported bulk action (archive, mark read, flag, unflag)."); return }
                 self?.bulk?.plan = plan
                 self?.bulk?.matches = await self?.localSearch(plan.query, limit: 200) ?? []
             } catch { self?.bulk?.error = "\(error)" }

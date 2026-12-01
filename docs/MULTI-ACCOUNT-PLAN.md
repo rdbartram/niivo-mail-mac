@@ -331,6 +331,46 @@ focused account until step 1 removes its readers.
    Open: live verification with two real tenants (CLICK-THROUGH-0.3 §Accounts 4).
 6. **Sidebar groups, Settings, delegate subsection, agent router, AIContextScope at every builder, ⌘⌥1…9.**
    Tests T5, T11.
+   **Done 2026-12-01 (`feat/0.3-sidebar-accounts`).** Owner feedback: the stopgap switcher (niivo `SidebarAccountPicker`,
+   classic `SidebarAccountsSwitcher`) was "bad" — both are deleted. Core (MailCore `SidebarAccounts.swift`, tested):
+   `SidebarAccountGroups.layout` (one group per account in registry order with more than one account; All Inboxes on top
+   only then and only with its show / hide setting; a group's state `open / opening / locked / signInNeeded / removed` —
+   anything but open shows its state only, no folders, no count; rows keyed by (account, folder)), `inboxUnread` (the
+   header count; MailNotifier's badge uses the same function, so headers add up to the dock badge), `openAfterFocus`,
+   `SidebarCollapseState` (UserDefaults `sidebar.collapsedAccounts.v1`, account ids only, pruned on removal),
+   `visibleAccounts` (A4), `AccountShortcuts` + its reserved-chord table, `AccountMailboxes` (delegate / shared rows);
+   `AIRequestScope`; `MailNotificationText.render / withAccount` (T11). App (`SidebarAccountGroups.swift`):
+   `SidebarAccountsModel` reads every non-focused account through `SessionHub.rowSession` (its own open, unlocked
+   session) only; both sidebars render All Inboxes, then per account a header (colour dot, name, unread or state,
+   disclosure; click = collapse; context menu Open This Account / Settings for This Account… / Collapse / Sign Out…)
+   followed by — focused — the live blocks (Today, Favourites, Smart views, mailboxes, Groups) or — others — their folder
+   favourites and top-level folders; a click focuses through `AccountsModel.focus` → `focusAccount` and opens the folder
+   only if focus really moved (`openAfterFocus`). A4: expanded groups' accounts join TrustWiring's visible set; a
+   suspended session refreshes its group at once. Settings → Accounts: each row expands (also from the sidebar's
+   "Settings for This Account…") to a status line (open here / syncing in the background / not open / locked /
+   sign-in needed / removed), its shortcut, its own tenant policy summary (profile, AI, capture, copy-out, cache window)
+   and "Delegate and shared mailboxes" from its own settings. AI (A5): `AIContextInput(me:account:aiAllowed:)` —
+   every part (open message, draft, agenda, people, related) is set with its owning account and filtered by
+   `AIContextScope` (forgotten sites don't compile); `Backend.inProcess(accountId:)` is required; the in-app executor
+   is `AccountToolRouter.bound(to:)` the request account; an All Inboxes selection of another / several accounts refuses
+   the agent and Ask ("Select messages from one account" / "Open the message in its account to use AI"); requests
+   started under one account drop their result (and further provider calls) once focus moved (`requestEpoch`). Tests:
+   T5, T11 and the step-6 cases in `CoreSelfTest/Accounts06Tests.swift`. `ThemePreview --sidebar-only` renders the groups
+   (niivo / classic, focused expanded or collapsed). Deviations: (ah) **shortcut ⌥⇧⌘1…9**, not ⌘⌥1…9: ⌥⌘1–4 are the
+   calendar views, ⌃⌘1–7 sections / People / Tasks / Directory / When / Deep, ⌘1–8 Desk / day counts / Settings tabs,
+   ⌃⌥ is VoiceOver's modifier pair, ⇧⌘3–5 / ⌃⇧⌘3–4 screenshots, ⌃⌥⌘8 invert colours; the test checks the chords against
+   that table and a scan of every literal digit shortcut in the app; (ai) non-focused groups show folder favourites of
+   their own mailbox and top-level folders only (no Today / smart views / trays / shared mailboxes / Groups — those need
+   the UI models; the full tree shows once the account is focused); favourites are read, never written, from a
+   non-focused store; (aj) "Sign Out…" in a group = Settings → Remove (this app's sign-out wipes the account's cache);
+   (ak) **the router is bound to one account per request** (the focused one): the model can't reach a second account
+   in the same conversation (A5 reading of "agent router"); a request from another account's content is refused
+   rather than run in its session (the context pack, gate and assistant are the focused account's); (al) **delegate
+   subsection cut down**: read-only list per account in Settings; Persona `.assistant` (principals' inboxes in All
+   Inboxes, send-on-behalf From default) is not built; (am) `requestEpoch` guards triage, summary, Ask, bulk plan and the
+   composer helper; other AI paths rely on the focus teardown (`ai.reset`, composers saved + closed, deviation n);
+   (an) the arrow-key order of the niivo sidebar still walks the focused account's rows only. Open: live verification
+   with two accounts (CLICK-THROUGH-0.3 §Accounts).
 7. **Docs:** ACCOUNTS.md §8 (phase 1b + deviation), BACKLOG §4, CLICK-THROUGH-0.3 "Accounts".
 
 ## 8. Tests (Accounts03Tests.swift)

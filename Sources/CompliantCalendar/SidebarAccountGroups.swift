@@ -55,7 +55,12 @@ final class SidebarAccountsModel {
 
     static func badgeMailboxes(_ s: MailSettings) -> [String] { MailNotifier.badgeMailboxes(s) }
 
+    /// Theme preview only (`--theme-preview <dir> --sidebar-only`, fixtures): a canned multi-account layout. Never set
+    /// outside ThemePreview.
+    @ObservationIgnored var preview: SidebarAccountsLayout?
+
     func layout(_ app: AppModel) -> SidebarAccountsLayout {
+        if let preview { return preview }
         _ = revision
         _ = MailBadge.shared.counts   // a background notifier's badge update means its store changed
         let accounts = app.accounts.accounts

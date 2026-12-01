@@ -176,6 +176,9 @@ private func s6Source(_ path: String) -> String { (try? String(contentsOf: s6Roo
           && aiModel.contains("guard assistant != nil, agentRefusal == nil"),
           "app: the context pack tags every part with its account; All Inboxes selections of another account refuse the agent")
 
+    check(aiModel.contains("func reset() { requestEpoch &+= 1") && aiModel.components(separatedBy: "requestEpoch == epoch").count >= 8,
+          "app: a request started under one account drops its result once focus moved (no late A answer in B, no B search for A)")
+
     section("Accounts 0.3 step 6: T11 — notification text per account")
     let labelled = MailMessage(id: "n1", folderId: "in", conversationId: "c", subject: "Board numbers", from: them, toRecipients: [me],
                                received: now, labelId: FixtureMailService.labelHighlyConfidential)
