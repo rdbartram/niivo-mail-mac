@@ -14,6 +14,7 @@ func runOrganise02Tests() async {
     org02ArrangeTests()
     org02SearchFolderQueryTests()
     await org02SearchFolderServiceTests()
+    await org02SearchFolderVisibilityTests()
     org02StoreTests()
     await org02ListHeaderTests()
 }
@@ -319,4 +320,46 @@ private final class SleepLog: @unchecked Sendable {
     private var v: [TimeInterval] = []
     func add(_ w: TimeInterval) { lock.withLock { v.append(w) } }
     var all: [TimeInterval] { lock.withLock { v } }
+}
+
+/// Sidebar search folders: Exchange / OWA system search folders (SearchFoldersView children) aren't listed, as in
+/// Outlook. Pure rule + the real Graph decode (`@odata.type`, `isHidden`) against canned JSON.
+@MainActor private func org02SearchFolderVisibilityTests() async {
+    section("Search folders: system / hidden ones stay out of the sidebar")
+    let sf = "#microsoft.graph.mailSearchFolder"
+    let V = SearchFolderVisibility.isUserFolder
+    check(V("Unread Mail", nil, sf) && V("Von Anna", false, nil) && V("Rechnungen 2026", false, "microsoft.graph.mailSearchFolder"),
+          "user folders (with / without the type annotation) are listed")
+    check(V("All mail from Anna", nil, sf) && V("Allitems for project", nil, sf) && V("{draft} notes", nil, sf),
+          "names merely starting like a system name stay visible")
+    check(!V("Unread Mail", true, sf), "isHidden → not listed")
+    check(!V("Inbox", nil, "#microsoft.graph.mailFolder"), "not a mailSearchFolder → not listed")
+    check(!V(nil, nil, sf) && !V("   ", nil, sf), "no name → not listed (no blank rows)")
+    check(!V("Bad\u{0001}name", nil, sf) && !V("x\u{FFFD}y", nil, sf), "control / replacement characters → not listed")
+    check(!V("{06967759-274D-40B2-A3EB-D7F9E73727D7}", nil, sf), "brace GUID → not listed")
+    check(!V("OwaFV15.1AllFocusedAAMkADk5ZTQ0NjE2LTgxNmEtNGU0Yy05", nil, sf) && !V("AllItems", nil, sf) && !V("to-do search", nil, sf),
+          "Exchange / OWA system names → not listed")
+
+    GraphStub.handler = { _ in
+        (200, #"""
+        {"value":[
+         {"@odata.type":"#microsoft.graph.mailSearchFolder","id":"sf1","displayName":"Von Anna","filterQuery":"isRead eq false","sourceFolderIds":["inbox"]},
+         {"@odata.type":"#microsoft.graph.mailSearchFolder","id":"sf2","displayName":"OwaFV15.1AllFocusedAAMkADk5ZTQ0NjE2"},
+         {"@odata.type":"#microsoft.graph.mailSearchFolder","id":"sf3","displayName":"{06967759-274D-40B2-A3EB-D7F9E73727D7}"},
+         {"@odata.type":"#microsoft.graph.mailSearchFolder","id":"sf4","displayName":"Versteckt","isHidden":true},
+         {"@odata.type":"#microsoft.graph.mailFolder","id":"f5","displayName":"Kein Suchordner"},
+         {"@odata.type":"#microsoft.graph.mailSearchFolder","id":"sf6","displayName":""},
+         {"@odata.type":"#microsoft.graph.mailSearchFolder","id":"sf7","displayName":"Unread Mail"}
+        ]}
+        """#)
+    }
+    let cfg = URLSessionConfiguration.ephemeral
+    cfg.protocolClasses = [GraphStub.self]
+    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: .none)
+    do {
+        let list = try await svc.searchFolders(mailbox: "me")
+        check(list.compactMap(\.id) == ["sf1", "sf7"] && list.map(\.displayName) == ["Von Anna", "Unread Mail"],
+              "Graph list: only the user's search folders, by displayName")
+    } catch { check(false, "Graph search folder list: \(error)") }
+    GraphStub.handler = nil
 }

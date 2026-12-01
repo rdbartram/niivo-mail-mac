@@ -4,6 +4,7 @@ import Foundation
 // ([Learn](https://learn.microsoft.com/graph/api/mailsearchfolder-post?view=graph-rest-1.0)).
 //  * Parent: the well-known `searchfolders` (SearchFoldersView); it is outside msgfolderroot, so the folder tree
 //    never lists these and their messages are never cached under the search folder's id.
+//  * Exchange / OWA system search folders share that parent; `SearchFolderVisibility` drops them as Outlook does.
 //  * UNVERIFIED on a tenant: the childFolders list returning `filterQuery` / `sourceFolderIds` (the create response
 //    does); PATCH with the `@odata.type` annotation; `GET /mailFolders/{searchFolderId}/messages` returning the
 //    items' real `parentFolderId` (the page code falls back to the search folder id, which the app never stores).
@@ -11,6 +12,13 @@ import Foundation
 struct GMSearchFolder: Decodable {
     var id: String; var displayName: String?; var filterQuery: String?; var sourceFolderIds: [String]?
     var includeNestedFolders: Bool?; var unreadItemCount: Int?; var totalItemCount: Int?
+    var isHidden: Bool?; var odataType: String?
+    enum CodingKeys: String, CodingKey {
+        case id, displayName, filterQuery, sourceFolderIds, includeNestedFolders, unreadItemCount, totalItemCount, isHidden
+        case odataType = "@odata.type"
+    }
+    /// Outlook's rule: system / hidden search folders under SearchFoldersView aren't listed (`SearchFolderVisibility`).
+    var isUserFolder: Bool { SearchFolderVisibility.isUserFolder(displayName: displayName, isHidden: isHidden, odataType: odataType) }
     func model(_ mailbox: String) -> SearchFolderSpec {
         SearchFolderSpec(id: id, displayName: displayName ?? "", sourceFolderIds: sourceFolderIds ?? [],
                          includeNestedFolders: includeNestedFolders ?? true, filterQuery: filterQuery ?? "", mailbox: mailbox,
@@ -24,7 +32,7 @@ extension GraphMailService: MailSearchFolderService {
         var next: URL? = url("\(p(mailbox))/mailFolders/searchfolders/childFolders", ["$top": "100"])
         while let u = next {
             let page: GMPage<GMSearchFolder> = try await get(u, mailbox: mailbox)
-            out += page.value.map { $0.model(mailbox) }
+            out += page.value.filter(\.isUserFolder).map { $0.model(mailbox) }
             next = page.nextLink.flatMap(URL.init(string:))
         }
         return out

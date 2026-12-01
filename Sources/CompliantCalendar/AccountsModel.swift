@@ -22,8 +22,14 @@ final class AccountsModel {
     var consentURL: URL?
     var pendingRemoval: Account?
 
+    /// A switch in progress (the sidebar / View → Account pickers ignore further picks until it finishes).
+    private(set) var switching = false
+    /// `Auth.activeAccountId` lives in UserDefaults, which Observation can't see: bumped whenever it may have changed
+    /// so the pickers' checkmark follows the focused account.
+    private var focusRevision = 0
+
     var accounts: [Account] { registry.accounts }
-    var activeId: String? { Auth.activeAccountId ?? registry.defaultAccount?.id }
+    var activeId: String? { _ = focusRevision; return Auth.activeAccountId ?? registry.defaultAccount?.id }
     var active: Account? { registry.account(activeId) ?? registry.defaultAccount }
 
     private var fileURL: URL { AppConfig.supportDir.appending(path: AccountStoreNaming.registryFile) }
@@ -60,6 +66,7 @@ final class AccountsModel {
         if Auth.activeAccountId == nil, let id = legacy?.homeAccountId ?? registry.defaultAccount?.id { Auth.activeAccountId = id }
         loaded = true
         self.cipher = cipher
+        focusRevision += 1
     }
 
     private var cipher: AESGCMCipher?
@@ -104,6 +111,7 @@ final class AccountsModel {
         guard registry.account(id) != nil else { return }
         registry.remove(id); save()
         if Auth.activeAccountId == id { Auth.activeAccountId = registry.defaultAccount?.id }
+        focusRevision += 1
     }
 
     func move(_ id: String, by offset: Int) { registry.move(id, by: offset); save() }
@@ -129,10 +137,13 @@ final class AccountsModel {
             Auth.activeAccountId = registry.defaultAccount?.id
             if wasActive, let next = registry.defaultAccount?.id { await app.switchAccount(to: next) }
         }
+        focusRevision += 1
     }
 
     func switchTo(_ id: String, app: AppModel) async {
-        guard id != activeId || app.auth?.account == nil, registry.account(id) != nil else { return }
+        guard !switching, id != activeId || app.auth?.account == nil, registry.account(id) != nil else { return }
+        switching = true
+        defer { switching = false; focusRevision += 1 }
         await app.switchAccount(to: id)
     }
 }

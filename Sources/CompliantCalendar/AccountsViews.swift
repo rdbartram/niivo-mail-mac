@@ -24,7 +24,7 @@ struct AccountsSettings: View {
                 Button {
                     Task { await acc.add(app: app) }
                 } label: { NLabel(acc.busy ? L("Waiting for sign-in…") : L("Add Account…"), systemImage: "plus", size: 13) }
-                .disabled(acc.busy || app.auth == nil || acc.unreadable)
+                .disabled(acc.busy || app.auth == nil || acc.unreadable || !acc.loaded)
                 if let e = acc.errorText {
                     Text(e).font(.caption).foregroundStyle(.red).textSelection(.enabled)
                 }
@@ -82,6 +82,10 @@ private struct AccountRow: View {
                     .font(.caption2).foregroundStyle(.tertiary)
             }
             Spacer()
+            if acc.activeId != account.id {
+                Button(L("Open This Account")) { Task { await acc.switchTo(account.id, app: app) } }
+                    .disabled(acc.switching)
+            }
             Menu {
                 if acc.activeId != account.id {
                     Button(L("Open This Account")) { Task { await acc.switchTo(account.id, app: app) } }
@@ -142,6 +146,64 @@ struct SidebarAccountsSwitcher: View {
                 }
             }
             .padding(.vertical, 4)
+        }
+    }
+}
+
+/// The registered accounts as checkable menu items (focused one checked); picking one runs the existing switch path
+/// (`AccountsModel.switchTo` → `AppModel.switchAccount`: one live session, MULTI-ACCOUNT-PLAN step 2). Used by the
+/// niivo sidebar picker and View → Account, so switching never depends on Mail being open.
+struct AccountPickerItems: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        let acc = app.accounts
+        ForEach(acc.accounts) { account in
+            Toggle(isOn: Binding(get: { acc.activeId == account.id },
+                                 set: { on in if on { Task { await acc.switchTo(account.id, app: app) } } })) {
+                Text(account.title)
+            }
+            .help(account.username)
+            .disabled(acc.switching)
+        }
+    }
+}
+
+/// niivo skin: account picker at the top of the sidebar (more than one account). The classic skin lists the accounts
+/// with `SidebarAccountsSwitcher`.
+struct SidebarAccountPicker: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.skin) private var skin
+    var body: some View {
+        let acc = app.accounts
+        if acc.registry.isMultiAccount, let current = acc.active {
+            Menu {
+                AccountPickerItems()
+            } label: {
+                HStack(spacing: 8) {
+                    AccountDot(colour: current.colour)
+                    Text(acc.switching ? L("Switching account…") : current.title)
+                        .font(skin.sans(NV.Size.body, .medium)).foregroundStyle(skin.ink).lineLimit(1)
+                    Spacer(minLength: 4)
+                    NSymbol("chevron.up.chevron.down", size: 10).foregroundStyle(skin.muted)
+                }
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden)
+            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 4)
+            .help(current.username)
+            .accessibilityLabel(L("Switch account"))
+            .accessibilityValue(current.title)
+        }
+    }
+}
+
+/// View → Account: the same picker in the menu bar (works whatever state Mail is in).
+struct AccountViewCommands: View {
+    let model: AppModel
+    var body: some View {
+        if model.accounts.registry.isMultiAccount {
+            Menu(L("Account")) { AccountPickerItems() }
+                .environment(model)
         }
     }
 }

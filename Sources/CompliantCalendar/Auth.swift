@@ -241,6 +241,9 @@ final class Auth {
         let params = MSALInteractiveTokenParameters(scopes: Self.calendarScopes,
                                                     webviewParameters: MSALWebviewParameters(authPresentationViewController: vc))
         params.promptType = .selectAccount
+        // Same consent as `signIn`: Mail's scopes in the same sheet, so the first switch to this account doesn't stop
+        // at "Sign-in required" in Mail.
+        params.extraScopesToConsent = Self.mailScopes.filter { !Self.calendarScopes.contains($0) }
         params.authority = try MSALAADAuthority(url: URL(string: "https://login.microsoftonline.com/organizations")!)
         do { return try await app.acquireToken(with: params).account }
         catch {
