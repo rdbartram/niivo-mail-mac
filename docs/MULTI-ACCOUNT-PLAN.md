@@ -381,6 +381,15 @@ focused account until step 1 removes its readers.
    layouts where Shift changes the digit key (Swiss / French) — first item on the click list. Open: live verification
    with two accounts (CLICK-THROUGH-0.3 §Accounts).
 7. **Docs:** ACCOUNTS.md §8 (phase 1b + deviation), BACKLOG §4, CLICK-THROUGH-0.3 "Accounts".
+   **Done 2026-12-01** (`release/0.3-integration`, docs only). ACCOUNTS.md §8 describes phase 1b as built (concurrent
+   sessions, All Inboxes, From + forward gate, sidebar groups, per-tenant signed policy with the strict default for
+   tenants without a document, remote images on request in labelled unprotected mail) and lists every deviation above,
+   keyed by step. BACKLOG §4: the multi-account rows are Done (UNVERIFIED by hand); each open follow-up has its own row
+   (§4: background Needs-you / VIP, per-tenant posture, All Inboxes reader, non-focused drafts, Persona assistant,
+   non-focused group trees, AIContextScope at every builder, drag reorder; §11: watermark → `screenPolicy`, relabel
+   trigger, snoozed loops, "You promised a reply"). CLICK-THROUGH-0.3: "Accounts" (two accounts, then the second-tenant
+   items numbered as §10, plus window capture as 11), People window and loops, remote images in labelled mail,
+   multi-select delete. Only the self-tests have run; nothing is checked by hand.
 
 ## 8. Tests (Accounts03Tests.swift)
 T1 label tenant without globals · T2 cross-account keyset paging incl. same id in two stores · T3 per-tenant policy
