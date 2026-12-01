@@ -56,17 +56,36 @@ extension AppModel {
     /// Focus an open session: the UI models let go of the previous account (its session keeps running headless) and
     /// bind to this one. Nothing ends, suspends or resyncs. No-op when `id` isn't open or already focused.
     func focusAccount(_ id: String) async {
-        guard let s = sessions.session(id), s !== session else { return }
-        await releaseFocusedUI(.focus)
-        guard sessions.focus(id) else { return }
+        guard let s = sessions.session(id) else { return }
+        if s === session { await adoptFocus(s); return }   // focused but not bound (after a wipe notice / failed switch)
+        guard await releaseFocusedUI(.focus) else { return }
+        guard sessions.focus(id) else { return }   // → driveSessions: the previous one's background loop starts
         await adoptFocus(s)
     }
 
+    /// Every open session's engine has its driver (`SessionHub.driver`): the focused one is the UI models', every other
+    /// open, unlocked one runs its background loop (opened headless first when its mail never started). Runs on every
+    /// focus change (installed in `wireSessionHubs`).
+    func driveSessions() {
+        for s in sessions.sessions {
+            switch sessions.driver(of: s.accountId) {
+            case .backgroundLoop: if s.backgroundLoop == nil { goBackground(s) }
+            case .uiModel, .none: break
+            }
+        }
+    }
+
     /// The UI models drop everything of the focused account (drafts saved first, with its own engine); its session goes
-    /// on in the background.
-    func releaseFocusedUI(_ trigger: SessionTeardownTrigger) async {
-        let prev = session
-        await mail.releaseForFocus()
+    /// on in the background (`driveSessions`, once focus moved). Returns false — and changes nothing — when an open
+    /// draft couldn't be saved (the switch is refused, nothing is lost).
+    @discardableResult
+    func releaseFocusedUI(_ trigger: SessionTeardownTrigger) async -> Bool {
+        guard await mail.saveDraftsForFocus() else {
+            mail.toast(MailToast(text: L("A draft couldn't be saved, so the account wasn't switched. Save or discard it first."),
+                                 symbol: "exclamationmark.triangle", isError: true))
+            return false
+        }
+        mail.releaseForFocus()
         resetProtectedContent(); protectedContent = nil
         PurviewPolicy.shared.reset()   // composer label states + the previous tenant's label policy settings
         OverlayCalendarsModel.shared.clear()
@@ -74,7 +93,7 @@ extension AppModel {
         showEditor = false; removal = nil; calendarReady = false
         dropSessionContent(trigger)
         SessionBinder.shared.detach()
-        if let prev, prev.state.ended == nil, sessions.isOpen(prev.accountId) { goBackground(prev) }
+        return true
     }
 
     /// `s` has focus (focus change, or the focused session ended and focus moved): bind the UI models to it.
@@ -84,9 +103,9 @@ extension AppModel {
         Auth.activeAccountId = s.accountId
         accounts.noteFocused(s.accountId)
         sessionClientId = AppConfig.load().clientId ?? ""
-        s.backgroundLoop?.cancel(); s.backgroundLoop = nil   // the UI models' timers take over
         mode = .live
-        guard !trust.hidesContent else { return }   // locked: the lock screen; unlock reopens
+        guard !trust.hidesContent else { return }   // locked / wipe notice: unlock or "Continue" rebinds (focusAccount)
+        s.backgroundLoop?.cancel(); s.backgroundLoop = nil   // the UI models' timers take over
         if s.calendarStore != nil {
             makeProtectedContent(auth: s.auth, config: AppConfig.load())
             reload()
@@ -127,7 +146,13 @@ extension AppModel {
             .filter { $0 != session?.accountId }
         await backgroundOpener.run(order) { [weak self] id in
             guard let self, self.mode == .live, !self.trust.isLocked else { return false }
-            if let s = self.sessions.session(id) { return await self.openHeadless(s) }
+            if let s = self.sessions.session(id) {
+                // As for the focused session: a bounded refresh + the account's own decision before its data opens.
+                await self.probe(s.auth)
+                self.enforce(account: id)
+                guard s.state.ended == nil, self.sessions.lockReason(id) == nil else { return false }
+                return await self.openHeadless(s)
+            }
             guard let s = await self.openSessionInBackground(id) else { return false }
             return await self.openHeadless(s)
         }
@@ -153,7 +178,10 @@ extension AppModel {
             mode == .live && s !== session && s.state.ended == nil && sessions.lockReason(id) == nil
                 && !trust.isLocked && !trust.isWiped && !trust.wipeLayout.isTombstoned(account: id)
         }
-        guard runnable(), let keyring = trust.keyring, await trust.keyring?.unlock(with: nil) == true, runnable() else { return false }
+        guard runnable(), !s.headlessOpening else { return false }
+        s.headlessOpening = true
+        defer { s.headlessOpening = false }
+        guard let keyring = trust.keyring, await keyring.unlock(with: nil), runnable() else { return false }
         let config = AppConfig.load(), auth = s.auth
         let maxDays = trust.policy(forAccount: id).cacheWindowMaxDays   // this account's own policy (A1)
         // Calendar: the account's label tree (its engine), events cached for when it gets focus.
@@ -217,17 +245,22 @@ extension AppModel {
         return true
     }
 
-    /// The calendar engine of a session. Its status reaches the UI only while its session has focus.
+    /// The calendar engine of a session (focused or headless). Its status reaches the UI only while its session has
+    /// focus; its re-auth is always its own account's (claims: the session's episode; plain 401: the session's Auth).
     func makeCalendarEngine(service: CalendarService, store: LocalStore, owner s: AccountSession) -> SyncEngine {
-        let episode = s.claims
+        let episode = s.claims, auth = s.auth
         return SyncEngine(service: service, store: store, compliance: s.compliance, onChange: { [weak self, weak s] st in
             Task { @MainActor in
                 guard let self, let s, self.session === s else { return }
                 self.calendarStatusChanged(st)
             }
-        }, reauthenticate: { (claims: String?) async throws -> Void in
-            guard let claims, await episode.challenge(claims) else {
-                throw NSError(domain: "Auth", code: 4, userInfo: [NSLocalizedDescriptionKey: L("Sign-in required")])
+        }, reauthenticate: { @MainActor (claims: String?) async throws -> Void in
+            if let claims {
+                guard await episode.challenge(claims) else {
+                    throw NSError(domain: "Auth", code: 4, userInfo: [NSLocalizedDescriptionKey: L("Sign-in required")])
+                }
+            } else {
+                try await auth.reauthenticateCalendar(claims: nil, interactive: false)
             }
         })
     }

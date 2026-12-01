@@ -61,8 +61,8 @@ import TrustCore
     func wire(_ hub: SessionHub<S3Session>, _ s: S3Session, _ model: S3FocusedModel) {
         let id = s.state.accountId
         s.route = { [weak hub, weak model] in hub?.route(from: id, attached: model?.attached) ?? .dropped }
-        s.focusedSink = { [weak model] acct, change in
-            guard let model, model.attached == acct else { return }
+        s.focusedSink = { [weak model] acct, change in   // no filter here: `hub.route` alone decides
+            guard let model else { return }
             model.received.append((acct, change))
             if case .messages(let ids) = change { model.shownIds.formUnion(ids) }
         }
@@ -146,6 +146,11 @@ import TrustCore
         await waitEvents()
         check(a.background.count > aBg, "after the focus switch A keeps syncing (its events reach its background handler)")
         check(model.received.allSatisfy { $0.account == idB }, "B's focused model received nothing of A")
+        check(hub.driver(of: idA) == .backgroundLoop && hub.driver(of: idB) == .uiModel,
+              "after the focus switch A's engine is driven by its background loop, B's by the UI model (AppModel.driveSessions)")
+        hub.lock(idA, reason: "x")
+        check(hub.driver(of: idA) == .none, "a session-locked account has no driver (its loop stops)")
+        hub.unlock(idA)
         check(hub.route(from: idA, attached: idB) == .background(idA) && hub.route(from: idB, attached: idB) == .focused
               && hub.route(from: idB, attached: idA) == .background(idB),
               "routing: the focused model gets only the session it is attached to")
@@ -297,7 +302,7 @@ import TrustCore
     }
 
     // MARK: T8 wipe isolation
-    section("Accounts 0.3 step 3 T8: wiping A on a temp dir leaves B's files, keys and session")
+    section("Accounts 0.3 step 3 T8: wiping A on a temp dir leaves B's files and session")
     do {
         let root = FileManager.default.temporaryDirectory.appending(path: "t8-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }

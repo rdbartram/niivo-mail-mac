@@ -127,7 +127,7 @@ struct ComposeOriginalView: View {
     var body: some View {
         if let r = reader {
             let p = r.policy
-            let copy = allowCopy ?? (p.allowCopy && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut)
+            let copy = allowCopy ?? (p.allowCopy && app.trust.effectivePolicy(forAccount: r.accountId).allowCopyOut)
             VStack(spacing: 0) {
                 if let h = LabelDisplay.visibleMarking(p, origin: r.header.labelOrigin) {
                     HeaderMarking(text: h, color: p.label.map { Color(hex: $0.hexColor, fallback: .red) })

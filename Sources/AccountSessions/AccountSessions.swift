@@ -167,12 +167,25 @@ public final class SessionHub<S: HubSession> {
     public func unlock(_ id: String) -> Bool { locks.removeValue(forKey: id) != nil }
     public func lockReason(_ id: String?) -> String? { id.flatMap { locks[$0] } }
 
+    /// Who drives `id`'s engine (delta, snooze wake-ups, outbox flush): the UI model while it has focus, the session's
+    /// own background loop while it's open, unlocked and not focused, nobody once it is locked or ended. The app starts
+    /// / stops the loops from this on every focus change (`AppModel.driveSessions`).
+    public func driver(of id: String) -> SessionDriver {
+        guard isOpen(id), locks[id] == nil else { return .none }
+        return focusedId == id ? .uiModel : .backgroundLoop
+    }
+
     /// Where an event of `accountId`'s engines goes: the focused UI model when that model is attached to it, the
     /// session's own background handler otherwise; dropped once the session ended or while it is locked.
     public func route(from accountId: String, attached: String?) -> SessionRoute {
         guard session(accountId) != nil, locks[accountId] == nil else { return .dropped }
         return attached == accountId && focusedId == accountId ? .focused : .background(accountId)
     }
+}
+
+/// Who drives one session's mail engine (`SessionHub.driver`).
+public enum SessionDriver: Equatable, Sendable {
+    case uiModel, backgroundLoop, none
 }
 
 /// Where one session's sync event is delivered (`SessionHub.route`).

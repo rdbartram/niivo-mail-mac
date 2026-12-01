@@ -637,7 +637,7 @@ private struct HubStubService: Equatable { let tenant: String; let scope: LabelS
               "no ad-hoc configure path is left (one rebind path)")
         let sess = src("AccountSession.swift")
         let live = s2Body("CompliantCalendar/AccountSession.swift", "    private static func liveHub(")
-        check(sess.contains("sessions.binder = SessionBinder.shared") && sess.contains("sessions.onFocusChange = { [weak self] _ in self?.mail.detachSession() }")
+        check(sess.contains("sessions.binder = SessionBinder.shared") && sess.contains("sessions.onFocusChange = { [weak self] _ in\n            self?.mail.detachSession()")
               && sess.contains("sessions.bindHubs(to: session, make:") && live.contains("let auth = session.auth, claims = session.claims, scope = session.labelScope")
               && !live.contains("self.auth") && !live.contains("auth.claims"),
               "app: the binder is the SessionHub's; live services come from the focused session's Auth, episode and scope only")

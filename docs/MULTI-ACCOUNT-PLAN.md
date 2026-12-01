@@ -238,7 +238,11 @@ focused account until step 1 removes its readers.
    MailSync with stub services, `AccountWipeLayout` on a temp dir); the app-side wiring is compile-enforced + source
    checks; (r) CAE: `fix/0.3-cae-sync` is not a branch here — `cae-services` is merged; mail (status → the session's
    lifecycle, also in the background) and calendar (the session's episode in its engine) both join the per-session
-   episode. Open: posture re-evaluated per tenant policy on open / focus; live verification with two accounts.
+   episode; (s) launch focus still comes from the `Auth.activeAccountId` UserDefaults mirror (the registry is sealed
+   until unlock); `lastFocusedId` is written on every focus and used when the mirror is empty; (t) a focus change is
+   refused (toast, nothing dropped) when an open draft can't be saved; `AppModel.driveSessions` starts every unfocused,
+   unlocked session's background loop on each focus change (`SessionHub.driver`). Open: posture re-evaluated per
+   tenant policy on open / focus; live verification with two accounts.
 4. **All Inboxes + unified search:** `UnifiedInbox.page(accounts:)`, `AccountCursor`, `.allAccounts`,
    `UnifiedRows.mergePage/visible`, SearchBoxState keyed, reader resolves the session from the row, row account
    bar/dot. Tests T2, T4.

@@ -638,6 +638,12 @@ final class AppModel {
             if teammates.isEmpty, service is FixtureCalendarService { teammates = FixtureCalendarService.teammates }
             // LIFECYCLE-HOOK: the engine's one silent re-auth per episode (CAE claims challenge or plain 401). A claims
             // challenge joins the account's episode (one silent attempt across its mail, calendar, Drive, Groups, People).
+            // Step 3: a live session's engine is built per session (its own re-auth, its status only while focused).
+            if let owner = session, !(service is FixtureCalendarService) {
+                sync = makeCalendarEngine(service: service, store: store, owner: owner)
+                reload()
+                return
+            }
             var reauth: SyncEngine.Reauthenticate?
             if !(service is FixtureCalendarService) {
                 let episode = session?.claims   // this account's episode; no session (DEV token) → no silent re-auth
@@ -698,12 +704,17 @@ final class AppModel {
     func switchAccount(to id: String) async {
         guard mode == .live || mode == .needsSignIn, let config = Optional(AppConfig.load()), config.isConfigured else { return }
         if sessions.isOpen(id) { await focusAccount(id); return }
-        await releaseFocusedUI(.switchAccount)
+        let prev = session
+        guard await releaseFocusedUI(.switchAccount) else { return }
+        // A switch that can't open the other account leaves the previous one focused: rebind the UI to it.
+        func restorePrevious() async {
+            if let prev, session === prev { Auth.activeAccountId = prev.accountId; await adoptFocus(prev) }
+        }
         Auth.activeAccountId = id
         do {
             let next = try Auth(config: config, accountId: id)
             guard next.account != nil else {
-                if session == nil { mode = .needsSignIn; auth = next }
+                if session == nil { mode = .needsSignIn; auth = next } else { await restorePrevious() }
                 return
             }
             auth = next
@@ -716,7 +727,7 @@ final class AppModel {
             await syncNow()
             calendarReady = store != nil
             if section == .mail || AppLifecycle.shared.startsMailInBackground { await startMailIfNeeded() }
-        } catch { lastError = "MSAL: \(error.localizedDescription)" }
+        } catch { lastError = "MSAL: \(error.localizedDescription)"; await restorePrevious() }
     }
 
     /// Step 3: goLive for a session that has focus (AccountSessionsLive.swift).

@@ -49,6 +49,9 @@ final class AccountSession: HubSession {
     var mailSettings: MailSettings?
     /// Background loop (delta, snooze wake-ups, outbox flush) while this session isn't the focused one.
     @ObservationIgnored var backgroundLoop: Task<Void, Never>?
+    /// `openHeadless` is running for this session (launch / unlock opener, focus loss, session unlock): one at a time,
+    /// so two stores or engines never open on one file.
+    @ObservationIgnored var headlessOpening = false
     /// Where this session's mail events go (`SessionHub.route`, installed by AppModel).
     @ObservationIgnored var route: (() -> SessionRoute)?
     /// Background mail event (not focused): installed by AppModel (notifier, sign-in state, send failures).
@@ -157,7 +160,10 @@ extension AppModel {
     func wireSessionHubs() {
         sessions.binder = SessionBinder.shared
         SessionBinder.shared.onDetach = { [weak self] in self?.detachSessionHubs() }
-        sessions.onFocusChange = { [weak self] _ in self?.mail.detachSession() }
+        sessions.onFocusChange = { [weak self] _ in
+            self?.mail.detachSession()
+            self?.driveSessions()   // step 3: every unfocused open session runs its own background loop
+        }
     }
 
     /// Every session-bound hub drops what it showed for the previous binding (its service is already gone: the hubs

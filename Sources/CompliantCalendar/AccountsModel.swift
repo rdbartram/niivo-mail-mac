@@ -103,6 +103,7 @@ final class AccountsModel {
             registry.add(Account(id: id, tenantId: Account.tenant(fromHomeAccountId: id), username: a.username ?? "",
                                  colour: AccountColour.next(after: registry.accounts.map(\.colour))))
             save()
+            Task { await app.openBackgroundSessions() }   // step 3: the added account starts syncing in the background
         } catch let e as AddAccountError {
             errorText = e.errorDescription; consentURL = e.adminConsentURL
         } catch {

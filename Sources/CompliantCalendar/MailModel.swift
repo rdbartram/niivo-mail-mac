@@ -664,15 +664,16 @@ final class MailModel {
     /// MULTI-ACCOUNT-PLAN step 3: focus moves to another account. Only this model's UI state goes: the session's store,
     /// engine, notifier and settings stay with the session (they keep syncing headless). Open drafts are saved to the
     /// account they belong to first, with that account's engine, so nothing of A is ever sent or saved through B.
-    /// Returns how many drafts were saved.
-    @discardableResult
-    func releaseForFocus() async -> Int {
-        var saved = 0
-        if let s = session, s.state.ended == nil {
-            for c in openComposers where c.hasUserContent { if await saveDraft(c) { saved += 1 } }
-            s.mailSettings = settings
-            s.mailStatus = status
-        }
+    /// `saveDraftsForFocus` runs first: a draft that can't be saved refuses the focus change (nothing is dropped).
+    func saveDraftsForFocus() async -> Bool {
+        guard let s = session, s.state.ended == nil else { return true }
+        for c in openComposers where c.hasUserContent { guard await saveDraft(c) else { return false } }
+        s.mailSettings = settings
+        s.mailStatus = status
+        return true
+    }
+
+    func releaseForFocus() {
         for c in openComposers { c.autosaveTask?.cancel() }
         detachSession()   // from here on the store / sync read-through is the (empty) sessionless slots
         ai.reset()   // AI-HOOK: in-memory results only (the AI key stays)
@@ -689,7 +690,6 @@ final class MailModel {
         groups.reset()
         status = MailSyncStatus()
         phase = .notStarted
-        return saved
     }
 
     /// App lock (live): close the file-backed store (its cipher holds the key) and drop everything rendered from it.
