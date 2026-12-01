@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import CalendarCore
 import TrustCore
+import AccountSessions
 
 /// App-wide BYOD trust state: effective policy (managed prefs → tenant file → defaults), posture, app lock and the
 /// (fixture-only) wipe simulation. Views read this; nothing here touches mail or calendar content.
@@ -25,7 +26,8 @@ final class TrustModel {
     /// MULTI-ACCOUNT-PLAN step 3: the effective policies keyed by tenant (TrustCore/TenantPolicies.swift). Loaded at
     /// session open (`preparePolicy`) and on reload, never in a getter.
     private(set) var policies = TenantPolicies()
-    /// The open sessions' tenants and the focused one (installed by AppModel; reads the observable session hub).
+    /// The focused session's tenant and the tenants of the accounts *visible* in a window (A4: the focused account plus
+    /// any standalone reader / composer window's account; installed by AppModel, reads the observable hub).
     @ObservationIgnored var sessionTenants: () -> (focused: String??, open: [String?]) = { (nil, []) }
     /// Tenants of the registered accounts, oldest first (home-tenant resolution; installed by AppModel).
     @ObservationIgnored var accountTenantsByAge: () -> [String?] = { [] }
@@ -47,9 +49,13 @@ final class TrustModel {
     private(set) var unlockFailed = false
     private(set) var wipe: WipeState = .none
     private(set) var started = false
-    /// TRUST-WIRING: the active account's session is locked by the enforcer (grant revoked, unconfirmed revocation,
-    /// offline grace exceeded, tombstone awaiting sign-in). Content hidden until a fresh token clears it.
-    var sessionLock: String?
+    /// TRUST-WIRING: the focused account's session is locked by the enforcer (grant revoked, unconfirmed revocation,
+    /// offline grace exceeded, tombstone awaiting sign-in). Content hidden until a fresh token clears it. Step 3: the
+    /// locks are per account (`SessionHub.locks`); a locked background account is suspended, the others keep running.
+    var sessionLock: String? { sessionLockOf(focusedAccount()) }
+    /// Installed by AppModel: the hub's per-account lock and the focused account.
+    @ObservationIgnored var sessionLockOf: (String?) -> String? = { _ in nil }
+    @ObservationIgnored var focusedAccount: () -> String? = { nil }
 
     /// Trust state on disk (grace clocks, strikes, policy anti-rollback), outside every wiped location.
     static var trustDir: URL { AppConfig.supportDir.appending(path: "trust", directoryHint: .isDirectory) }
@@ -81,8 +87,8 @@ final class TrustModel {
     /// failing probe on a dev Mac can't take the calendar down); enforcing it as a gate is a one-line change here.
     var hidesContent: Bool { isLocked || isWiped || sessionLock != nil }
 
-    /// Window-level capture / copy-out (A4): the only strictest-wins combination, across the *open* sessions' policies
-    /// (step 3: one live session, so the focused one). Posture `.restrict` applies on top.
+    /// Window-level capture / copy-out (A4): the only strictest-wins combination, across the policies of the accounts
+    /// *visible* in a window (`VisibleAccounts`). Posture `.restrict` applies on top.
     var windowControls: WindowTrustControls {
         let s = sessionTenants()
         var ps = s.open.map { policies.policy(forTenant: $0) }
@@ -96,10 +102,16 @@ final class TrustModel {
     /// Copy-out of a window-level selection that can span sessions (multi-select copy / drag-out).
     var windowAllowsCopyOut: Bool { windowControls.allowCopyOut }
 
-    /// Posture `.restrict` tightens the policy (TrustPolicy.restrictedForPosture).
-    var effectivePolicy: TrustPolicy {
-        if case .restrict = postureDecision { return policy.restrictedForPosture() }
-        return policy
+    /// Step 3 (A1/A2): the policy for an item owned by `account` (row, reader, draft, event) — that account's tenant
+    /// policy, never the focused account's when they differ. nil = no owner (fixtures / the focused surface). Posture
+    /// `.restrict` tightens it (TrustPolicy.restrictedForPosture). The one helper every per-item call site goes through.
+    func effectivePolicy(forAccount account: String?) -> TrustPolicy {
+        let restrict: Bool = { if case .restrict = postureDecision { true } else { false } }()
+        guard focusedAccount() != nil || account != nil else {
+            return restrict ? policy.restrictedForPosture() : policy
+        }
+        return ItemPolicy.effective(forAccount: account, focused: focusedAccount(), policies: policies,
+                                    fallback: loaded?.policy ?? .byodDefault, restrictForPosture: restrict)
     }
 
     func start(fixtures: Bool) {
@@ -198,7 +210,7 @@ final class TrustModel {
         posture = report
         postureDecision = PostureChecker.decide(report, policy: policy)
         // Content-free diagnostic: why capture / AI might be clamped on this Mac.
-        FileHandle.standardError.write(Data("[Trust] profile=\(policy.profile) posture=\(postureDecision) capture=\(effectivePolicy.allowScreenCapture) ai=\(effectivePolicy.aiAccess)\n".utf8))
+        FileHandle.standardError.write(Data("[Trust] profile=\(policy.profile) posture=\(postureDecision) capture=\(effectivePolicy(forAccount: nil).allowScreenCapture) ai=\(effectivePolicy(forAccount: nil).aiAccess)\n".utf8))
         lastRefresh = .now
     }
 
@@ -254,7 +266,7 @@ final class TrustModel {
             vault: keyring?.vault, extraShredders: extra)
     }
 
-    func showWipe(_ n: WipeNotice) { sessionLock = nil; wipe = .wiped(n) }
+    func showWipe(_ n: WipeNotice) { wipe = .wiped(n) }   // the wiped session ended (its lock went with it)
     func dismissWipeNotice() { wipe = .none }
 
     // MARK: Remote wipe (simulation, fixtures only)

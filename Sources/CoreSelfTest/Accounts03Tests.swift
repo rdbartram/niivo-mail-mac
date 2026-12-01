@@ -180,11 +180,15 @@ private func s2Body(_ path: String, _ signature: String) -> String {
               && a.state.purviewTenant == tA && hub.focused?.state.purviewTenant == tA,
               "A live: A's label scope, A's Purview tenant, A's resolved episode with a pending scope set")
         let b = S2Session(idB)
-        hub.open(b)   // the switch (AppModel ends every session, then opens B's)
+        hub.open(b)   // step 3: B opens and takes focus; A stays open (concurrent sessions)
+        check(hub.sessions.count == 2 && hub.focused === b && a.endedWith == nil && a.state.ended == nil
+              && a.state.purviewTenant == tA,
+              "step 3: after focusing B both sessions are open; A keeps running with its own tenant")
+        hub.end(idA, reason: .signOut)   // A signed out: from here on nothing of A is reachable
         let bReauth = Count()
         b.state.claims.install(reauth: { _ in bReauth.n += 1 }, unresolved: nil)
-        check(hub.sessions.count == 1 && hub.focused === b && a.endedWith == .switchAccount && a.state.ended == .switchAccount,
-              "after the switch only B is open and focused; A ended (.switchAccount)")
+        check(hub.sessions.count == 1 && hub.focused === b && a.endedWith == .signOut && a.state.ended == .signOut,
+              "A signed out: only B is open and keeps focus; A ended (.signOut)")
         check(b.state.labelScope == .tenant(tB) && b.state.labelScope != a.state.labelScope, "label scope: B's own tenant, nothing of A")
         check(hub.focused?.state.purviewTenant == tB && a.state.purviewTenant == nil,
               "Purview tenant: B's SiteId for B's outgoing labels; A's session no longer yields A's")
@@ -215,9 +219,10 @@ private func s2Body(_ path: String, _ signature: String) -> String {
               && !purview.contains("var accountTenant: String?\n"),
               "app: PurviewPolicy.accountTenant is the focused session's, never stored")
         let sw = s2Body("CompliantCalendar/AppModel.swift", "func switchAccount(")
-        let endAt = sw.range(of: "sessions.endAll(reason: .switchAccount)")?.lowerBound, authAt = sw.range(of: "try Auth(config:")?.lowerBound
-        check(endAt != nil && authAt != nil && endAt! < authAt! && sw.contains("await goLive(session, config: config)"),
-              "app: switchAccount ends A's session before B's Auth exists and re-runs goLive for B")
+        let relAt = sw.range(of: "await releaseFocusedUI(.switchAccount)")?.lowerBound, authAt = sw.range(of: "try Auth(config:")?.lowerBound
+        check(relAt != nil && authAt != nil && relAt! < authAt! && sw.contains("await goLive(session, config: config)")
+              && sw.contains("if sessions.isOpen(id) { await focusAccount(id); return }"),
+              "app (step 3): switchAccount releases A's UI before B's Auth exists, focuses an open session, else opens B and runs goLive")
         check(s2Source("CompliantCalendar/AccountSession.swift").contains("auth.claims = st.claims"),
               "app: the session's episode is the one its Auth applies to token requests")
     }
@@ -284,13 +289,13 @@ private func s2Body(_ path: String, _ signature: String) -> String {
               && drop.contains("KnowledgeHub.shared.reset()") && !drop.contains("default:"),
               "AppModel.dropSessionContent maps every step to its hub reset (no default case)")
         for (fn, trig) in [("func suspendForLock(", ".lock"), ("func signOut(", ".signOut"),
-                           ("func tearDownSessionForWipe(", ".wipe"), ("func switchAccount(", ".switchAccount")] {
+                           ("func tearDownSessionForWipe(", ".wipe")] {
             check(s2Body(app, fn).contains("dropSessionContent(\(trig))"), "\(fn)…) runs the session teardown (\(trig))")
         }
         check(s2Body(app, "func signOut(").contains("sessions.end(") && s2Body(app, "func tearDownSessionForWipe(").contains("sessions.end(")
-              && s2Body(app, "func switchAccount(").contains("sessions.endAll(reason: .switchAccount)")
-              && s2Body(app, "func suspendForLock(").contains("session?.suspend()"),
-              "sign-out / wipe / switch end the session in the hub; lock suspends it")
+              && s2Body("CompliantCalendar/AccountSessionsLive.swift", "    func releaseFocusedUI(").contains("dropSessionContent(trigger)")
+              && s2Body(app, "func suspendForLock(").contains("sessions.suspendAll()"),
+              "sign-out / wipe end the session in the hub; a focus change drops the UI teardown; lock suspends every session")
         // A context-panel load that finishes after the lock is dropped, never cached or shown.
         let loads = ContextPanelLoads()
         let late = ContextPanelLoaded(recipients: [], people: [], promises: [], promiseSources: [:])
@@ -325,8 +330,9 @@ private func s2Body(_ path: String, _ signature: String) -> String {
         hub.open(a)
         a.emit(.success)
         let b = S2Session(idB)
-        hub.open(b)   // switch: A ends, B focused
+        hub.open(b)   // step 3: B focused, A stays open
         b.emit(.success)
+        hub.end(idA, reason: .switchAccount)
         a.emit(.success)   // a late result from A's auth still reaches the enforcer
         check(received == [idA, idB, idA] && Set(enforcer.knownAccounts).isSuperset(of: [idA, idB]),
               "every session's reports reach the enforcer, a late one from an ended session too")
@@ -439,13 +445,13 @@ private struct HubStubService: Equatable { let tenant: String; let scope: LabelS
         check(hub.bindHubs(to: a, make: { _ in HubStubService(tenant: "other", scope: .none) }) == bA
               && held(binder).values.allSatisfy { $0.tenant == tA }, "binding A again is a no-op (same binding, same services)")
         let b = S2Session(idB)
-        hub.open(b)   // switch: A ends, B focused, not yet live
-        check(held(binder).isEmpty && binder.current == nil && a.state.ended == .switchAccount,
-              "switch: every hub is empty before B is live (detached inside SessionHub.open, synchronously)")
-        check(focus.last == .some(idB) && focus.contains(where: { $0 == nil }) && detaches >= 2,
+        hub.open(b)   // focus A → B (step 3: A stays open), B not yet live
+        check(held(binder).isEmpty && binder.current == nil && a.state.ended == nil,
+              "focus change: every hub is empty before B is live (detached inside SessionHub.open, synchronously); A keeps running")
+        check(focus.last == .some(idB) && detaches >= 2,
               "the focus change is published (MailModel detaches) and the hubs' UI state is dropped")
         check(hub.bindHubs(to: a, make: make(a, authA)) == nil && held(binder).isEmpty,
-              "A's ended session can't take the hubs back")
+              "A, open but not focused, can't take the hubs back")
         let bB = hub.bindHubs(to: b, make: make(b, authB))
         let now = held(binder)
         check(bB?.accountId == idB && now.count == all.count
@@ -471,7 +477,7 @@ private struct HubStubService: Equatable { let tenant: String; let scope: LabelS
         hub.open(b)   // B's probe / enforce then locks or wipes it: no bindHubs
         check(held(binder).isEmpty && binder.current == nil, "B opened but not live: no hub holds a service")
         hub.end(idB, reason: .wipe)   // B wiped at enforce
-        check(held(binder).isEmpty && hub.focused == nil, "B wiped before going live: still empty")
+        check(held(binder).isEmpty && hub.focused === a, "B wiped before going live: still empty, focus back on A (not yet rebound)")
         check(hub.bindHubs(to: b, make: make(b, authB)) == nil && !binder.set(.people, HubStubService(tenant: tA, scope: .tenant(tA)), for: bA!),
               "an ended B can't bind, and A's old binding can't write either")
         // Switch to an account that isn't signed in (Auth has no account → no session opened at all).
@@ -631,7 +637,7 @@ private struct HubStubService: Equatable { let tenant: String; let scope: LabelS
               "no ad-hoc configure path is left (one rebind path)")
         let sess = src("AccountSession.swift")
         let live = s2Body("CompliantCalendar/AccountSession.swift", "    private static func liveHub(")
-        check(sess.contains("sessions.binder = SessionBinder.shared") && sess.contains("sessions.onFocusChange = { [weak self] _ in self?.mail.detachSession() }")
+        check(sess.contains("sessions.binder = SessionBinder.shared") && sess.contains("sessions.onFocusChange = { [weak self] _ in\n            self?.mail.detachSession()")
               && sess.contains("sessions.bindHubs(to: session, make:") && live.contains("let auth = session.auth, claims = session.claims, scope = session.labelScope")
               && !live.contains("self.auth") && !live.contains("auth.claims"),
               "app: the binder is the SessionHub's; live services come from the focused session's Auth, episode and scope only")
@@ -652,8 +658,9 @@ private struct HubStubService: Equatable { let tenant: String; let scope: LabelS
               && s2Body("CompliantCalendar/MailModel.swift", "func detachSession(").contains("sessionlessSync = nil; sessionlessStore = nil")
               && s2Body("CompliantCalendar/MailModel.swift", "func startLive(").components(separatedBy: "guard stillAttached(session)").count >= 4,
               "MailModel: the session is observed and detached explicitly; startLive re-checks it after every await")
-        check(mail.contains("guard let self, self.session === owner else { return }"),
-              "MailModel: a sync event of the previous session's engine is dropped")
+        check(mail.contains("Task { @MainActor in owner?.deliverMail(change) }")
+              && s2Body("CompliantCalendar/MailModel.swift", "func deliver(").contains("guard session === from, from.state.ended == nil else { return }"),
+              "MailModel (step 3): a live engine reports through its session; an event of another session never lands here")
         check(start.contains("guard bindSessionHubs() != nil else { return }"), "app: Mail starts only with its session's hubs bound")
     }
 }

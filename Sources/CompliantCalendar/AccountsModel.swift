@@ -6,10 +6,10 @@ import TrustCore
 /// ACCOUNTS-HOOK: the signed-in accounts (docs/ACCOUNTS.md). The pure rules (registry, migration, error mapping,
 /// naming) live in CalendarCore/Accounts.swift and are self-tested; this file only persists and drives them.
 ///
-/// Phase 1 runs **one live session at a time**: the active account's Auth, stores, label engine, MIP context and
-/// policy. Switching tears that session down (as a lock does) and opens the other account's own stores, so nothing
-/// from one tenant can reach another tenant's store, index, Stories or AI context. Concurrent sessions (a true
-/// cross-account All Inboxes) are phase 1b, see BACKLOG.
+/// MULTI-ACCOUNT-PLAN step 3: every signed-in account runs its own session concurrently (its Auth, stores, label
+/// engine, policy, notifier); one has **focus** and drives the UI. `focus` moves the UI to another account without
+/// ending the previous one's session; `lastFocusedId` (sealed registry) + the `Auth.activeAccountId` mirror decide the
+/// launch focus. Nothing from one tenant reaches another tenant's store, index, Stories or AI context.
 @MainActor @Observable
 final class AccountsModel {
     private(set) var registry = AccountRegistry()
@@ -29,7 +29,10 @@ final class AccountsModel {
     private var focusRevision = 0
 
     var accounts: [Account] { registry.accounts }
-    var activeId: String? { _ = focusRevision; return Auth.activeAccountId ?? registry.defaultAccount?.id }
+    var activeId: String? { _ = focusRevision; return Auth.activeAccountId ?? registry.launchFocusId }
+    /// Step 3: the focused account (alias of `activeId`) and the persisted last focus.
+    var focusedId: String? { activeId }
+    var lastFocusedId: String? { registry.lastFocusedId }
     var active: Account? { registry.account(activeId) ?? registry.defaultAccount }
 
     private var fileURL: URL { AppConfig.supportDir.appending(path: AccountStoreNaming.registryFile) }
@@ -63,7 +66,8 @@ final class AccountsModel {
             let gone = registry.accounts.map(\.id).filter(isTombstoned)
             if !gone.isEmpty { for id in gone { registry.remove(id) }; save(cipher) }
         }
-        if Auth.activeAccountId == nil, let id = legacy?.homeAccountId ?? registry.defaultAccount?.id { Auth.activeAccountId = id }
+        if Auth.activeAccountId == nil, let id = legacy?.homeAccountId ?? registry.launchFocusId { Auth.activeAccountId = id }
+        if let id = Auth.activeAccountId, registry.lastFocusedId != id, registry.account(id) != nil { registry.noteFocused(id); save(cipher) }
         loaded = true
         self.cipher = cipher
         focusRevision += 1
@@ -99,6 +103,7 @@ final class AccountsModel {
             registry.add(Account(id: id, tenantId: Account.tenant(fromHomeAccountId: id), username: a.username ?? "",
                                  colour: AccountColour.next(after: registry.accounts.map(\.colour))))
             save()
+            Task { await app.openBackgroundSessions() }   // step 3: the added account starts syncing in the background
         } catch let e as AddAccountError {
             errorText = e.errorDescription; consentURL = e.adminConsentURL
         } catch {
@@ -114,6 +119,13 @@ final class AccountsModel {
         focusRevision += 1
     }
 
+    /// Step 3: the focused account changed (persisted in the sealed registry; the UserDefaults mirror is Auth's).
+    func noteFocused(_ id: String) {
+        focusRevision += 1
+        guard loaded, !unreadable, registry.lastFocusedId != id, registry.account(id) != nil else { return }
+        registry.noteFocused(id); save()
+    }
+
     func move(_ id: String, by offset: Int) { registry.move(id, by: offset); save() }
     func setColour(_ c: AccountColour, for id: String) { registry.setColour(c, for: id); save() }
     func makeDefault(_ id: String) { registry.makeDefault(id); save() }
@@ -126,6 +138,7 @@ final class AccountsModel {
         if wasActive {
             await app.signOut()   // wipes the active session's stores + keys + MSAL account
         } else {
+            app.endBackgroundSession(id, reason: .removed)   // step 3: its running session stops first (only it)
             for f in AccountStoreNaming.files(id) { CacheKeyring.discardStaleCache(at: AppConfig.supportDir.appending(path: f)) }
             app.trust.keyring?.remove(account: id)
             app.auth?.removeCached(accountId: id)
@@ -134,11 +147,18 @@ final class AccountsModel {
         registry.remove(id)
         save()
         if wasActive || Auth.activeAccountId == id {
-            Auth.activeAccountId = registry.defaultAccount?.id
-            if wasActive, let next = registry.defaultAccount?.id { await app.switchAccount(to: next) }
+            // Step 3: signOut already moved focus to another open session; otherwise open the default one.
+            if let f = app.session?.accountId { Auth.activeAccountId = f }
+            else {
+                Auth.activeAccountId = registry.defaultAccount?.id
+                if wasActive, let next = registry.defaultAccount?.id { await app.switchAccount(to: next) }
+            }
         }
         focusRevision += 1
     }
+
+    /// Step 3: focus an account (sidebar picker, View → Account, Settings). Its session opens if it isn't running.
+    func focus(_ id: String, app: AppModel) async { await switchTo(id, app: app) }
 
     func switchTo(_ id: String, app: AppModel) async {
         guard !switching, id != activeId || app.auth?.account == nil, registry.account(id) != nil else { return }

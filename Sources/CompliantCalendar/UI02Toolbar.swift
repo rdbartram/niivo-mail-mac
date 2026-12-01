@@ -117,7 +117,7 @@ struct UI02ToolbarButton: View {
         case .archive, .delete, .flag, .toggleRead, .categorise, .move: return !hasSel
         case .print:
             guard n <= 1, let r = mail.reader else { return true }
-            if ReaderGates.print(r.policy, devicePrint: app.trust.effectivePolicy.allowPrint) != nil { return true }
+            if ReaderGates.print(r.policy, devicePrint: app.trust.effectivePolicy(forAccount: r.accountId).allowPrint) != nil { return true }
             return r.body == nil && InlineImageStore.shared.signedBody(r.header.id) == nil
         case .rules: return app.trust.hidesContent
         case .ai: return false

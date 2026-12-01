@@ -127,7 +127,7 @@ final class AIAssistModel {
         return v ?? Int.max
     }
 
-    var trustPolicy: TrustPolicy { app?.trust.effectivePolicy ?? .byodDefault }
+    var trustPolicy: TrustPolicy { app?.trust.effectivePolicy(forAccount: app?.focusedAccountId) ?? .byodDefault }
 
     var assistant: AIAssistant? {
         guard settings.choice != .off, let mail, mail.started, app?.trust.hidesContent != true else { return nil }

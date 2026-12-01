@@ -9,10 +9,10 @@ import AccountSessions
 final class AppModel {
     enum Mode { case loading, fixtures, live, needsSignIn, unconfigured }
 
-    private(set) var mode: Mode = .loading
-    private(set) var calendars: [CalendarInfo] = []
+    var mode: Mode = .loading
+    var calendars: [CalendarInfo] = []
     var enabledCalendars: Set<String> = []
-    private(set) var weekEvents: [CalendarEvent] = []
+    var weekEvents: [CalendarEvent] = []
     private(set) var status: SyncEngine.Status = .idle(lastSync: nil)
     private(set) var pending = 0
     private(set) var conflictCount = 0
@@ -157,11 +157,14 @@ final class AppModel {
     private(set) var queryMillis: Double = 0
 
     /// Per-item licence rights (MIP decrypt, docs/MIP.md) win over the label's Graph rights once an item is decrypted.
-    let compliance = CachedLabelPolicyEngine(itemRights: LicenceRightsStore.shared)
+    /// MULTI-ACCOUNT-PLAN step 3: the focused session's own engine (its tenant's labels, its licence rights); no
+    /// session (fixtures, DEV token) → a sessionless one. Never shared between accounts.
+    var compliance: CachedLabelPolicyEngine { session?.compliance ?? sessionlessCompliance }
+    private let sessionlessCompliance = CachedLabelPolicyEngine(itemRights: LicenceRightsStore.shared)
 
     // MARK: Protected content (MIP SDK decryption, off by default)
     /// Live only; created in `goLive`, reset on sign-out / lock / switch-off.
-    private(set) var protectedContent: ProtectedContentCoordinator?
+    var protectedContent: ProtectedContentCoordinator?
     /// The user's switch (Settings → Mail → Protected messages). Backed by `ProtectedContentDecryptEnabled`.
     var protectedDecryptEnabled = ProtectedContentCoordinator.isEnabled {
         didSet {
@@ -190,12 +193,14 @@ final class AppModel {
         }
     }
 
-    private func makeProtectedContent(auth: Auth, config: AppConfig) {
+    func makeProtectedContent(auth: Auth, config: AppConfig) {
         guard protectedContent == nil, let clientId = config.clientId, !clientId.isEmpty else { return }
+        // Step 3: licence rights land in the focused session's own store (read by its own engine only).
         let pc = ProtectedContentCoordinator(clientId: clientId,
                                              graphToken: { try await auth.mailToken() },
                                              mipToken: { scopes in try await auth.silentToken(scopes: scopes) },
-                                             userEmail: { auth.username })
+                                             userEmail: { auth.username },
+                                             rights: session?.rights ?? .shared)
         pc.onRightsChanged = { [weak self] id in
             guard let self else { return }
             self.mail.refreshPolicy(itemId: id)
@@ -233,7 +238,7 @@ final class AppModel {
     /// Mail starts lazily (first switch to Mail), after the calendar sync loaded label definitions into `compliance`:
     /// MailStore applies the persist rule at write time, so labelled mail cached before labels are known stays stripped.
     /// Set after the first calendar sync returned (label definitions are in `compliance`).
-    private var calendarReady = false
+    var calendarReady = false
     /// `--section mail|calendar` wins over the saved choice (the preview bundle shares the defaults domain).
     static var launchSection: AppSection {
         let args = CommandLine.arguments
@@ -301,35 +306,37 @@ final class AppModel {
     // TRUST-WIRING state (TrustWiring.swift).
     @ObservationIgnored var sessionClientId = ""
     @ObservationIgnored var lastEnforced: Date?
+    @ObservationIgnored var lastEnforcedByAccount: [String: Date] = [:]
     @ObservationIgnored var lastInactiveProbe: Date?
     @ObservationIgnored var enforcementTickInFlight = false
     @ObservationIgnored var wipingAccounts: Set<String> = []
 
     /// Per-account wipe of the active account: close the live session like a lock, drop everything rendered.
     func tearDownSessionForWipe() {
-        suspendForLock()
+        session?.suspend()
+        suspendFocusedForSessionLock()   // step 3: only the wiped (focused) account's UI and session; the others run on
         resetProtectedContent(); protectedContent = nil
         mail.signOut()   // in-memory state; the store file itself is deleted by the executor
         sync = nil; store = nil; service = nil; calendarReady = false
         calendars = []; weekEvents = []; searchResults = []; selectedEventId = nil
         showEditor = false; removal = nil
-        compliance.update(labels: [], synced: false)
         PurviewPolicy.shared.reset()
         dropSessionContent(.wipe)
-        if let id = session?.accountId { sessions.end(id, reason: .wipe) }
+        if let id = session?.accountId { sessions.end(id, reason: .wipe); MailBadge.shared.drop(id) }
     }
 
     /// After the executor ran: the account is gone from MSAL, so the window shows the wiped notice, then sign-in.
     func finishWipedSession() {
-        mode = .needsSignIn
+        if let next = session { Task { await self.adoptFocus(next) } }   // step 3: focus moved to another open session
+        else { mode = .needsSignIn }
     }
 
     // read by the invite card's conflict check (ReaderActions2.swift)
-    private(set) var store: LocalStore? {
+    var store: LocalStore? {
         get { session != nil ? session?.calendarStore : sessionlessStore }
         set { if let session { session.calendarStore = newValue } else { sessionlessStore = newValue } }
     }
-    private var sync: SyncEngine? {
+    var sync: SyncEngine? {
         get { session != nil ? session?.calendarSync : sessionlessSync }
         set { if let session { session.calendarSync = newValue } else { sessionlessSync = newValue } }
     }
@@ -338,8 +345,10 @@ final class AppModel {
     /// MULTI-ACCOUNT-PLAN step 2: the signed-in accounts' sessions (one live session) and the focused one.
     let sessions = SessionHub<AccountSession>()
     var session: AccountSession? { sessions.focused }
+    /// Step 3: the focused account (owner of everything the UI models show).
+    var focusedAccountId: String? { sessions.focusedId }
     private var fixtures: FixtureCalendarService?
-    private(set) var auth: Auth?
+    var auth: Auth?
     private var calendarById: [String: CalendarInfo] = [:]
 
     var simulateOffline = false {
@@ -438,6 +447,7 @@ final class AppModel {
         if mode == .fixtures, ProcessInfo.processInfo.environment["CC_DEMO_ALERT"] == "1" { alerts.tick(force: true) }
         calendarReady = store != nil   // live + locked: set after unlock
         if section == .mail || AppLifecycle.shared.startsMailInBackground { await startMailIfNeeded() }   // LIFECYCLE-HOOK
+        if mode == .live { Task { await self.openBackgroundSessions() } }   // step 3: the other accounts, after the focused one
     }
 
     /// Sign-in screen state (SignInViews.swift): busy while MSAL's sheet is up, and the classified failure.
@@ -477,12 +487,14 @@ final class AppModel {
         }
     }
 
-    /// MULTI-ACCOUNT-PLAN step 2: the signed-in account's session; opening it ends any other (one live session).
+    /// MULTI-ACCOUNT-PLAN step 3: the signed-in account's session. Other open sessions stay open (concurrent sessions);
+    /// `focus` false opens it in the background (staggered open after the focused one).
     @discardableResult
-    func openSession(_ auth: Auth) -> AccountSession? {
+    func openSession(_ auth: Auth, focus: Bool = true) -> AccountSession? {
         guard let s = AccountSession(auth: auth) else { return nil }
         trust.preparePolicy(forTenant: s.state.tenantId)   // step 3: the session's own tenant policy, before it opens
-        sessions.open(s)
+        wireBackground(s)   // AccountSessionsLive.swift: event routing, notifier, background handler
+        sessions.open(s, focus: focus)
         return s
     }
 
@@ -491,6 +503,7 @@ final class AppModel {
         // Home account id is "<oid>.<tid>": the tenant decides which msip_labels are ours. ACCOUNTS-HOOK: the session
         // carries it (label scope for the parsers, Purview tenant for the stamp); no process-wide copy (A9).
         Auth.activeAccountId = session.accountId
+        accounts.noteFocused(session.accountId)   // step 3: lastFocusedId (sealed registry, once loaded)
         mail.attach(session: session)
         let svc = GraphCalendarService(token: { try await auth.token() },
                                        delegatedMailboxes: auth.ownsConfiguredMailboxes ? config.delegatedMailboxes ?? [] : [],
@@ -505,6 +518,8 @@ final class AppModel {
 
     /// Live calendar store, keyed from the SE vault. Locked → stays closed; `resumeAfterUnlock` opens it.
     private var openingLive = false
+    /// Step 3: the staggered open of the non-focused sessions (after launch / unlock), cancelled by a lock.
+    @ObservationIgnored let backgroundOpener = StaggeredOpener()
     private func openLiveStore() async {
         guard mode == .live, store == nil, !openingLive, let auth, let session, let service, let keyring = trust.keyring else { return }
         openingLive = true
@@ -540,7 +555,22 @@ final class AppModel {
         showEditor = false; removal = nil
         mail.suspendForLock()
         session?.suspend()
+        backgroundOpener.cancel()   // step 3: a staggered open in progress stops
+        sessions.suspendAll()   // step 3: every session's stores, engines and loops go (the app lock is global)
         dropSessionContent(.lock)
+    }
+
+    /// Step 3: the focused account's session lock hides the UI: its UI state goes (its session was suspended by the hub);
+    /// the other sessions keep running.
+    func suspendFocusedForSessionLock() {
+        AttachmentPreviewStore.shared.clear(); ListThumbnailStore.shared.clear(); OverlayCalendarsModel.shared.clear()
+        SessionBinder.shared.detach()
+        resetProtectedContent()
+        calendarReady = false
+        calendars = []; weekEvents = []; searchResults = []; selectedEventId = nil
+        showEditor = false; removal = nil
+        mail.suspendForLock()
+        dropSessionContent(.sessionLock)
     }
 
     /// MULTI-ACCOUNT-PLAN step 2: every focused-only hub holding the session's decrypted content resets
@@ -579,15 +609,23 @@ final class AppModel {
         let t0 = Date()
         if mode == .live, let auth, let a = auth.account?.homeAccountId?.identifier { await probe(auth); enforce(account: a) }
         PerfLog.log("unlock.probe", since: t0)
-        guard mode == .live, store == nil, !trust.hidesContent else { return }
+        // Step 3: the other accounts open one by one after the focused one (or at once when it can't open).
+        guard mode == .live, store == nil, !trust.hidesContent else {
+            if mode == .live, !trust.isLocked { Task { await self.openBackgroundSessions() } }
+            return
+        }
         let t1 = Date()
         await openLiveStore()
         PerfLog.log("unlock.calendarStore", since: t1)
-        guard store != nil else { return }
+        guard store != nil else { Task { await self.openBackgroundSessions() }; return }
         // Usable straight away from the encrypted cache: `open` already painted it. Sync and mail start in the
         // background instead of gating the UI on a full network round-trip of every calendar.
         calendarReady = true
-        if section == .mail || AppLifecycle.shared.startsMailInBackground { Task { await self.startMailIfNeeded() } }   // LIFECYCLE-HOOK
+        let startsMail = section == .mail || AppLifecycle.shared.startsMailInBackground   // LIFECYCLE-HOOK
+        Task {
+            if startsMail { await self.startMailIfNeeded() }   // focused first (its first pass) …
+            await self.openBackgroundSessions()                // … then the others, one by one (plan §6)
+        }
         Task { await self.syncNow() }
     }
 
@@ -600,6 +638,12 @@ final class AppModel {
             if teammates.isEmpty, service is FixtureCalendarService { teammates = FixtureCalendarService.teammates }
             // LIFECYCLE-HOOK: the engine's one silent re-auth per episode (CAE claims challenge or plain 401). A claims
             // challenge joins the account's episode (one silent attempt across its mail, calendar, Drive, Groups, People).
+            // Step 3: a live session's engine is built per session (its own re-auth, its status only while focused).
+            if let owner = session, !(service is FixtureCalendarService) {
+                sync = makeCalendarEngine(service: service, store: store, owner: owner)
+                reload()
+                return
+            }
             var reauth: SyncEngine.Reauthenticate?
             if !(service is FixtureCalendarService) {
                 let episode = session?.claims   // this account's episode; no session (DEV token) → no silent re-auth
@@ -613,17 +657,24 @@ final class AppModel {
                     }
                 }
             }
-            sync = SyncEngine(service: service, store: store, compliance: compliance, onChange: { [weak self] s in
+            let owner = session   // step 3: an engine's status reaches the UI only while its session has focus
+            sync = SyncEngine(service: service, store: store, compliance: compliance, onChange: { [weak self, weak owner] s in
                 Task { @MainActor in
-                    self?.status = s; self?.reload()
-                    // A created event got its real id from Exchange: keep it selected.
-                    if let id = self?.selectedEventId, id.hasPrefix("local-"), let new = await self?.sync?.remappedIds[id] {
-                        self?.selectedEventId = new
-                    }
+                    if owner != nil, self?.session !== owner { return }
+                    self?.calendarStatusChanged(s)
                 }
             }, reauthenticate: reauth)
             reload() // paint from cache immediately — offline launch is the same code path
         } catch { lastError = L("Cache: %@", String(describing: error)) }
+    }
+
+    /// The focused calendar engine's status (also a headless engine's, once its session has focus).
+    func calendarStatusChanged(_ s: SyncEngine.Status) {
+        status = s; reload()
+        // A created event got its real id from Exchange: keep it selected.
+        Task { @MainActor in
+            if let id = selectedEventId, id.hasPrefix("local-"), let new = await sync?.remappedIds[id] { selectedEventId = new }
+        }
     }
 
     func signOut() async {
@@ -638,43 +689,49 @@ final class AppModel {
         trust.enforcer.forget(account: key)   // TRUST-WIRING: signed out, no longer evaluated
         sync = nil; store = nil
         dropSessionContent(.signOut)
-        sessions.end(key, reason: .signOut)
+        PurviewPolicy.shared.reset()
+        sessions.end(key, reason: .signOut)   // step 3: only this account's session ends; focus moves to the next open one
+        MailBadge.shared.drop(key)
         auth.signOut()
-        calendars = []; weekEvents = []; mode = .needsSignIn
+        calendars = []; weekEvents = []
         accounts.forget(key)   // ACCOUNTS-HOOK
+        if let next = session { await adoptFocus(next) } else { mode = .needsSignIn }
     }
 
-    /// ACCOUNTS-HOOK: switch the live session to another signed-in account. The current session is closed as on a
-    /// lock (stores, ciphers, decrypted content dropped; nothing wiped), then the other account opens its own stores,
-    /// keys, label engine and tenant. Nothing carries over between the two.
+    /// ACCOUNTS-HOOK: focus another signed-in account (sidebar picker, View → Account, Settings). Step 3: an open
+    /// session is focused without being restarted (the previous one keeps syncing in the background); an account
+    /// without a session opens one (focused), the others stay open. Nothing carries over between the two accounts' UI.
     func switchAccount(to id: String) async {
         guard mode == .live || mode == .needsSignIn, let config = Optional(AppConfig.load()), config.isConfigured else { return }
-        suspendForLock()
-        resetProtectedContent(); protectedContent = nil
-        service = nil
-        // The label tree is the previous tenant's: empty + unsynced (fail closed) until this account's own tree loads
-        // from its store or syncs. Never evaluate one tenant's labels against another's tree.
-        compliance.update(labels: [], synced: false)
-        PurviewPolicy.shared.reset()   // previous tenant's label policy settings
-        dropSessionContent(.switchAccount)
-        sessions.endAll(reason: .switchAccount)   // nothing of the previous account's session stays reachable
+        if sessions.isOpen(id) { await focusAccount(id); return }
+        let prev = session
+        guard await releaseFocusedUI(.switchAccount) else { return }
+        // A switch that can't open the other account leaves the previous one focused: rebind the UI to it.
+        func restorePrevious() async {
+            if let prev, session === prev { Auth.activeAccountId = prev.accountId; await adoptFocus(prev) }
+        }
         Auth.activeAccountId = id
         do {
             let next = try Auth(config: config, accountId: id)
-            guard next.account != nil else { mode = .needsSignIn; auth = next; return }
+            guard next.account != nil else {
+                if session == nil { mode = .needsSignIn; auth = next } else { await restorePrevious() }
+                return
+            }
             auth = next
             sessionClientId = config.clientId ?? ""   // TRUST-WIRING
-            openSession(next)   // its auth reports reach the enforcer through the hub
-            trust.sessionLock = nil   // the previous account's lock doesn't follow the switch
+            openSession(next)   // focused; the previous session stays open (background)
             await probe(next)
             enforce(account: id)
-            guard next.account != nil, !trust.isWiped, let session else { return }
-            await goLive(session, config: config)   // re-run per switch: the new account's services, tenant, stores
+            guard next.account != nil, !trust.isWiped, let session, session.auth === next else { return }
+            await goLive(session, config: config)   // the new account's services, tenant, stores
             await syncNow()
             calendarReady = store != nil
             if section == .mail || AppLifecycle.shared.startsMailInBackground { await startMailIfNeeded() }
-        } catch { lastError = "MSAL: \(error.localizedDescription)" }
+        } catch { lastError = "MSAL: \(error.localizedDescription)"; await restorePrevious() }
     }
+
+    /// Step 3: goLive for a session that has focus (AccountSessionsLive.swift).
+    func goLiveFocused(_ session: AccountSession) async { await goLive(session, config: AppConfig.load()) }
 
     // MARK: Data
 
@@ -784,7 +841,7 @@ final class AppModel {
     private var freeBusyAt = Date.distantPast
     /// MULTI-ACCOUNT-PLAN step 2: the live calendar service / store / engine belong to the focused session; fixtures
     /// and the DEV token path have no session and keep theirs here.
-    private var service: (any CalendarService)? {
+    var service: (any CalendarService)? {
         get { session != nil ? session?.calendarService : sessionlessService }
         set { if let session { session.calendarService = newValue } else { sessionlessService = newValue } }
     }
@@ -907,7 +964,7 @@ final class AppModel {
 
     // MARK: Search
     var searchText = "" { didSet { runSearch() } }
-    private(set) var searchResults: [CalendarEvent] = []
+    var searchResults: [CalendarEvent] = []
     /// Bumped by ⌘F; the root view moves keyboard focus into the toolbar search field.
     var focusSearchToken = 0
     var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespaces).isEmpty }

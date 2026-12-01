@@ -29,7 +29,7 @@ struct GroupThreadContent: View {
         let g = app.mail.groups
         let p = thread.merged
         // Copy-out only if every post's label AND the device trust policy allow it.
-        let allowCopy = p.allowCopy && app.trust.effectivePolicy.allowCopyOut
+        let allowCopy = p.allowCopy && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut
         VStack(spacing: 0) {
             if let h = Self.marking(p) { HeaderMarking(text: h) }   // unreadable labels keep the restricted marking; a foreign id doesn't
             HStack(alignment: .top) {
@@ -57,8 +57,8 @@ struct GroupThreadContent: View {
             } else {
                 MailWebView(html: MailHTML.document(GroupThreadHTML.render(thread), noSelect: !allowCopy, dark: colorScheme == .dark, brand: app.theme.brand),
                             allowRemote: false, allowCopy: allowCopy,
-                            allowPrint: p.allowPrint && app.trust.effectivePolicy.allowPrint,
-                            allowExport: p.allowExport && app.trust.effectivePolicy.allowCopyOut,
+                            allowPrint: p.allowPrint && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowPrint,
+                            allowExport: p.allowExport && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut,
                             onKey: { _ in false })   // not MailKeys: the mail selection isn't what's on screen
             }
             if let f = p.footerMarking { FooterMarking(text: f) }

@@ -45,7 +45,7 @@ enum Reader02Export {
             EMLExport.Item(id: $0.id, mailbox: $0.mailbox, subject: $0.message.subject,
                            policy: mail.policy(for: $0.message, mailbox: $0.mailbox))
         }
-        let copyOut = app.trust.effectivePolicy.allowCopyOut
+        let copyOut = app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut
         Task.detached(priority: .userInitiated) {
             let plan = EMLExport.plan(items, deviceCopyOut: copyOut, existing: Reader02Files.names(in: folder))
             var saved = 0, failed = 0
@@ -67,7 +67,7 @@ enum Reader02Export {
     /// Export as PDF: the print document (header block, label markings, watermark) rendered offscreen and printed to
     /// a file. Gate: `ReaderGates.exportPDF` (PRINT + device print + device copy-out).
     static func exportPDF(_ r: ReaderState, app: AppModel) {
-        let p = r.policy, t = app.trust.effectivePolicy
+        let p = r.policy, t = app.trust.effectivePolicy(forAccount: r.accountId)
         if let why = ReaderGates.exportPDF(p, devicePrint: t.allowPrint, deviceCopyOut: t.allowCopyOut) {
             app.mail.toast(MailToast(text: why, symbol: "doc.richtext", isError: true)); NSSound.beep(); return
         }
@@ -446,11 +446,11 @@ struct EMLViewerView: View {
                 if !showBody {
                     Text(reason).foregroundStyle(.secondary).padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 } else {
-                    EMLWebView(html: html, allowSelection: policy.allowCopy && app.trust.effectivePolicy.allowCopyOut)
+                    EMLWebView(html: html, allowSelection: policy.allowCopy && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut)
                     if !doc.attachments.isEmpty { attachments }
                 }
             }
-            .modifier(SelectableIf(on: policy.allowCopy && app.trust.effectivePolicy.allowCopyOut))
+            .modifier(SelectableIf(on: policy.allowCopy && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut))
             .frame(minWidth: 520, minHeight: 360)
         }
     }

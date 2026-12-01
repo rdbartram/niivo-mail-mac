@@ -53,7 +53,7 @@ struct ReaderContent: View {
     }
 
     /// Copy-out is allowed only if the label AND the device trust policy allow it.
-    private var allowCopy: Bool { reader.policy.allowCopy && app.trust.effectivePolicy.allowCopyOut }
+    private var allowCopy: Bool { reader.policy.allowCopy && app.trust.effectivePolicy(forAccount: reader.accountId).allowCopyOut }
 
     var body: some View {
         let p = reader.policy
@@ -249,7 +249,7 @@ struct AttachmentList: View {
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(app.theme.brand ? AnyShapeStyle(app.skin.soft) : AnyShapeStyle(.quaternary.opacity(0.5)), in: app.skin.rounded)
                         .overlay { if app.theme.brand { Rectangle().strokeBorder(app.skin.hair2, lineWidth: 1) } }
-                        .help(app.trust.effectivePolicy.allowAttachmentsDownload
+                        .help(app.trust.effectivePolicy(forAccount: app.mail.reader?.accountId ?? app.focusedAccountId).allowAttachmentsDownload
                               ? L("Opening attachments isn't wired in this build")
                               : L("Downloading attachments is blocked by this Mac's trust policy"))
                     }
@@ -332,8 +332,8 @@ struct ReaderBody: View {
                     if scheme == .dark && (original || ReaderAppearance.setsOwnColours(html)) { OriginalColoursBar(messageId: id, original: original) }
                     MailWebView(html: MailHTML.document(html, noSelect: !allowCopy, original: original, dark: scheme == .dark, brand: app.theme.brand),
                                 allowRemote: mail.remoteAllowed(for: reader), allowCopy: allowCopy,
-                                allowPrint: p.allowPrint && app.trust.effectivePolicy.allowPrint,
-                                allowExport: p.allowExport && app.trust.effectivePolicy.allowCopyOut,
+                                allowPrint: p.allowPrint && app.trust.effectivePolicy(forAccount: reader.accountId).allowPrint,
+                                allowExport: p.allowExport && app.trust.effectivePolicy(forAccount: reader.accountId).allowCopyOut,
                                 onKey: keys,   // TRIAGE3-HOOK
                                 onPrint: { ReaderPrint.print(reader, app: app) })   // READER2-HOOK
                 }
@@ -363,15 +363,15 @@ struct ProtectedReaderBody: View {
         let pc = app.protectedContent
         let view = ProtectedBodyView(state: st, outlookLink: reader.header.webLink,
                                      allowCopy: allowCopy,
-                                     allowPrint: p.allowPrint && app.trust.effectivePolicy.allowPrint,
-                                     allowExport: p.allowExport && app.trust.effectivePolicy.allowCopyOut,
+                                     allowPrint: p.allowPrint && app.trust.effectivePolicy(forAccount: reader.accountId).allowPrint,
+                                     allowExport: p.allowExport && app.trust.effectivePolicy(forAccount: reader.accountId).allowCopyOut,
                                      onKey: onKey ?? { e in MailKeys.handle(e, mail: app.mail) },   // TRIAGE3-HOOK
                                      onRetry: pc.map { pc in { pc.retry(itemId: id, mailbox: mb) } },
                                      onGrantAccess: pc.map { pc in { pc.requestAccess(itemId: id, mailbox: mb) } })
         Group {
             if case .decrypted = st {
                 view.safeAreaInset(edge: .bottom) {   // PURVIEW-HOOK: decrypted attachments, licence-gated
-                    ProtectedAttachmentsSection(itemId: id, mailbox: mb, coordinator: pc, allowCopyOut: app.trust.effectivePolicy.allowCopyOut).padding(.horizontal, 18).padding(.vertical, 6)
+                    ProtectedAttachmentsSection(itemId: id, mailbox: mb, coordinator: pc, allowCopyOut: app.trust.effectivePolicy(forAccount: reader.accountId).allowCopyOut).padding(.horizontal, 18).padding(.vertical, 6)
                 }
             } else { view.padding(18).frame(maxWidth: .infinity, alignment: .leading) }
         }

@@ -39,7 +39,7 @@ extension VoiceLearnModel {
         guard let store = mail.store, let app = mail.ai.app, !app.trust.hidesContent, let gate = gate(mail) else {
             meStatus = L("Sign in first: niivo needs your Sent Items."); return
         }
-        guard app.trust.effectivePolicy.allowOfflineBodies else {
+        guard app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowOfflineBodies else {
             meStatus = L("Your organisation's policy keeps mail bodies off this Mac, so your voice can't be learnt from sent mail."); return
         }
         guard gate.onDeviceAccess != .off else {

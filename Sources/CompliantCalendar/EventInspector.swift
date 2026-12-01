@@ -124,7 +124,7 @@ struct EventInspector: View {
                 // MIP: protected invites open like protected mail (UNVERIFIED for events, docs/MIP.md).
                 .task(id: "\(id)|\(model.protectedDecryptEnabled)|\(model.protectedEpoch)") { pc?.open(itemId: id, mailbox: mb, kind: .event) }
             if case .decrypted = ProtectedBodyStore.shared.state(for: id) {   // PURVIEW-HOOK
-                ProtectedAttachmentsSection(itemId: id, mailbox: mb, kind: .event, coordinator: pc, allowCopyOut: model.trust.effectivePolicy.allowCopyOut)
+                ProtectedAttachmentsSection(itemId: id, mailbox: mb, kind: .event, coordinator: pc, allowCopyOut: model.trust.effectivePolicy(forAccount: model.focusedAccountId).allowCopyOut)
             }
         } else if let b = event.bodyPreview, !b.isEmpty {
             Text(b).font(.callout)

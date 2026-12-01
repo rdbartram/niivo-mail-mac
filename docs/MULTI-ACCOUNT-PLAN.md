@@ -202,6 +202,47 @@ focused account until step 1 removes its readers.
    AccountsModel focus, keyed singletons (incl. `PurviewPolicy`), per-session `sessionLock`, window sharing from the
    *visible* set, posture re-evaluated per tenant policy on open / focus (today once, against the policy current at
    the check), T8, T10.
+   **Concurrent-sessions part done 2026-12-01 (`feat/0.3-concurrent-sessions`).** Rule: whatever a non-focused session
+   touches while it runs is owned by the session; UI-only caches follow focus. AccountSessions: `SessionHub.open(_:focus:)`
+   keeps the other sessions open, `focus(_:)` (detaches the binder, publishes the focus change, ends / suspends nothing),
+   `end` moves focus to the next open, unlocked session in `focusPreference` order, per-account `locks` (`lock` suspends
+   that session only), `route(from:attached:)` (focused model / background handler / dropped), `SessionSyncPlan.order`
+   (T10), `StaggeredOpener`, `ItemPolicy.effective`, `VisibleAccounts`, `AccountNotificationPayload`, `AccountBadge`,
+   new teardown trigger `.focus`. App: `AccountSession` owns its `CachedLabelPolicyEngine`, `LicenceRightsStore`,
+   `MailNotifier`, mail engine + its adoption data, background loop; its engine reports through `deliverMail` →
+   `route`. `AccountSessionsLive.swift`: `focusAccount` (= `releaseFocusedUI` → `sessions.focus` → `adoptFocus`),
+   `openHeadless` (calendar store + engine first so the account's labels reach its own engine, then mail store + engine,
+   one pass, notifier armed, background loop: Inbox delta / snooze / outbox / 5-min full incl. calendar),
+   `openBackgroundSessions` (after the focused session's first pass, at launch and unlock), `endBackgroundSession`.
+   `MailModel.startLive` adopts a running engine (no second store, no resync); `releaseForFocus` saves open drafts with
+   the account's own engine, then drops only UI state. `AppModel.compliance` reads the focused session's engine.
+   Enforcement: every open session is "active" (its lock / prompt applies to it), per-account debounce, the tick and
+   wipe-group check iterate every session, `probeInactiveAccounts` skips open sessions, wiping a background account
+   ends only it; the keyring locks only when no unlocked session remains. `trust.sessionLock` = the focused account's
+   hub lock. `AccountsModel.focus` / `noteFocused`, `AccountRegistry.lastFocusedId` (optional, sealed; launch focus
+   `lastFocusedId ?? default`). Keyed singletons: per session — label engine, `LicenceRightsStore`, `MailNotifier` (+
+   `MailBadge` sum), mail loop, `sessionLock`; follow focus (cleared on every focus change, the session keeps
+   nothing of them) — `PurviewPolicy` (settings, provider, composer states), `SearchBoxState`, protected body /
+   attachment stores, inline image / preview / thumbnail stores (`ReaderExtras.dropAll`), `MessageWindows`, `ComposeHub`
+   (binder). Per-item policy: every `trust.effectivePolicy` call site goes through `effectivePolicy(forAccount:)` (the
+   bare property is deleted), with `ReaderState.accountId` / `ComposerState.accountId`. Window sharing: strictest
+   across `VisibleAccounts.of(focused:, windows:)` (focused + standalone reader / composer windows' accounts).
+   Deviations: (m) PurviewPolicy, SearchBoxState, the protected / inline / preview / thumbnail stores and
+   MessageWindows follow focus instead of being keyed — only the focused account renders content in step 3 (step 4's
+   mixed views key them by row account); (n) a focus change closes the unfocused account's standalone readers and
+   saves + closes its open composers (drafts stay on its server); (o) a session-locked background account keeps its
+   cache keys in memory while another session runs (dropping one account's keys would make `CacheKeyring` create
+   fresh ones → resync); its stores, engines and rights are dropped; (p) background accounts notify without the
+   "Needs you only" triage filter and VIP lookup (both live on the focused MailModel) and their sends finish silently;
+   (q) the plan's §8 T8/T10 are in `CoreSelfTest/Accounts03ConcurrentTests.swift` (driving the real hub, opener,
+   MailSync with stub services, `AccountWipeLayout` on a temp dir); the app-side wiring is compile-enforced + source
+   checks; (r) CAE: `fix/0.3-cae-sync` is not a branch here — `cae-services` is merged; mail (status → the session's
+   lifecycle, also in the background) and calendar (the session's episode in its engine) both join the per-session
+   episode; (s) launch focus still comes from the `Auth.activeAccountId` UserDefaults mirror (the registry is sealed
+   until unlock); `lastFocusedId` is written on every focus and used when the mirror is empty; (t) a focus change is
+   refused (toast, nothing dropped) when an open draft can't be saved; `AppModel.driveSessions` starts every unfocused,
+   unlocked session's background loop on each focus change (`SessionHub.driver`). Open: posture re-evaluated per
+   tenant policy on open / focus; live verification with two accounts.
 4. **All Inboxes + unified search:** `UnifiedInbox.page(accounts:)`, `AccountCursor`, `.allAccounts`,
    `UnifiedRows.mergePage/visible`, SearchBoxState keyed, reader resolves the session from the row, row account
    bar/dot. Tests T2, T4.

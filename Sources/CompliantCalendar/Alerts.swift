@@ -1,4 +1,5 @@
 import SwiftUI
+import AccountSessions
 import UserNotifications
 import CalendarCore
 
@@ -101,11 +102,16 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         let mailMessage = info["mailMessageId"] as? String, mailFolder = info["mailFolderId"] as? String
         let mailAction = r.actionIdentifier
         if let mailMessage, mailAction.hasPrefix("mail.") {   // LIFECYCLE-HOOK: Archive / Mark as Read / Reply
-            await MainActor.run { MailNotifier.shared.perform(action: mailAction, messageId: mailMessage, app: model) }
+            let account = AccountNotificationPayload.account(from: info)   // step 3: the account that posted it
+            await Task { @MainActor in await MailNotifier.perform(action: mailAction, messageId: mailMessage, account: account, app: self.model) }.value
             return
         }
         if mailMessage != nil || mailFolder != nil {   // new-mail notification (MailNotifier)
-            await MainActor.run { NSApp.activate(); MailNotifier.shared.open(messageId: mailMessage, folderId: mailFolder, app: model) }
+            let account = AccountNotificationPayload.account(from: info)
+            await Task { @MainActor in
+                NSApp.activate()
+                await MailNotifier.open(messageId: mailMessage, folderId: mailFolder, account: account, app: self.model)
+            }.value
             return
         }
         let id = info["eventId"] as? String

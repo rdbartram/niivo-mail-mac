@@ -3,14 +3,15 @@ import Observation
 import CalendarCore
 import TrustCore
 
-// MULTI-ACCOUNT-PLAN step 2: one signed-in account's session state and the hub that holds the sessions. Still ONE live
-// session at a time (step 3 runs several). UI-free, so CoreSelfTest drives the same code the app runs; the app's
+// MULTI-ACCOUNT-PLAN steps 2–3: one signed-in account's session state and the hub that holds the sessions. Step 3: several
+// sessions are open and syncing at once; one has focus. UI-free, so CoreSelfTest drives the same code the app runs; the app's
 // `AccountSession` (CompliantCalendar/AccountSession.swift) wraps an `AccountSessionState` with its Auth, services and
 // stores.
 //
 // Policy stays per account (docs/ACCOUNTS.md A1–A4): nothing here merges anything across sessions.
 //
-// Singleton buckets (plan §2), unchanged in step 2 and keyed / split in step 3:
+// Singleton buckets (plan §2). Step 3 rule: whatever a non-focused session touches while it runs is owned by the session
+// (label engine, licence rights, protected content, mail notifier, mail loop); UI-only caches follow focus.
 //   global:        A11yPrefs, NUI, MailChrome, MailListUI, MailFocus, MailFolderUI, ComposeHost, ReaderTools,
 //                  OnboardingModel (app-wide settings and chrome, A6)
 //   account-keyed: MailNotifier, SearchBoxState, PurviewPolicy, LicenceRightsStore, AttachmentPreviewStore,
@@ -73,63 +74,166 @@ public final class AccountSessionState: @unchecked Sendable {
     func end(_ reason: SessionEndReason)
 }
 
-/// The signed-in sessions and which one has focus. Step 2: at most one session is open.
+/// The signed-in sessions and which one has focus. Step 3: several sessions are open (and syncing) at once; one has
+/// focus and drives the UI models. Focus changes never end or suspend a session.
 @MainActor @Observable
 public final class SessionHub<S: HubSession> {
-    /// Open sessions, in opening order (step 2: zero or one).
+    /// Open sessions, in opening order.
     public private(set) var sessions: [S] = []
     public private(set) var focusedId: String?
+    /// Per-account session locks (enforcer: grant revoked, offline grace exceeded, tombstone awaiting sign-in). A locked
+    /// session stays open (suspended); the other sessions keep running (plan §5).
+    public private(set) var locks: [String: String] = [:]
     /// Every open session's auth reports, tagged with the session's account id. Reports from a session that already
     /// ended still arrive (a late token result is still a fact about that account for the enforcer).
     @ObservationIgnored public var onReport: ((_ accountId: String, _ report: S.Report) -> Void)?
     /// The session-bound hubs. Every focus change detaches them synchronously, here, before any caller continues: no
-    /// path that opens or ends a session (switch, sign-out, wipe, removal, an early return) can leave them on the
-    /// previous account.
+    /// path that opens, focuses or ends a session can leave them on the previous account.
     @ObservationIgnored public var binder: SessionBinder?
-    /// Every focus change, right after the binder detached (the app detaches MailModel from the previous session here).
+    /// Every focus change, right after the binder detached (the app releases the UI models from the previous session).
     @ObservationIgnored public var onFocusChange: ((S?) -> Void)?
+    /// Preferred focus order when the focused session ends (the app installs: last focused, then the registry order).
+    @ObservationIgnored public var focusPreference: (() -> [String])?
 
     public init() {}
 
     public var focused: S? { focusedId.flatMap(session) }
     public func session(_ id: String?) -> S? { id.flatMap { id in sessions.first { $0.state.accountId == id } } }
+    public var openIds: [String] { sessions.map(\.state.accountId) }
+    public func isOpen(_ id: String) -> Bool { session(id) != nil }
 
-    /// Opens `s` and focuses it. Step 2 runs one live session: every other open session ends first (`.switchAccount`),
-    /// so nothing of the previous account stays reachable from the hub. Opening an id that is already open ends the
-    /// old instance too.
-    public func open(_ s: S) {
-        for o in sessions { end(o.state.accountId, reason: .switchAccount) }
+    /// Opens `s`. Other open sessions stay open and keep syncing (step 3). Opening an id that is already open ends the
+    /// old instance first. `focus`: `s` takes focus (also when nothing has focus yet).
+    public func open(_ s: S, focus: Bool = true) {
         let id = s.state.accountId
+        if session(id) != nil { end(id, reason: .switchAccount) }
         s.reportSink = { [weak self] r in self?.onReport?(id, r) }
         sessions.append(s)
-        focusedId = id
-        focusChanged()   // focus moved to `s`; its hubs bind once it is live (`bindHubs`)
+        if focus || focusedId == nil { setFocus(id) }
     }
 
-    private func focusChanged() {
-        binder?.detach()
+    /// Moves focus to an open session. No session ends or suspends. Returns false when `id` isn't open.
+    @discardableResult
+    public func focus(_ id: String) -> Bool {
+        guard session(id) != nil else { return false }
+        if focusedId != id { setFocus(id) }
+        return true
+    }
+
+    private func setFocus(_ id: String?) {
+        focusedId = id
+        binder?.detach()   // the previous focus's hubs go; the new one's bind once it is live (`bindHubs`)
         onFocusChange?(focused)
     }
 
-    /// Ends one session (no-op when it isn't open). Returns the ended session.
+    /// Ends one session (no-op when it isn't open). The others stay open. When it had focus, focus moves to the first
+    /// open, unlocked session in `focusPreference` (then opening order). Returns the ended session.
     @discardableResult
     public func end(_ id: String, reason: SessionEndReason) -> S? {
         guard let i = sessions.firstIndex(where: { $0.state.accountId == id }) else { return nil }
         let s = sessions.remove(at: i)
+        locks[id] = nil
         let wasFocused = focusedId == id
-        if wasFocused { focusedId = sessions.first?.state.accountId }
+        if wasFocused { focusedId = nil }
         s.state.markEnded(reason)
         s.end(reason)
-        if wasFocused { focusChanged() }   // the focused session's hubs go with it (after it is marked ended)
+        if wasFocused { setFocus(nextFocus()) }   // after it is marked ended: its hubs go with it
         return s
+    }
+
+    /// The session that takes focus after the focused one ended: preference order, unlocked first.
+    public func nextFocus() -> String? {
+        let open = openIds
+        let pref = (focusPreference?() ?? []).filter { open.contains($0) } + open
+        return pref.first { locks[$0] == nil } ?? pref.first
     }
 
     public func endAll(reason: SessionEndReason) {
         for s in sessions { end(s.state.accountId, reason: reason) }
     }
 
-    /// Lock: every open session drops its content; none ends.
+    /// App lock: every open session drops its content; none ends.
     public func suspendAll() { for s in sessions { s.suspend() } }
+
+    /// Session lock of one account: that session drops its content and stays open; the others keep running.
+    public func lock(_ id: String, reason: String) {
+        guard let s = session(id) else { return }
+        let was = locks[id]
+        locks[id] = reason
+        if was == nil { s.suspend() }
+    }
+    /// Clears one account's session lock. Returns true when it was locked.
+    @discardableResult
+    public func unlock(_ id: String) -> Bool { locks.removeValue(forKey: id) != nil }
+    public func lockReason(_ id: String?) -> String? { id.flatMap { locks[$0] } }
+
+    /// Who drives `id`'s engine (delta, snooze wake-ups, outbox flush): the UI model while it has focus, the session's
+    /// own background loop while it's open, unlocked and not focused, nobody once it is locked or ended. The app starts
+    /// / stops the loops from this on every focus change (`AppModel.driveSessions`).
+    public func driver(of id: String) -> SessionDriver {
+        guard isOpen(id), locks[id] == nil else { return .none }
+        return focusedId == id ? .uiModel : .backgroundLoop
+    }
+
+    /// Where an event of `accountId`'s engines goes: the focused UI model when that model is attached to it, the
+    /// session's own background handler otherwise; dropped once the session ended or while it is locked.
+    public func route(from accountId: String, attached: String?) -> SessionRoute {
+        guard session(accountId) != nil, locks[accountId] == nil else { return .dropped }
+        return attached == accountId && focusedId == accountId ? .focused : .background(accountId)
+    }
+}
+
+/// Who drives one session's mail engine (`SessionHub.driver`).
+public enum SessionDriver: Equatable, Sendable {
+    case uiModel, backgroundLoop, none
+}
+
+/// Where one session's sync event is delivered (`SessionHub.route`).
+public enum SessionRoute: Equatable, Sendable {
+    case focused
+    case background(String)
+    case dropped
+}
+
+// MARK: - Open order after unlock / launch (T10)
+
+public enum SessionSyncPlan {
+    /// Focused first, then the other accounts in registry order, one by one (plan §6: no sync storm). Excluded:
+    /// tombstoned, session-locked or not signed in. The focused account is included only when it is not excluded.
+    public static func order(accounts: [String], focused: String?, excluded: Set<String> = []) -> [String] {
+        var out: [String] = []
+        if let f = focused, accounts.contains(f) || accounts.isEmpty, !excluded.contains(f) { out.append(f) }
+        for a in accounts where !excluded.contains(a) && !out.contains(a) { out.append(a) }
+        return out
+    }
+}
+
+/// Opens sessions one after another (focused first) so the UI never waits on the background ones. `cancel()` (lock,
+/// focus loss to sign-in) stops the remaining opens; a run started before a cancel never opens anything after it.
+@MainActor
+public final class StaggeredOpener {
+    private var generation = 0
+    private var runSeq = 0
+    public private(set) var running = false
+    public init() {}
+
+    public func cancel() { generation += 1 }
+
+    /// Runs `open` for every id in order, each awaited before the next. Returns the ids that opened. A new run
+    /// supersedes one still in progress (that one stops before its next open).
+    @discardableResult
+    public func run(_ order: [String], open: (String) async -> Bool) async -> [String] {
+        generation += 1; runSeq += 1
+        let g = generation, seq = runSeq
+        running = true
+        defer { if seq == runSeq { running = false } }
+        var opened: [String] = []
+        for id in order {
+            guard g == generation else { break }
+            if await open(id) { opened.append(id) }
+        }
+        return opened
+    }
 }
 
 // MARK: - Enforcement → session
@@ -147,7 +251,8 @@ public enum SessionEffect: Equatable, Sendable {
     /// These accounts' data is wiped; an open session of one of them ends with `.wipe`.
     case wipe([String], reason: String)
 
-    /// Inactive accounts can only be wiped (their lock / prompt applies when they become active).
+    /// `active`: the account has an open session (step 3: any open session, focused or not). Accounts without one can
+    /// only be wiped (their lock / prompt applies when their session opens).
     public static func of(_ action: TrustAction, account: String, active: Bool, known: [String]) -> SessionEffect {
         switch action {
         case .wipe(.account(let id), let reason): .wipe([id], reason: reason)
@@ -165,6 +270,8 @@ public enum SessionEffect: Equatable, Sendable {
 /// When account content leaves memory.
 public enum SessionTeardownTrigger: String, Sendable, CaseIterable {
     case lock, sessionLock, signOut, wipe, switchAccount, removed
+    /// Focus moved to another open session (step 3): the UI-only caches of the previous focus go; no session ends.
+    case focus
 }
 
 /// Focused-only singletons that hold decrypted content of the session's account. The app runs each step through an
@@ -290,4 +397,51 @@ extension SessionHub {
         if let cur = binder.current, cur.accountId == s.state.accountId { return cur }
         return binder.rebind(accountId: s.state.accountId, make: make)
     }
+}
+
+// MARK: - Step 3: per-account items, notifications, window sharing
+
+/// Per-item trust policy (A1/A2): an item (row, reader, draft, event) uses the policy of the account that owns it,
+/// never the focused account's when they differ. Posture `.restrict` applies on top. `account` nil = an item without
+/// an owner (fixtures, the DEV token path): the focused account's, else `fallback` (the device document).
+public enum ItemPolicy {
+    public static func effective(forAccount account: String?, focused: String?, policies: TenantPolicies,
+                                 fallback: TrustPolicy, restrictForPosture: Bool) -> TrustPolicy {
+        let p: TrustPolicy
+        if let id = account ?? focused { p = policies.policy(forTenant: Account.tenant(fromHomeAccountId: id)) } else { p = fallback }
+        return restrictForPosture ? p.restrictedForPosture() : p
+    }
+}
+
+/// A4: the accounts whose content a window shows. The main window shows the focused account; a standalone reader or
+/// composer window shows its own account. Order: focused first, no duplicates, no unknown owner.
+public enum VisibleAccounts {
+    public static func of(focused: String?, windows: [String?]) -> [String] {
+        var out: [String] = []
+        for id in [focused] + windows { if let id, !out.contains(id) { out.append(id) } }
+        return out
+    }
+}
+
+/// New-mail notifications carry their account (plan §4 "Notifications: keyed by account"): the identifier and the
+/// payload, so a click or an action opens / acts in that account's session, never the focused one's.
+public enum AccountNotificationPayload {
+    public static let messageKey = "mailMessageId"
+    public static let accountKey = "mailAccountId"
+    public static func identifier(account: String?, messageId: String) -> String {
+        account.map { "mail:\(AccountStoreNaming.safeName($0)):\(messageId)" } ?? "mail:\(messageId)"
+    }
+    public static func info(account: String?, messageId: String) -> [String: String] {
+        var d = [messageKey: messageId]
+        if let account { d[accountKey] = account }
+        return d
+    }
+    public static func account(from info: [AnyHashable: Any]) -> String? { info[accountKey] as? String }
+    /// Prefix of every identifier one account posted (its notifications go when that account's session ends).
+    public static func prefix(account: String) -> String { "mail:\(AccountStoreNaming.safeName(account)):" }
+}
+
+/// Dock badge / menu-bar count across accounts: the sum of each account's unread Inbox count (plan §4).
+public enum AccountBadge {
+    public static func total(_ counts: [String: Int]) -> Int { counts.values.reduce(0) { $0 + max(0, $1) } }
 }
