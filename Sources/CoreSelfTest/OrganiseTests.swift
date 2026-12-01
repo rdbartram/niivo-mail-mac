@@ -75,7 +75,7 @@ func organiseUndoRemapTests() async {
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: .none)
     do {
         let store = try mailStore()
         try store.upsert(folder: MailFolder(id: "fIn", displayName: "Inbox", wellKnown: .inbox, mailbox: "me"))
@@ -127,7 +127,7 @@ func organiseGraphShapeTests() async {
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: .none)
     func json(_ d: Data?) -> [String: Any] { d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:] }
     do {
         let list = try await svc.masterCategories(mailbox: "me")

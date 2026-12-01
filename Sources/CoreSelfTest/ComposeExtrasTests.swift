@@ -27,7 +27,7 @@ func runComposeExtrasTests() async {
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: .none)
     func json(_ d: Data?) -> [String: Any] { (d.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:] }
     func settle(_ ok: @escaping () -> Bool) async { for _ in 0..<100 where !ok() { try? await Task.sleep(for: .milliseconds(20)) } }
     do {

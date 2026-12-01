@@ -76,14 +76,14 @@ do {
 // MARK: MIP metadata
 section("MIP metadata parsing")
 let raw = "MSIP_Label_A1F0C4E2-0000-4000-8000-000000000003_Enabled=true; MSIP_Label_A1F0C4E2-0000-4000-8000-000000000003_SiteId=72f988bf; MSIP_Label_A1F0C4E2-0000-4000-8000-000000000003_Method=Standard"
-check(MIPMetadata.activeLabelId(in: raw) == "a1f0c4e2-0000-4000-8000-000000000003", "extracts enabled label GUID")
-check(MIPMetadata.activeLabelId(in: "MSIP_Label_abc_Enabled=false") == nil, "ignores disabled label")
+check(MIPMetadata.activeLabelId(in: raw, scope: .none) == "a1f0c4e2-0000-4000-8000-000000000003", "extracts enabled label GUID")
+check(MIPMetadata.activeLabelId(in: "MSIP_Label_abc_Enabled=false", scope: .none) == nil, "ignores disabled label")
 do {
     let ours = "MSIP_Label_aaaa-1_Enabled=true; MSIP_Label_aaaa-1_SiteId=home-t; MSIP_Label_aaaa-1_Method=Standard"
     let theirs = "MSIP_Label_bbbb-2_Enabled=true; MSIP_Label_bbbb-2_SiteId=other-t; MSIP_Label_bbbb-2_Method=Privileged"
-    check(MIPMetadata.activeLabelId(in: theirs, homeTenant: "home-t") == nil, "another organisation's label is ignored (SiteId ≠ home tenant)")
-    check(MIPMetadata.activeLabelId(in: theirs + "; " + ours, homeTenant: "HOME-T") == "aaaa-1", "our label picked when both orgs labelled the mail")
-    check(MIPMetadata.activeLabelId(in: theirs, homeTenant: nil) == "bbbb-2", "tenant unknown: previous behaviour (first enabled)")
+    check(MIPMetadata.activeLabelId(in: theirs, scope: LabelScope("home-t")) == nil, "another organisation's label is ignored (SiteId ≠ home tenant)")
+    check(MIPMetadata.activeLabelId(in: theirs + "; " + ours, scope: LabelScope("HOME-T")) == "aaaa-1", "our label picked when both orgs labelled the mail")
+    check(MIPMetadata.activeLabelId(in: theirs, scope: .none) == "bbbb-2", "tenant unknown: previous behaviour (first enabled)")
 }
 
 // MARK: Time parsing
@@ -237,6 +237,7 @@ await runOrg2Tests()   // ORG2-HOOK: favourites, ignore, trays, VIPs, quick step
 await runA11yTests()   // A11Y: view prefs, pane cycle, String Catalog, regional formats
 runLabelProvenanceTests()   // LABELS: foreign tenants, provenance, display rule, census
 await runAccountsTests()   // ACCOUNTS-HOOK: multiple accounts (docs/ACCOUNTS.md)
+await runAccounts03Tests()   // MULTI-ACCOUNT-PLAN §8 (step 1: T1)
 runListLayoutTests()   // LIST: Gmail-style rows, badges, density, clean list
 runComposeLayoutTests()   // COMPOSE-LAYOUT: pane takeover, compact header, inline AI, list label marks
 await runAIEditingTests()   // COMPOSE-LAYOUT: AI text in the editor, actions, undo, gate refusals, voice

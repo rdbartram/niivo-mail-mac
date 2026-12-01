@@ -87,10 +87,10 @@ func runServicesClaimsTests() async {
         let session = URLSession(configuration: cfg)
         let drive = GraphDriveService(token: { st.token("drive") }, labelToken: nil, session: session, claims: st.ep)
         let groups = GraphGroupsService(readToken: { st.token("groups") }, writeToken: { st.token("groups") },
-                                        session: session, claims: st.ep)
+                                        session: session, claims: st.ep, labelScope: .none)
         let people = GraphPeopleService(token: { st.token("people") }, session: session, photoSession: session, claims: st.ep)
         let cal = GraphCalendarService(token: { st.token("calendar") }, session: session,
-                                       scopedToken: { scope in st.token(scope == .calendar ? "calendar" : "\(scope)") })
+                                       scopedToken: { scope in st.token(scope == .calendar ? "calendar" : "\(scope)") }, labelScope: .none)
         cal.claimsEpisode = st.ep
         return (st, hits, drive, groups, people, cal)
     }

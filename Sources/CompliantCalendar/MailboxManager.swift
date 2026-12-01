@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import MailCore
+import CalendarCore
 
 /// "Add mailbox…" and the per-mailbox sidebar controls (collapse, reorder, remove). State lives here, not in views
 /// (no `@State` under CLT). The mailbox list itself stays on `MailModel.mailboxes`; changes go through
@@ -144,7 +145,8 @@ extension MailModel {
             lookup: lookup, grant: { try await auth.grantAccess(scopes: Auth.directoryScopes) })
         groups.configure(
             service: GraphGroupsService(readToken: { try await auth.groupToken(write: false) },
-                                        writeToken: { try await auth.groupToken(write: true) }),
+                                        writeToken: { try await auth.groupToken(write: true) },
+                                        labelScope: LabelScope(auth.tenantId)),   // ACCOUNTS-HOOK (step 1)
             grant: { write in try await auth.grantAccess(scopes: write ? Auth.groupWriteScopes : Auth.groupReadScopes) })
         configureComposeLive(auth: auth)   // COMPOSE-HOOK: autocomplete + MailTips + draft attachments
         GroupManage.shared.filesToken = { try await auth.driveToken() }   // ORG2-HOOK: group files link

@@ -95,7 +95,7 @@ private func composer02Groups() async {
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphGroupsService(readToken: { "r" }, writeToken: { "w" }, session: URLSession(configuration: cfg))
+    let svc = GraphGroupsService(readToken: { "r" }, writeToken: { "w" }, session: URLSession(configuration: cfg), labelScope: .none)
     do {
         let id = try await svc.groupId(forMail: "team@contoso.example")
         let q = MailStub.log.first?.query.removingPercentEncoding ?? ""

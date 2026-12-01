@@ -10,7 +10,7 @@ func runReaderGraphTests() async {
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
     let session = URLSession(configuration: cfg)
-    let svc = GraphMailService(token: { "t" }, session: session)
+    let svc = GraphMailService(token: { "t" }, session: session, labelScope: .none)
     func json(_ d: Data?) -> [String: Any] { (d.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:] }
 
     let invite = #"""

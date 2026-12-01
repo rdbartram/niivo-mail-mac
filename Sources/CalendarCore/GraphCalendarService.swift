@@ -25,13 +25,12 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
     private let beta = URL(string: "https://graph.microsoft.com/beta")!
     /// Mailboxes where the user is a delegate (configured — Graph has no "list my delegations" API).
     private let delegatedMailboxes: [String]
-    /// ACCOUNTS-HOOK: owning account's tenant for label parsing (docs/ACCOUNTS.md A9); nil = default-account shim.
-    public let accountTenant: String?
-    var labelTenant: String? { MIPMetadata.tenant(forAccount: accountTenant) }
+    /// ACCOUNTS-HOOK: owning account's tenant for label parsing (docs/ACCOUNTS.md A9). Required, no fallback.
+    public let labelScope: LabelScope
 
     public init(token: @escaping TokenProvider, delegatedMailboxes: [String] = [], session: URLSession = .shared,
-                scopedToken: ScopedTokenProvider? = nil, accountTenant: String? = nil) {
-        self.accountTenant = accountTenant?.lowercased()
+                scopedToken: ScopedTokenProvider? = nil, labelScope: LabelScope) {
+        self.labelScope = labelScope
         self.token = token
         self.scopedToken = scopedToken
         self.delegatedMailboxes = delegatedMailboxes
@@ -169,7 +168,7 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
                 // VERIFIED against a real tenant: calendarView/delta also returns seriesMaster items (alongside
                 // occurrences). The master's start/end is the first instance, so storing it would duplicate a slot.
                 if e.type == "seriesMaster" { continue }
-                if let ev = e.toModel(calendarId: cal.id, tenant: labelTenant) { upserts.append(ev) }
+                if let ev = e.toModel(calendarId: cal.id, scope: labelScope) { upserts.append(ev) }
             }
             if let n = page.nextLink, let u = URL(string: n) { next = u; continue }
             // Labels for changed items (delta can't $expand).
@@ -190,7 +189,7 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
         var events: [CalendarEvent] = []
         while true {
             let page: GPage<GEvent> = try await get(next, prefer: [#"outlook.timezone="UTC""#])
-            events += page.value.compactMap { $0.toModel(calendarId: cal.id, tenant: labelTenant) }
+            events += page.value.compactMap { $0.toModel(calendarId: cal.id, scope: labelScope) }
             guard let n = page.nextLink, let u = URL(string: n) else { break }
             next = u
         }
@@ -210,7 +209,7 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
             let resp: GBatchResponse = try await send(base.appending(path: "$batch"), method: "POST", body: body)
             for r in resp.responses where r.status == 200 {
                 guard let e = r.body, let raw = e.singleValueExtendedProperties?.first?.value,
-                      let label = MIPMetadata.activeLabelId(in: raw, homeTenant: labelTenant) else { continue }
+                      let label = MIPMetadata.activeLabelId(in: raw, scope: labelScope) else { continue }
                 out[e.id] = label
             }
         }
@@ -265,7 +264,7 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
                 e = try await send(url, method: "POST", body: plain, headers: prefer)
             }
         }
-        guard let model = e.toModel(calendarId: calendar.id, tenant: labelTenant) else { throw ServiceError.http(500, "bad event") }
+        guard let model = e.toModel(calendarId: calendar.id, scope: labelScope) else { throw ServiceError.http(500, "bad event") }
         return model
     }
 
@@ -299,7 +298,7 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
     public func fetch(calendar: CalendarInfo, eventId: String) async throws -> CalendarEvent {
         let url = itemURL(calendar, eventId)
         let e: GEvent = try await get(url, prefer: [#"outlook.timezone="UTC""#])
-        guard let model = e.toModel(calendarId: calendar.id, tenant: labelTenant) else { throw ServiceError.http(500, "bad event") }
+        guard let model = e.toModel(calendarId: calendar.id, scope: labelScope) else { throw ServiceError.http(500, "bad event") }
         return model
     }
 
@@ -311,7 +310,7 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
         // UNVERIFIED: weak ETag built from changeKey. Confirm a stale value yields 412 against a real mailbox.
         if let ifMatch { headers["If-Match"] = #"W/""# + ifMatch + #"""# }
         let e: GEvent = try await send(url, method: "PATCH", body: patch, headers: headers)
-        guard let model = e.toModel(calendarId: calendar.id, tenant: labelTenant) else { throw ServiceError.http(500, "bad event") }
+        guard let model = e.toModel(calendarId: calendar.id, scope: labelScope) else { throw ServiceError.http(500, "bad event") }
         return model
     }
 
@@ -459,7 +458,9 @@ public enum MIPMetadata {
     /// UNVERIFIED for calendar items: confirmed only for mail; verify against a labelled meeting in a tenant.
     public static let extendedPropertyId = "String {00020386-0000-0000-C000-000000000046} Name msip_labels"
 
-    /// The signed-in tenant (from the MSAL home account id `<oid>.<tid>`). Set once at sign-in.
+    /// The signed-in tenant (from the MSAL home account id `<oid>.<tid>`). Set once at sign-in (AppModel.goLive).
+    /// MULTI-ACCOUNT-PLAN step 1: write-only — no label is parsed against it any more; every parser takes an explicit
+    /// `LabelScope`. Kept as the A9 compatibility value until the plan removes it.
     public static var homeTenantId: String? {
         get { tenantLock.withLock { _homeTenant } }
         set { tenantLock.withLock { _homeTenant = newValue?.lowercased() } }
@@ -472,8 +473,8 @@ public enum MIPMetadata {
     /// GUIDs are meaningless here, so like Outlook they are ignored instead of showing as an unknown (restricted)
     /// label (found live 2026-11-19). Labels without a SiteId, or when the home tenant isn't known yet, count as ours.
     /// Encryption is detected separately from the content, so ignoring a foreign label never hides protection.
-    public static func activeLabelId(in raw: String, homeTenant: String? = homeTenantId) -> String? {
-        read(raw, homeTenant: homeTenant).labelId   // LabelProvenance.swift
+    public static func activeLabelId(in raw: String, scope: LabelScope) -> String? {
+        read(raw, scope: scope).labelId   // LabelProvenance.swift
     }
 }
 
@@ -573,7 +574,7 @@ struct GEvent: Decodable {
              categories, responseStatus, allowNewTimeProposals, removed = "@removed"
     }
 
-    func toModel(calendarId: String, tenant: String? = MIPMetadata.homeTenantId) -> CalendarEvent? {
+    func toModel(calendarId: String, scope: LabelScope) -> CalendarEvent? {
         let allDay = isAllDay ?? false
         guard let s = start.flatMap({ GraphTime.parse($0.dateTime, allDay: allDay) }),
               let e = end.flatMap({ GraphTime.parse($0.dateTime, allDay: allDay) }) else { return nil }
@@ -586,7 +587,7 @@ struct GEvent: Decodable {
                                                          type: $0.type.flatMap { $0 == "required" ? nil : $0 }) },
             bodyPreview: bodyPreview, showAs: ShowAs(rawValue: showAs ?? "") ?? .unknown,
             legacySensitivity: LegacySensitivity(rawValue: sensitivity ?? "") ?? .normal,
-            labelId: singleValueExtendedProperties?.first?.value.flatMap { MIPMetadata.activeLabelId(in: $0, homeTenant: tenant) },
+            labelId: singleValueExtendedProperties?.first?.value.flatMap { MIPMetadata.activeLabelId(in: $0, scope: scope) },
             changeKey: changeKey, isCancelled: isCancelled ?? false,
             onlineMeetingURL: MeetingLink.extract(joinUrl: onlineMeeting?.joinUrl,
                                                   location: location?.displayName, body: body?.content),

@@ -104,6 +104,21 @@ focused account until step 1 removes its readers.
 1. **Remove the label-tenant default:** no defaults in LabelProvenance (`LabelScope { tenant(String), none }`),
    GraphCalendarService, GraphMailService, Accounts:277, groups service, PurviewLabelPolicy:147, MailModel:432,
    OfficeTools/Backend:157. Test T1.
+   **Done 2026-12-01** (`feat/0.3-accounts-step1`). `LabelScope { tenant(String), none }` is a required parameter of
+   `MIPMetadata.read` / `activeLabelId`, both `toModel`s, the batch parsers, the group-post parser, `EMLReader.read/parse`,
+   and the `labelScope:` init argument of `GraphMailService` / `GraphCalendarService` / `GraphGroupsService` (no defaults,
+   so a forgotten site fails to compile). `.none` keeps the first enabled label (`tenantUnknown`), so it reads as an
+   unknown label, never unlabelled. Deviations: (a) the global is **not deleted**: it stays as a write-only value set in
+   `AppModel.goLive` (A9 names it as the shim; zero readers in production code), deletable in step 2;
+   (b) `MIPMetadata.tenant(forAccount:)` (Accounts:277) was replaced by `LabelScope(account:)` with no fallback;
+   (c) extra sites outside the list: `GraphMailService.labelFromProps` (unused, deleted), the batch parsers,
+   `EMLReader` (.eml viewer, now the signed-in tenant), `MailboxManager` groups service, the DEV token path in
+   AppModel (`.none`; the global was never set there) and `LiveWriteProbe` (tenant from the token);
+   (d) the Purview stamp SiteId now comes from `PurviewPolicy.shared.accountTenant` (set next to the global in goLive,
+   still a process-wide value — make it per account in step 3); (e) MailModel's one-time label-parse cache reset is
+   gated on its own `labelScope`, not the global; (f) OfficeMCP derives the scope with `Backend.labelScope(tokenFile:)`.
+   T1 is in `Accounts03Tests.swift` (A vs B, fail direction at policy level, global-is-ignored regression, OfficeMCP
+   token, fixture labels resolve).
 2. **Extract `AccountSession` + `SessionHub`** (still one live session); MailModel `attach(session:)`; Auth reports via
    `onSession`; AppLifecycle per account. **CAE merge point.**
 3. **Concurrent sessions + per-account policy:** `TrustCore/TenantPolicies.swift`, `TrustModel.policies`,

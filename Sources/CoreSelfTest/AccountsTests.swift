@@ -60,26 +60,23 @@ func runAccountsTests() async {
     // 3. Per-account label provenance: same label GUID is ours in A, foreign in B.
     let guid = "c0ffee00-0000-4000-8000-000000000001"
     let hdrA = "MSIP_Label_\(guid)_Enabled=true; MSIP_Label_\(guid)_SiteId=\(tA)"
-    check(MIPMetadata.read(hdrA, homeTenant: MIPMetadata.tenant(forAccount: a.tenantId)).origin == .home, "A's label is ours in A")
-    check(MIPMetadata.read(hdrA, homeTenant: MIPMetadata.tenant(forAccount: b.tenantId)).origin == .foreign
-          && MIPMetadata.read(hdrA, homeTenant: b.tenantId).labelId == nil, "the same label is foreign in B")
-    // Service level: the global shim says A; B's Graph service still parses B's label as B's own.
-    let savedHome = MIPMetadata.homeTenantId
-    MIPMetadata.homeTenantId = tA
+    check(MIPMetadata.read(hdrA, scope: LabelScope(account: a)).origin == .home, "A's label is ours in A")
+    check(MIPMetadata.read(hdrA, scope: LabelScope(account: b)).origin == .foreign
+          && MIPMetadata.read(hdrA, scope: LabelScope(b.tenantId)).labelId == nil, "the same label is foreign in B")
+    // Service level: each account's service parses against its own tenant (no process-wide default since step 1).
     let hdrB = "MSIP_Label_\(guid)_Enabled=true; MSIP_Label_\(guid)_SiteId=\(tB)"
     GraphStub.handler = { _ in
         (200, #"{"id":"m1","subject":"s","receivedDateTime":"2026-11-20T08:00:00Z","parentFolderId":"inbox","conversationId":"c1","singleValueExtendedProperties":[{"id":"String {00020386-0000-0000-C000-000000000046} Name msip_labels","value":"\#(hdrB)"}]}"#)
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [GraphStub.self]
-    let svcB = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), accountTenant: tB)
-    let svcDefault = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+    let svcB = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: LabelScope(account: b))
+    let svcA = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: LabelScope(account: a))
     let mB = try? await svcB.message(id: "m1", mailbox: "me")
-    let mShim = try? await svcDefault.message(id: "m1", mailbox: "me")
-    check(mB?.labelId == guid && mB?.labelOrigin == .home, "B's service reads B's label as B's own while the shim says A")
-    check(mShim != nil && mShim?.labelId == nil, "the default-account shim (A) treats B's label as foreign")
+    let mA = try? await svcA.message(id: "m1", mailbox: "me")
+    check(mB?.labelId == guid && mB?.labelOrigin == .home, "B's service reads B's label as B's own")
+    check(mA != nil && mA?.labelId == nil && mA?.labelOrigin == .foreign, "A's service treats B's label as foreign")
     GraphStub.handler = nil
-    MIPMetadata.homeTenantId = savedHome
 
     // 4. Store isolation: writes for A never land in B.
     let dir = FileManager.default.temporaryDirectory.appending(path: "acct-\(UUID().uuidString)", directoryHint: .isDirectory)

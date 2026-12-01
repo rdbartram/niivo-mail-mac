@@ -189,15 +189,16 @@ public enum EMLReader {
         }
     }
 
-    /// Reads a file (call off the main thread). The size is checked before reading.
-    public static func read(url: URL) throws -> EMLDocument {
+    /// Reads a file (call off the main thread). The size is checked before reading. `scope`: the tenant the file's
+    /// msip_labels are read against (the signed-in account's; `.none` fails closed).
+    public static func read(url: URL, scope: LabelScope) throws -> EMLDocument {
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         if size > maxBytes { throw ReadError.tooLarge }
         guard let data = try? Data(contentsOf: url, options: .uncached) else { throw ReadError.unreadable }
-        return try parse(data)
+        return try parse(data, scope: scope)
     }
 
-    public static func parse(_ data: Data) throws -> EMLDocument {
+    public static func parse(_ data: Data, scope: LabelScope) throws -> EMLDocument {
         if data.count > maxBytes { throw ReadError.tooLarge }
         if data.isEmpty { throw ReadError.empty }
         let root = try MIME.parse(data)
@@ -210,7 +211,7 @@ public enum EMLReader {
         return EMLDocument(subject: h("subject"), from: h("from"), to: h("to"), cc: h("cc"), date: displayDate(root.header("date")),
                            html: encrypted ? nil : walker.html, text: encrypted ? nil : walker.text,
                            attachments: walker.attachments, inlineParts: encrypted ? [:] : root.inlineParts(),
-                           label: MIPMetadata.read(root.header("msip_labels")), isEncrypted: encrypted,
+                           label: MIPMetadata.read(root.header("msip_labels"), scope: scope), isEncrypted: encrypted,
                            isSigned: root.type == "multipart/signed")
     }
 

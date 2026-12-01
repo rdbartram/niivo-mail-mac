@@ -23,12 +23,12 @@ extension GraphMailService: BodyTextSource {
              "headers": ["Prefer": Self.bodyTextPrefer]]
         }
         let resp: GMBodyBatch = try await send(url("$batch"), method: "POST", mailbox: mailbox, json: ["requests": reqs])
-        let out = Self.parseBodyBatch(resp, ids: Array(ids.prefix(BodyPrefetcher.batchSize)), tenant: labelTenant)
+        let out = Self.parseBodyBatch(resp, ids: Array(ids.prefix(BodyPrefetcher.batchSize)), scope: labelScope)
         if let w = out.retryAfter { throttle?.record(mailbox: mailbox, retryAfter: w) }   // the sync cadence backs off too
         return out
     }
 
-    static func parseBodyBatch(_ resp: GMBodyBatch, ids: [String], tenant: String?) -> BodyTextBatch {
+    static func parseBodyBatch(_ resp: GMBodyBatch, ids: [String], scope: LabelScope) -> BodyTextBatch {
         var out = BodyTextBatch()
         for r in resp.responses {
             guard let i = Int(r.id), i >= 0, i < ids.count else { continue }
@@ -39,7 +39,7 @@ extension GraphMailService: BodyTextSource {
                 let probe = GMMessage(id: id, singleValueExtendedProperties: b.singleValueExtendedProperties ?? [])
                 out.bodies[id] = FetchedBodyText(text: b.uniqueBody?.content ?? "",
                                                  isText: (b.uniqueBody?.contentType ?? "text").lowercased() == "text",
-                                                 labelId: probe.labelReading(tenant: tenant).labelId, isPrivate: probe.privateFromProps)
+                                                 labelId: probe.labelReading(scope: scope).labelId, isPrivate: probe.privateFromProps)
             case 429, 503, 504:
                 out.throttled.append(id)
                 let h = r.headers?.first { $0.key.lowercased() == "retry-after" }?.value

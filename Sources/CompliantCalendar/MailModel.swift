@@ -154,6 +154,8 @@ final class MailModel {
     private(set) var sync: MailSync?
     private(set) var store: MailStore?
     private var fixtures: FixtureMailService?
+    /// Tenant this mailbox's labels are read against (set by startLive; `.none` in fixture mode). MULTI-ACCOUNT-PLAN step 1.
+    private(set) var labelScope: LabelScope = .none
     private(set) var me: EmailAddress?
     private(set) var mailboxes: [String] = ["me"]
     private(set) var folders: [String: [MailFolder]] = [:]
@@ -346,13 +348,14 @@ final class MailModel {
     /// `keys` comes from the SE-backed `CacheKeyring` (payload key + blind-index key; `fresh` → the old file is garbage).
     func startLive(compliance: CachedLabelPolicyEngine, token: @escaping GraphMailService.TokenProvider, account: String,
                    keys: () throws -> (cache: SymmetricKey, index: SymmetricKey, fresh: Bool),
-                   shared: [String], delegated: [String], maxWindowDays: Int, tenant: String? = nil) async {
+                   shared: [String], delegated: [String], maxWindowDays: Int, labelScope: LabelScope) async {
         guard phase == .notStarted else { return }
         phase = .starting
         self.compliance = compliance
         self.maxWindowDays = maxWindowDays
+        self.labelScope = labelScope
         let throttle = ThrottleMonitor()
-        let svc = GraphMailService(token: token, throttle: throttle, accountTenant: tenant)   // ACCOUNTS-HOOK
+        let svc = GraphMailService(token: token, throttle: throttle, labelScope: labelScope)   // ACCOUNTS-HOOK
         Organise02.shared.searchService = svc   // ORG02: search folders
         let meAddr: EmailAddress
         do { meAddr = try await svc.me() } catch {
@@ -429,7 +432,7 @@ final class MailModel {
             try? store.resetHeaders(); try? store.setValue("1", for: "epochFix"); try? store.setValue("2", for: "labelParse")
             FileHandle.standardError.write(Data("[Mail] epoch-date repair: header cache refreshed\n".utf8))
         }
-        if fixtures == nil, (try? store.value(for: "labelParse")) ?? nil != "2", MIPMetadata.homeTenantId != nil,
+        if fixtures == nil, (try? store.value(for: "labelParse")) ?? nil != "2", labelScope != .none,
            (try? store.outbox().isEmpty) == true {
             try? store.resetHeaders()
             try? store.setValue("2", for: "labelParse")
