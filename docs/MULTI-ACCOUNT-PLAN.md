@@ -68,7 +68,7 @@ GraphCalendarService.swift, CoreSelfTest/main.swift.
   Partial.
 
 ## 4. Cross-account rules
-- **Policy per tenant:** `TenantPolicySource.load(forTenant:)` — the same signed document format, keyed by tenant
+- **Policy per tenant (owner decision 2026-12-01: one signed file per tenant, same format, keyed by tenant id; a tenant with no file gets the shipped strict default):** `TenantPolicySource.load(forTenant:)` — the same signed document format, keyed by tenant
   (managed prefs dict or `trust-policy.<tid>.json(.sig)`), verified against that tenant's pinned keys, anti-rollback
   per tenant; none → today's single device document; not loaded → `AccountPolicies.fallback` (never looser).
   *(Owner to confirm the keyed format before step 3.)*
