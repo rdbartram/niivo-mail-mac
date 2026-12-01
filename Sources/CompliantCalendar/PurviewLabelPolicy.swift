@@ -118,6 +118,14 @@ final class PurviewPolicy {
         return pick.id
     }
 
+    /// MULTI-ACCOUNT step 5: a draft of a non-focused account. Its baseline is the floor; no policy default (these
+    /// settings are the focused tenant's).
+    func initialBaseline(floor: String?, composerId: UUID) -> String? {
+        let s = ComposerLabelState(); s.baseline = floor; s.isDefault = false
+        states[composerId] = s
+        return floor
+    }
+
     /// PURVIEW-HOOK from ComposerState.setLabel: the user picked a label (Privileged from now on).
     func labelPicked(_ c: ComposerState) {
         let s = state(c); s.isDefault = false; s.setAt = Date()
@@ -147,6 +155,10 @@ final class PurviewPolicy {
     func header(for c: ComposerState) -> String? {
         guard let id = c.labelId, !Self.stampDisabled else { return nil }
         let s = state(c)
+        if let own = c.stampTenant {   // MULTI-ACCOUNT step 5: the draft account's own tenant, no fallback to the focused one
+            guard let tenant = own() else { return nil }
+            return LabelMetadata.build(labelId: id, tenantId: tenant, privileged: !s.isDefault, setDate: s.setAt)?.headerValue
+        }
         return Self.header(labelId: id, privileged: !s.isDefault, setAt: s.setAt, settings: settings, tenant: accountTenant)
     }
 
@@ -210,7 +222,7 @@ struct PurviewComposerNotices: View {
     var composer: ComposerState
     var body: some View {
         let policy = PurviewPolicy.shared
-        let tree = app.mail.compliance.labelTree()
+        let tree = app.mail.composeEngine(composer).labelTree()   // MULTI-ACCOUNT step 5
         let s = policy.state(composer)
         @Bindable var st = s
         VStack(alignment: .leading, spacing: 6) {

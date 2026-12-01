@@ -1,6 +1,7 @@
 import Foundation
 import CalendarCore
 import TrustCore
+import MailCore
 import AccountSessions
 @preconcurrency import MSAL
 
@@ -77,6 +78,16 @@ extension AppModel {
     /// strictest across them, A4) and the registry's tenants for the home-tenant rule (TenantPolicySource.homeTenant).
     func wireTenantPolicies() {
         AllInboxesModel.shared.app = self   // MULTI-ACCOUNT step 4: rows resolve their own session through the hub
+        // MULTI-ACCOUNT step 5: composers resolve their account (and the forward gate its policies) through these.
+        mail.hub = sessions
+        mail.accountOf = { [weak self] id in self?.accounts.accounts.first { $0.id == id } }
+        mail.accountOrder = { [weak self] in self?.accounts.accounts ?? [] }
+        mail.defaultAccountId = { [weak self] in self?.accounts.registry.defaultAccountId }
+        mail.forwardPolicyOf = { [weak self] id in
+            guard let self, self.accounts.accounts.contains(where: { $0.id == id }) else { return nil }
+            let p = self.trust.effectivePolicy(forAccount: id)
+            return ForwardPolicy(allowCopyOut: p.allowCopyOut, allowAttachmentsDownload: p.allowAttachmentsDownload)
+        }
         trust.sessionTenants = { [weak self] in
             guard let self else { return (nil, []) }
             let focused: String?? = self.sessions.focused.map { $0.state.tenantId }
@@ -84,6 +95,8 @@ extension AppModel {
             let visible = VisibleAccounts.of(focused: self.sessions.focusedId,
                                              windows: MessageWindows.shared.readers.values.map(\.accountId)
                                                  + self.mail.windowComposers.map(\.accountId)
+                                                 // step 5: every open draft's account and its original's account
+                                                 + self.mail.openComposers.flatMap { [$0.accountId, $0.sourceAccountId] }
                                                  // MULTI-ACCOUNT step 4: All Inboxes puts every listed account's rows in the main window.
                                                  + (AllInboxesModel.shared.isActive(self.mail) ? AllInboxesModel.shared.shownAccounts : []))
             return (focused, visible.filter { self.sessions.isOpen($0) }.map { Account.tenant(fromHomeAccountId: $0) })

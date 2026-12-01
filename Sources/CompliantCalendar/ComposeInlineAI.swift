@@ -449,12 +449,13 @@ struct ComposerFooter: View {
     /// Send ▾ as one split control: Send (⌘↩) and the send-later presets.
     private func sendButton(_ c: ComposerState, working: Bool) -> some View {
         let mail = app.mail
-        let enabled = ComposeLayout.sendEnabled(aiWorking: working)
+        let gated = mail.sendDisabledByGate(c)   // MULTI-ACCOUNT step 5: the forward gate blocks / a label is required
+        let enabled = ComposeLayout.sendEnabled(aiWorking: working) && !gated
         return HStack(spacing: 0) {
             Button { mail.send(c) } label: { NLabel(L("Send"), systemImage: "paperplane.fill") }
                 .nvButton(skin, .primary).keyboardShortcut(.return, modifiers: .command)
                 .disabled(!enabled)
-                .help(enabled ? L("Send (⌘↩) — 10 seconds to undo") : L("AI is still working on this draft. Wait for it or cancel it"))
+                .help(gated ? L("This From can't send this message — see the notice above") : enabled ? L("Send (⌘↩) — 10 seconds to undo") : L("AI is still working on this draft. Wait for it or cancel it"))
             Menu {
                 ForEach(TimePreset.sendLater, id: \.title) { p in
                     Button(p.title + " — " + A11yPrefs.shared.regional.dateTime(p.date())) { mail.send(c, at: p.date()) }

@@ -14,14 +14,59 @@ extension AccountTagged: Equatable where Value: Equatable {}
 
 // MARK: Forwarding / replying from another tenant's account (A7)
 
+/// Why the forward gate stopped or warns. MailCore carries only the code and its arguments; the app turns it into text
+/// (`ForwardGateText`, CompliantCalendar) so no user-facing English lives here (MULTI-ACCOUNT-PLAN step 5).
+public enum ForwardGateCode: String, Sendable, Codable, CaseIterable {
+    /// Block: encrypted content (rpmsg wrapper, a foreign label that encrypts, or the protected-content path says so).
+    /// Args: source account, sending account.
+    case encrypted
+    /// Block: a sensitivity label that can't be resolved in the source tenant (labels not synced / id unknown).
+    /// Args: source account.
+    case labelUnresolved
+    /// Block: the source tenant's label applies protection. Args: label name, sending account.
+    case protectedLabel
+    /// Block: the source account's policy doesn't allow content to be copied out of it. Args: source, sending account.
+    case sourceCopyOutBlocked
+    /// Block: the source account's policy doesn't allow its attachments to leave the app. Args: source account.
+    case attachmentsBlocked
+    /// Block: the policy of one of the two accounts isn't loaded (fail closed). Args: that account.
+    case policyUnavailable
+    /// Confirm: labelled, unprotected content leaves its organisation. Args: label name, source, sending account.
+    case labelledLeavesTenant
+    /// Confirm: unlabelled content leaves its organisation (one acknowledgement per draft). Args: source, sending.
+    case leavesTenant
+}
+
+/// A gate outcome with its arguments (account titles, label names: tenant data, never localised).
+public struct ForwardGateReason: Equatable, Sendable, Hashable {
+    public var code: ForwardGateCode
+    public var args: [String]
+    public init(_ code: ForwardGateCode, _ args: [String]) { self.code = code; self.args = args }
+}
+
+/// The parts of an account's trust policy the forward gate reads (TrustCore's `TrustPolicy.allowCopyOut` /
+/// `allowAttachmentsDownload`; MailCore doesn't link TrustCore). nil at the call site = policy not loaded.
+public struct ForwardPolicy: Equatable, Sendable {
+    public var allowCopyOut: Bool
+    public var allowAttachmentsDownload: Bool
+    public init(allowCopyOut: Bool, allowAttachmentsDownload: Bool) {
+        self.allowCopyOut = allowCopyOut; self.allowAttachmentsDownload = allowAttachmentsDownload
+    }
+}
+
 public enum CrossAccountForward {
     public enum Verdict: Equatable, Sendable {
-        /// Same tenant, or nothing labelled: no prompt.
+        /// Same tenant, or nothing labelled: no label warning (T6).
         case allow
         /// Labelled without protection: allowed only after the user confirms this warning.
-        case confirm(warning: String)
-        /// Encrypted, or a label we can't resolve (fail closed): never.
-        case block(reason: String)
+        case confirm(ForwardGateReason)
+        /// Encrypted, a label we can't resolve, or a policy that forbids it (fail closed): never.
+        case block(ForwardGateReason)
+
+        public var isBlock: Bool { if case .block = self { true } else { false } }
+        public var reason: ForwardGateReason? {
+            switch self { case .allow: nil; case .confirm(let r), .block(let r): r }
+        }
     }
 
     /// Content that is encrypted: an rpmsg wrapper, or a foreign label whose metadata says it encrypts.
@@ -33,30 +78,81 @@ public enum CrossAccountForward {
     /// - Parameters:
     ///   - original: the message being forwarded / replied to (owned by `sourceAccount`).
     ///   - sourceTree: the source account's own label tree (labels are only ever resolved in their own tenant).
+    ///   - treeSynced: the source engine has synced its tenant's labels (false → a label can't be checked → block).
     ///   - sending: the account whose identity sends the draft.
     ///   - encrypted: extra signal from the protected-content path (decrypted body / licence present).
-    public static func evaluate(original: MailMessage, sourceAccount: Account, sourceTree: LabelTree,
-                                sending: Account, encrypted: Bool = false) -> Verdict {
-        let enc = encrypted || isEncrypted(original)
+    ///   - carriesAttachments: the original's attachments go with the draft (a forward).
+    ///   - sourcePolicy / sendingPolicy: each account's own trust policy; nil = not loaded → block. A policy only ever
+    ///     tightens the label verdict, never loosens it.
+    public static func evaluate(original: MailMessage, sourceAccount: Account, sourceTree: LabelTree, treeSynced: Bool,
+                                sending: Account, encrypted: Bool = false, carriesAttachments: Bool,
+                                sourcePolicy: ForwardPolicy?, sendingPolicy: ForwardPolicy?) -> Verdict {
         if sourceAccount.id == sending.id || sourceAccount.sameTenant(as: sending) {
             return .allow   // same organisation: the existing label floor (MailLabelFloor) applies as usual
         }
-        if enc {
-            return .block(reason: "This message is encrypted by \(sourceAccount.title)'s organisation. It can't be sent "
-                          + "from \(sending.title), which belongs to another organisation.")
+        guard let sp = sourcePolicy else { return .block(ForwardGateReason(.policyUnavailable, [sourceAccount.title])) }
+        guard sendingPolicy != nil else { return .block(ForwardGateReason(.policyUnavailable, [sending.title])) }
+        if !sp.allowCopyOut { return .block(ForwardGateReason(.sourceCopyOutBlocked, [sourceAccount.title, sending.title])) }
+        if encrypted || isEncrypted(original) {
+            return .block(ForwardGateReason(.encrypted, [sourceAccount.title, sending.title]))
         }
-        guard let id = original.labelId?.lowercased(), !id.isEmpty else { return .allow }
-        guard let label = sourceTree.label(id) else {
-            return .block(reason: "This message has a sensitivity label that can't be checked (labels not synced for "
-                          + "\(sourceAccount.title)). It can't be sent from another organisation's account.")
+        if original.labelOrigin == .tenantUnknown {   // parsed without a tenant: reads as unknown, never unlabelled
+            return .block(ForwardGateReason(.labelUnresolved, [sourceAccount.title]))
         }
-        if label.hasProtection {
-            return .block(reason: "“\(label.name)” protects this message. It can't be sent from \(sending.title), "
-                          + "which belongs to another organisation.")
+        var label: SensitivityLabel?
+        if let id = original.labelId?.lowercased(), !id.isEmpty {
+            guard treeSynced, let l = sourceTree.label(id) else {
+                return .block(ForwardGateReason(.labelUnresolved, [sourceAccount.title]))
+            }
+            if l.hasProtection { return .block(ForwardGateReason(.protectedLabel, [l.name, sending.title])) }
+            label = l
         }
-        return .confirm(warning: "This message is labelled “\(label.name)” by \(sourceAccount.title)'s organisation. "
-                        + "Sending it from \(sending.title) takes it outside that organisation, and the label won't "
-                        + "be applied there. Send anyway?")
+        // Attachments follow the message's verdict (they carry its label); the source policy may forbid copying them.
+        if carriesAttachments, original.hasAttachments || !original.attachments.isEmpty, !sp.allowAttachmentsDownload {
+            return .block(ForwardGateReason(.attachmentsBlocked, [sourceAccount.title]))
+        }
+        if let label { return .confirm(ForwardGateReason(.labelledLeavesTenant, [label.name, sourceAccount.title, sending.title])) }
+        return .allow
+    }
+
+    /// The draft-level decision: a block stops it; anything else that crosses tenants needs one acknowledgement per
+    /// (source, sending) pair — the label warning, or for unlabelled content the plain `leavesTenant` notice.
+    public struct Gate: Equatable, Sendable {
+        public var verdict: Verdict
+        public var crossTenant: Bool
+        /// The text the confirm sheet shows (nil = nothing to confirm).
+        public var confirmation: ForwardGateReason?
+        public var block: ForwardGateReason? { if case .block(let r) = verdict { r } else { nil } }
+        public init(verdict: Verdict, crossTenant: Bool, confirmation: ForwardGateReason?) {
+            self.verdict = verdict; self.crossTenant = crossTenant; self.confirmation = confirmation
+        }
+    }
+
+    public static func gate(_ verdict: Verdict, source: Account, sending: Account) -> Gate {
+        let cross = source.id != sending.id && !source.sameTenant(as: sending)
+        switch verdict {
+        case .block: return Gate(verdict: verdict, crossTenant: cross, confirmation: nil)
+        case .confirm(let r): return Gate(verdict: verdict, crossTenant: cross, confirmation: r)
+        case .allow:
+            return Gate(verdict: verdict, crossTenant: cross,
+                        confirmation: cross ? ForwardGateReason(.leavesTenant, [source.title, sending.title]) : nil)
+        }
+    }
+
+    /// The one decision every caller takes (From change, the move itself, Send): blocked → stop with the reason; a
+    /// confirmation not yet accepted → the sheet; otherwise go on. nil gate = nothing to gate.
+    public enum Step: Equatable, Sendable { case proceed, confirm(ForwardGateReason), blocked(ForwardGateReason) }
+    public static func step(_ gate: Gate?, accepted: (ForwardGateReason) -> Bool) -> Step {
+        guard let gate else { return .proceed }
+        if let b = gate.block { return .blocked(b) }
+        if let r = gate.confirmation, !accepted(r) { return .confirm(r) }
+        return .proceed
+    }
+
+    /// What one acceptance covers: this source account, this sending account, this verdict. A From change to another
+    /// account, or a tightened verdict at send, needs a new acceptance.
+    public static func acceptanceKey(source: String, sending: String, reason: ForwardGateReason) -> String {
+        ([source, sending, reason.code.rawValue] + reason.args).joined(separator: "\u{1E}")
     }
 }
 

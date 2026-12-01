@@ -284,7 +284,8 @@ struct MailTipsBanners: View {
         // Debounced: restarts on every recipient change and asks Exchange 0.7 s after the last one.
         .task(id: MailTipsRequest.addresses(composer.allRecipients)) {
             let addrs = MailTipsRequest.addresses(composer.allRecipients)
-            guard !addrs.isEmpty, let svc = hub.service else { hub.tips[composer.id] = []; return }
+            // MULTI-ACCOUNT step 5: the bound service is the focused account's; another account's draft gets no MailTips.
+            guard !addrs.isEmpty, app.mail.isFocusedDraft(composer), let svc = hub.service else { hub.tips[composer.id] = []; return }
             try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled else { return }
             if let t = try? await svc.mailTips(addrs, mailbox: "me"), !Task.isCancelled { hub.tips[composer.id] = t }

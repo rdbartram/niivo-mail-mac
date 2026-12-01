@@ -517,6 +517,28 @@
         }
       }
     },
+    "%1$@'s policy doesn't allow its content to be copied out, so it can't be sent from %2$@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Richtlinie von %1$@ erlaubt nicht, Inhalte herauszukopieren. Deshalb kann dies nicht von %2$@ gesendet werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La stratégie de %1$@ n'autorise pas la copie de son contenu : il ne peut pas être envoyé depuis %2$@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La policy di %1$@ non consente di copiarne il contenuto, quindi non può essere inviato da %2$@."
+          }
+        }
+      }
+    },
     "%1$@, %2$lld events": {
       "localizations": {
         "en": {
@@ -1327,6 +1349,28 @@
         }
       }
     },
+    "%@ isn't available right now.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist gerade nicht verfügbar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ n'est pas disponible pour le moment."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ non è disponibile al momento."
+          }
+        }
+      }
+    },
     "%@ left": {
       "localizations": {
         "de": {
@@ -1543,6 +1587,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ — l'organizzatore è stato informato"
+          }
+        }
+      }
+    },
+    "%@'s policy doesn't allow its attachments to leave the app, so they can't be forwarded from another organisation's account.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Richtlinie von %@ erlaubt nicht, dass Anhänge die App verlassen. Sie können nicht über das Konto einer anderen Organisation weitergeleitet werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La stratégie de %@ n'autorise pas ses pièces jointes à quitter l'app : elles ne peuvent pas être transférées depuis le compte d'une autre organisation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La policy di %@ non consente agli allegati di uscire dall'app, quindi non possono essere inoltrati dall'account di un'altra organizzazione."
           }
         }
       }
@@ -11977,6 +12043,28 @@
         }
       }
     },
+    "Cc:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cc:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cc :"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cc:"
+          }
+        }
+      }
+    },
     "Centre": {
       "localizations": {
         "de": {
@@ -12587,6 +12675,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scelga un'esportazione di firme e modelli niivo."
+          }
+        }
+      }
+    },
+    "Choose a sensitivity label of %@ — the previous label belongs to another organisation.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie eine Vertraulichkeitsbezeichnung von %@ – die bisherige gehört zu einer anderen Organisation."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez une étiquette de confidentialité de %@ : la précédente appartient à une autre organisation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli un'etichetta di riservatezza di %@: quella precedente appartiene a un'altra organizzazione."
           }
         }
       }
@@ -14977,6 +15087,50 @@
         }
       }
     },
+    "Couldn't copy the draft's attachments to %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Anhänge des Entwurfs konnten nicht nach %@ kopiert werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de copier les pièces jointes du brouillon vers %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile copiare gli allegati della bozza in %@."
+          }
+        }
+      }
+    },
+    "Couldn't copy the original's attachments from %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Anhänge des Originals konnten nicht aus %@ kopiert werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de copier les pièces jointes de l'original depuis %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile copiare gli allegati dell'originale da %@."
+          }
+        }
+      }
+    },
     "Couldn't copy the original's attachments.": {
       "localizations": {
         "de": {
@@ -15259,6 +15413,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossibile caricare il corpo del messaggio."
+          }
+        }
+      }
+    },
+    "Couldn't load the original message from %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die ursprüngliche Nachricht konnte nicht aus %@ geladen werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de charger le message d'origine depuis %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare il messaggio originale da %@."
           }
         }
       }
@@ -15677,6 +15853,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossibile salvare l'allegato"
+          }
+        }
+      }
+    },
+    "Couldn't save the draft in %1$@. It stays in %2$@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Entwurf konnte nicht in %1$@ gespeichert werden. Er bleibt in %2$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d'enregistrer le brouillon dans %1$@. Il reste dans %2$@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile salvare la bozza in %1$@. Resta in %2$@."
           }
         }
       }
@@ -17771,6 +17969,28 @@
         }
       }
     },
+    "Don't send": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht senden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne pas envoyer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non inviare"
+          }
+        }
+      }
+    },
     "Don't suggest": {
       "localizations": {
         "de": {
@@ -18251,6 +18471,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le bozze non sono state inviate"
+          }
+        }
+      }
+    },
+    "Drafts of %@ closed — the account is no longer available": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwürfe von %@ geschlossen – das Konto ist nicht mehr verfügbar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brouillons de %@ fermés : le compte n'est plus disponible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bozze di %@ chiuse: l'account non è più disponibile"
           }
         }
       }
@@ -22565,6 +22807,28 @@
         }
       }
     },
+    "From:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De :"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da:"
+          }
+        }
+      }
+    },
     "Germany (national)": {
       "localizations": {
         "de": {
@@ -25949,6 +26213,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tieni il testo IA come Suo (anche l'invio lo mantiene)"
+          }
+        }
+      }
+    },
+    "Keep the current From": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktuellen Absender behalten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Garder l'expéditeur actuel"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantieni il mittente attuale"
           }
         }
       }
@@ -46713,6 +46999,28 @@
         }
       }
     },
+    "Send anyway": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trotzdem senden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer quand même"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invia comunque"
+          }
+        }
+      }
+    },
     "Send as (shared mailbox)": {
       "localizations": {
         "de": {
@@ -46775,6 +47083,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Invio annullato — di nuovo nell'editor"
+          }
+        }
+      }
+    },
+    "Send from another organisation?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von einer anderen Organisation senden?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer depuis une autre organisation ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inviare da un'altra organizzazione?"
           }
         }
       }
@@ -46929,6 +47259,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mittente"
+          }
+        }
+      }
+    },
+    "Sending from %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senden von %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoi depuis %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invio da %@"
+          }
+        }
+      }
+    },
+    "Sending from %@…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird von %@ gesendet …"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoi depuis %@…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invio da %@…"
           }
         }
       }
@@ -47281,6 +47655,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Inviato senza la cronologia citata (Impostazioni Posta → Invia come → Risposte)."
+          }
+        }
+      }
+    },
+    "Sent:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gesendet:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyé :"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inviato:"
           }
         }
       }
@@ -50825,6 +51221,28 @@
         }
       }
     },
+    "Subject:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Betreff:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Objet :"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oggetto:"
+          }
+        }
+      }
+    },
     "Subscribe": {
       "localizations": {
         "de": {
@@ -53047,6 +53465,28 @@
         }
       }
     },
+    "The label was removed: it belongs to another organisation. Choose a label of %@ before sending.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Bezeichnung wurde entfernt: Sie gehört zu einer anderen Organisation. Wählen Sie vor dem Senden eine Bezeichnung von %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'étiquette a été retirée : elle appartient à une autre organisation. Choisissez une étiquette de %@ avant l'envoi."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'etichetta è stata rimossa: appartiene a un'altra organizzazione. Scegli un'etichetta di %@ prima dell'invio."
+          }
+        }
+      }
+    },
     "The message couldn't be attached.": {
       "localizations": {
         "de": {
@@ -53285,6 +53725,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "I destinatari ottengono l'accesso quando premi «Invia» (nessuna email aggiuntiva da Microsoft)."
+          }
+        }
+      }
+    },
+    "The policy of %@ isn't available, so this can't be sent across organisations.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Richtlinie von %@ ist nicht verfügbar. Deshalb kann dies nicht organisationsübergreifend gesendet werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La stratégie de %@ n'est pas disponible : l'envoi entre organisations est impossible."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La policy di %@ non è disponibile, quindi non è possibile inviare tra organizzazioni."
           }
         }
       }
@@ -53901,6 +54363,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Elaborazione…"
+          }
+        }
+      }
+    },
+    "This From can't send this message — see the notice above": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Absender kann diese Nachricht nicht senden – siehe Hinweis oben"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet expéditeur ne peut pas envoyer ce message : voir l'avis ci-dessus"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo mittente non può inviare il messaggio: vedi l'avviso sopra"
           }
         }
       }
@@ -54597,6 +55081,28 @@
         }
       }
     },
+    "This message belongs to %1$@'s organisation. Sending it from %2$@ takes it outside that organisation.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Nachricht gehört zur Organisation von %1$@. Wenn Sie sie von %2$@ senden, verlässt sie diese Organisation."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce message appartient à l'organisation de %1$@. L'envoyer depuis %2$@ le fait sortir de cette organisation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo messaggio appartiene all'organizzazione di %1$@. Inviarlo da %2$@ lo porta fuori da quell'organizzazione."
+          }
+        }
+      }
+    },
     "This message can't be shown.": {
       "localizations": {
         "de": {
@@ -54615,6 +55121,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Questo messaggio non può essere mostrato."
+          }
+        }
+      }
+    },
+    "This message has a sensitivity label that can't be checked (labels not synced for %@). It can't be sent from another organisation's account.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Nachricht hat eine Vertraulichkeitsbezeichnung, die nicht geprüft werden kann (Bezeichnungen für %@ nicht synchronisiert). Sie kann nicht vom Konto einer anderen Organisation gesendet werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce message porte une étiquette de confidentialité impossible à vérifier (étiquettes non synchronisées pour %@). Il ne peut pas être envoyé depuis le compte d'une autre organisation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo messaggio ha un'etichetta di riservatezza che non può essere verificata (etichette non sincronizzate per %@). Non può essere inviato dall'account di un'altra organizzazione."
+          }
+        }
+      }
+    },
+    "This message is encrypted by %1$@'s organisation. It can't be sent from %2$@, which belongs to another organisation.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Nachricht ist von der Organisation von %1$@ verschlüsselt. Sie kann nicht von %2$@ gesendet werden, das zu einer anderen Organisation gehört."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce message est chiffré par l'organisation de %1$@. Il ne peut pas être envoyé depuis %2$@, qui appartient à une autre organisation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo messaggio è crittografato dall'organizzazione di %1$@. Non può essere inviato da %2$@, che appartiene a un'altra organizzazione."
           }
         }
       }
@@ -54735,6 +55285,28 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "This message is labelled “%1$@” by %2$@'s organisation. Sending it from %3$@ takes it outside that organisation, and the label won't be applied there.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Nachricht ist von der Organisation von %2$@ mit «%1$@» bezeichnet. Wenn Sie sie von %3$@ senden, verlässt sie diese Organisation, und die Bezeichnung wird dort nicht angewendet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce message est étiqueté « %1$@ » par l'organisation de %2$@. L'envoyer depuis %3$@ le fait sortir de cette organisation, et l'étiquette n'y sera pas appliquée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo messaggio è etichettato «%1$@» dall'organizzazione di %2$@. Inviarlo da %3$@ lo porta fuori da quell'organizzazione e l'etichetta non verrà applicata."
           }
         }
       }
@@ -55373,6 +55945,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "A Lei"
+          }
+        }
+      }
+    },
+    "To:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À :"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A:"
           }
         }
       }
@@ -57265,6 +57859,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Usa la Scrivania"
+          }
+        }
+      }
+    },
+    "Use this From": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diesen Absender verwenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser cet expéditeur"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa questo mittente"
           }
         }
       }
@@ -63177,6 +63793,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "«%1$@» è un gruppo, non un'etichetta di riservatezza. Scelga una delle sue sottoetichette; l'etichetta dell'originale «%2$@» viene mantenuta."
+          }
+        }
+      }
+    },
+    "“%1$@” protects this message. It can't be sent from %2$@, which belongs to another organisation.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%1$@» schützt diese Nachricht. Sie kann nicht von %2$@ gesendet werden, das zu einer anderen Organisation gehört."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %1$@ » protège ce message. Il ne peut pas être envoyé depuis %2$@, qui appartient à une autre organisation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%1$@» protegge questo messaggio. Non può essere inviato da %2$@, che appartiene a un'altra organizzazione."
           }
         }
       }
