@@ -128,7 +128,7 @@ We don't work around these errors. No retry loops, and no fallback to another te
 
 **Phase 1b is built** (docs/MULTI-ACCOUNT-PLAN.md §7 steps 1–6, branch `release/0.3-integration`). Self-tests only:
 `CoreSelfTest` `Accounts03Tests`, `Accounts03ConcurrentTests`, `TenantPolicyTests`, `Accounts04Tests`, `Accounts05Tests`,
-`Accounts06Tests` (T1–T12). **Nothing here is verified by hand with two real accounts yet** (docs/CLICK-THROUGH-0.3.md
+`Accounts06Tests` (plan §8 T1–T8, T10, T11; T9 and T12 have no test tagged with that name). **Nothing here is verified by hand with two real accounts yet** (docs/CLICK-THROUGH-0.3.md
 §Accounts).
 
 **Architecture (deviation from the 1a plan, "a `MailModel` and `SyncEngine` per account"):** not a `MailModel` and `SyncEngine` per account. Each

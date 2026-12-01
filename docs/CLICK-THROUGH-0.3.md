@@ -70,9 +70,9 @@ Tenant-behaviour items (Graph shapes, MailTips fields, delta, invite `$select`�
 - [ ] DE / FR / IT at 240 pt: no clipped section titles; perf on a real mailbox (`[Context] … ms=` and `context.build` in the log)
 
 ## Accounts (about 45 min, two accounts)
-Sign in to two accounts (account A = your own; account B = a second account, same tenant is enough for 1–10; another
-tenant for 11). Only self-tests have run on any of this. Numbering of the second-tenant items follows
-MULTI-ACCOUNT-PLAN §10.
+Sign in to two accounts (A = your own, B = a second one). The first two blocks need only a second account (same tenant
+is enough); the numbered items need an account in another tenant and follow MULTI-ACCOUNT-PLAN §10 (11 is extra).
+Only self-tests have run on any of this.
 
 **Before anything else**
 - [ ] ⌥⇧⌘1 / ⌥⇧⌘2 focus account 1 / 2 on a Swiss German and a French keyboard layout (Shift changes the digit key there); View → Account lists both with the shortcut
@@ -84,7 +84,7 @@ MULTI-ACCOUNT-PLAN §10.
 - [ ] Group context menu: Open This Account, Settings for This Account… (opens Settings with B's row expanded), Collapse, Sign Out… (= Remove, asks first)
 - [ ] Settings → Accounts: each row expands to status (open here / syncing in the background / locked / sign-in needed), shortcut, policy summary, delegate and shared mailboxes; Move Up / Down changes the sidebar order; colour change shows everywhere
 - [ ] Focus change keeps the other account syncing: send yourself a mail to B while A is focused; it arrives in B's group count, the dock badge (sum of both) and a notification with B's name as subtitle
-- [ ] Focus change with an open draft in A: the draft is saved and closed (toast), and is in A's Drafts on the server; A's standalone reader windows close
+- [ ] Focus change with an open draft in A: the draft is saved and closed, and is in A's Drafts on the server; A's standalone reader windows close
 - [ ] All Inboxes: rows of both accounts, newest first, each with its colour bar; scroll far enough to page; ↑ / ↓ / ↩ work in the list
 - [ ] All Inboxes: select rows of both accounts, archive, then ⌘Z once: both come back; delete / mark read / flag on a mixed selection
 - [ ] All Inboxes reader: plain body without remote or inline images; a private / protected / unknown-label mail shows "Open in Its Account"; snooze / categorise ask to open the message in its account
@@ -93,7 +93,7 @@ MULTI-ACCOUNT-PLAN §10.
 - [ ] Composer From picker: grouped by account; switch a new draft from A to B: it disappears from A's Drafts and appears in B's
 - [ ] Lock (or idle lock) and unlock: the focused account opens first, the other one after it; both groups show their folders again
 - [ ] AI (if on): select rows of both accounts in All Inboxes and start the agent or Ask: refused with "Select messages from one account"; start a summary, switch focus before it finishes: no result lands in the other account
-- [ ] Remove B: its group, rows and drafts go; A keeps running; B's files under Application Support are gone
+- [ ] Remove B: its group, rows and drafts go; A keeps running; B's store files are gone
 
 **Second tenant** (needs an account in another tenant)
 - [ ] 1 Add tenant B: consent, or the admin-consent link when B's admin hasn't consented
