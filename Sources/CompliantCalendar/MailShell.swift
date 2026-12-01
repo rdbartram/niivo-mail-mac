@@ -28,8 +28,7 @@ import MailCore
 
     /// Ids an action applies to: the marked set when more than one, else the selected message.
     func targets(_ mail: MailModel) -> [String] {
-        if marked.count > 1 { return mail.visibleRows.map(\.id).filter { marked.contains($0) } }
-        return mail.selectedMessageId.map { [$0] } ?? []
+        BulkSelection.targets(marked: marked, selected: mail.selectedMessageId, visible: mail.visibleRows.map(\.id))
     }
 
     /// Click with the current modifier keys: plain = select, ⌘ = toggle mark, ⇧ = range from the anchor.
@@ -67,9 +66,10 @@ import MailCore
     /// Bulk triage over the marked set (MailBulk.swift: one plan, one toast, one ⌘Z). Returns false when not a bulk case.
     /// Snooze / categorise / move open their pickers and keep the selection; the picker applies to every target.
     func bulk(_ cmd: MailCommand, mail: MailModel) -> Bool {
-        guard marked.count > 1 else { return false }
         let ids = targets(mail)
-        let msgs = mail.visibleRows.filter { marked.contains($0.id) }.map(\.message)
+        guard ids.count > 1 else { return false }
+        let set = Set(ids)
+        let msgs = mail.visibleRows.filter { set.contains($0.id) }.map(\.message)
         switch cmd {
         case .archive: mail.applyBulk(.archive, ids: ids)
         case .delete: mail.applyBulk(.delete, ids: ids)

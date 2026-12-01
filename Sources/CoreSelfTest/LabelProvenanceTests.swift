@@ -146,6 +146,14 @@ func runListLayoutTests() {
     check(ListDensity.allCases.allSatisfy { B.rowHeight($0, twoLine: true) > B.rowHeight($0) }, "two-line rows are taller, still fixed")
     check(ListDensity.allCases.allSatisfy { B.rowHeight($0) > 0 } && B.rowHeight(.compact) < B.rowHeight(.standard)
           && B.rowHeight(.standard) < B.rowHeight(.roomy), "one fixed height per density, increasing")
+    // 0.3: the default density is the comfortable one (13–14 pt sender + subject, snippet one step smaller).
+    let std = B.type(MailViewPreferences().density)
+    check(MailViewPreferences().density == .standard && (13...14).contains(std.sender) && (13...14).contains(std.subject)
+          && std.snippet < std.subject && std.meta < std.snippet, "default list type: body-size sender/subject, smaller snippet")
+    check(B.type(.compact).sender <= std.sender && std.sender <= B.type(.roomy).sender, "type scale grows with density")
+    check(ListDensity.allCases.allSatisfy { d in let ty = B.type(d); return B.rowHeight(d, twoLine: true) >= 2 * ty.sender * 1.2 + 3 + 10 },
+          "two-line row height fits both text lines plus padding")
+    check(B.rowHeight(.compact) == 30 && B.rowHeight(.compact, twoLine: true) == 46, "compact keeps its pre-0.3 height for those who chose it")
     check(!B.showsAvatar(.compact, clean: false, avatarsOn: true) && B.showsAvatar(.standard, clean: false, avatarsOn: true)
           && !B.showsAvatar(.standard, clean: true, avatarsOn: true) && !B.showsAvatar(.roomy, clean: false, avatarsOn: false),
           "avatars: not in compact or clean list, else as set")

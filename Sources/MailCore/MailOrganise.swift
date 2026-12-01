@@ -37,6 +37,26 @@ public struct BulkPlan: Sendable, Hashable {
     public var removesFromList: Bool
 }
 
+/// Which messages a list action (delete, archive, flag, mark read, move, snooze, categorise) applies to.
+/// Every entry point (keys, menus, toolbar, context menu) resolves through this, so a ⌘/⇧-click selection is never
+/// collapsed to the last-clicked row.
+public enum BulkSelection {
+    /// The marked ids still in the list (list order) when more than one remains, else the selected id.
+    /// Marks no longer in the list (folder switch, filter) don't count, so they can't swallow a single action.
+    public static func targets(marked: Set<String>, selected: String?, visible: [String]) -> [String] {
+        if marked.count > 1 {
+            let live = visible.filter { marked.contains($0) }
+            if live.count > 1 { return live }
+        }
+        return selected.map { [$0] } ?? []
+    }
+
+    /// True when an action takes the bulk path (one plan, one toast, one ⌘Z).
+    public static func isBulk(marked: Set<String>, selected: String?, visible: [String]) -> Bool {
+        targets(marked: marked, selected: selected, visible: visible).count > 1
+    }
+}
+
 public enum BulkPlanner {
     /// `folder(wellKnown, mailbox)` resolves Archive / Deleted Items for each target's own mailbox.
     public static func plan(_ op: BulkOp, targets: [BulkTarget],

@@ -948,6 +948,9 @@ final class MailModel {
     // MARK: Commands
 
     func run(_ cmd: MailCommand) {
+        // BULK: a ⌘/⇧-click selection wins for every caller (Mail menu, keys, reader-forwarded keys, toolbar), so
+        // delete / archive / flag / mark read never collapse to the last-clicked row. One plan, one toast, one ⌘Z.
+        if MailChrome.shared.bulk(cmd, mail: self) { return }
         if cmd.needsSelection && selectedRow == nil {
             if cmd == .open, let first = visibleRows.first { selectedMessageId = first.id }
             return

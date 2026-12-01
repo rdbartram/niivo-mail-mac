@@ -56,6 +56,26 @@ func organiseBulkTests() {
     let del = BulkPlanner.plan(.delete, targets: [BulkTarget(message: om("9", folder: "me-deleted"), mailbox: "me")], folder: wk)
     check(del.steps.isEmpty && del.skipped == 1, "delete skips messages already in Deleted Items")
     check(BulkPlanner.describe(.archive, count: 3) == "Archived 3 messages", "bulk toast text")
+
+    // Multi-selection resolver (every delete / archive / flag / read entry point goes through it).
+    let visible = ["1", "2", "3", "4", "5"]
+    check(BulkSelection.targets(marked: ["4", "2", "1"], selected: "4", visible: visible) == ["1", "2", "4"],
+          "multi-select: all marked ids, in list order, not just the last-clicked")
+    check(BulkSelection.targets(marked: [], selected: "3", visible: visible) == ["3"], "no marks: the selected message")
+    check(BulkSelection.targets(marked: ["3"], selected: "3", visible: visible) == ["3"], "one mark: the selected message")
+    check(BulkSelection.targets(marked: ["x", "y"], selected: "2", visible: visible) == ["2"]
+          && !BulkSelection.isBulk(marked: ["x", "y"], selected: "2", visible: visible),
+          "stale marks (not in the list) don't swallow a single action")
+    check(BulkSelection.targets(marked: ["1", "x"], selected: "1", visible: visible) == ["1"], "one live mark is a single action")
+    check(BulkSelection.targets(marked: [], selected: nil, visible: visible).isEmpty, "nothing selected: no targets")
+    check(BulkSelection.isBulk(marked: ["1", "5"], selected: "5", visible: visible), "two live marks take the bulk path")
+    let sel = BulkSelection.targets(marked: ["1", "2", "4"], selected: "4", visible: visible)
+    let byId = Dictionary(uniqueKeysWithValues: t.map { ($0.message.id, $0) })
+    let delAll = BulkPlanner.plan(.delete, targets: sel.compactMap { byId[$0] }, folder: wk)
+    check(delAll.steps.map(\.messageId) == ["1", "2", "4"] && delAll.steps.allSatisfy { $0.action == .delete } && delAll.removesFromList,
+          "multi-select delete plans one step per selected message")
+    let archSel = BulkPlanner.plan(.archive, targets: ["1", "3"].compactMap { byId[$0] }, folder: wk)
+    check(archSel.steps.map(\.messageId) == ["1"] && archSel.skipped == 1, "per-message gate kept: archive skips the one already archived")
 }
 
 @MainActor
