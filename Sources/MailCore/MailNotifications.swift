@@ -104,6 +104,22 @@ public enum MailNotificationText {
         return Text(title: sender, subtitle: subject, body: body, restricted: false)
     }
 
+    /// MULTI-ACCOUNT step 6 (T11): a new-mail notification of one account — judged by that account's own policy (A3:
+    /// `policy` is the posting account's, never the focused one's) and labelled with the account's name once more than
+    /// one is signed in (`accountTitle` nil otherwise). The account name is never content, so it shows on restricted
+    /// text too.
+    public static func render(_ m: MailMessage, policy p: ContentPolicy, mailboxTitle: String?, confirmed: Bool,
+                              accountTitle: String?) -> Text {
+        withAccount(compose(m, policy: p, mailboxTitle: mailboxTitle, confirmed: confirmed), accountTitle: accountTitle)
+    }
+
+    /// The account name first in the subtitle ("Contoso · Subject"); unchanged without one.
+    public static func withAccount(_ t: Text, accountTitle: String?) -> Text {
+        var t = t
+        t.subtitle = [accountTitle, t.subtitle.isEmpty ? nil : t.subtitle].compactMap { $0 }.joined(separator: " · ")
+        return t
+    }
+
     /// LIFECYCLE-HOOK: the app is locked. Nothing from the message, whatever its label (the lock exists to hide
     /// content); only the mailbox it arrived in.
     public static func locked(mailboxTitle: String?) -> Text {

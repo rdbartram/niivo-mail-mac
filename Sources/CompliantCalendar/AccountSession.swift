@@ -109,6 +109,7 @@ final class AccountSession: HubSession {
     /// Lock (app lock or this account's session lock): stores, engines, decrypted rights go; the session stays open.
     func suspend() {
         AllInboxesModel.shared.purge(accountId)   // MULTI-ACCOUNT step 4: this account's rows / reader leave mixed views
+        SidebarAccountsModel.shared.refresh()   // step 6: its sidebar group shows its state, not its folders
         AllInboxesModel.shared.app?.mail.dropComposers(ofAccount: accountId)   // step 5: its drafts leave the screen
         backgroundLoop?.cancel(); backgroundLoop = nil
         calendarSync = nil; calendarStore = nil

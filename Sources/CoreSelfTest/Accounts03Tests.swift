@@ -150,8 +150,8 @@ private func s2Body(_ path: String, _ signature: String) -> String {
     // Owner report 2026-12-01: an added account had no visible way to open it in the niivo skin.
     section("Accounts 0.3: an added account can be opened (sidebar picker, View → Account, Settings)")
     let views = s2Source("CompliantCalendar/AccountsViews.swift")
-    check(s2Source("CompliantCalendar/MailShell.swift").contains("SidebarAccountPicker()")
-          && s2Source("CompliantCalendar/MailViews.swift").contains("SidebarAccountsSwitcher()"),
+    check(s2Source("CompliantCalendar/MailShell.swift").contains("SidebarAccountsModel.shared.layout(app)")
+          && s2Source("CompliantCalendar/MailViews.swift").contains("SidebarAccountsModel.shared.layout(app)"),
           "both sidebars carry an account switcher")
     check(s2Source("CompliantCalendar/CompliantCalendarApp.swift").contains("AccountViewCommands(model: model)"),
           "View → Account lists the accounts whatever state Mail is in")

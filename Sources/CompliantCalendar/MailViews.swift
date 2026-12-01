@@ -236,30 +236,19 @@ struct MailSidebar: View {
 
     var body: some View {
         let mail = app.mail
+        let groups = SidebarAccountsModel.shared.layout(app)   // ACCOUNTS-HOOK step 6: account groups (SidebarAccountGroups.swift)
         List(selection: Bindable(mail).selectedFolderId) {
-            SidebarAccountsSwitcher()   // ACCOUNTS-HOOK: accounts as top-level groups (AccountsViews.swift)
-            TodaySidebarSection()   // TODAY-HOOK (TodayViews.swift)
-            FavouritesSidebarSection()   // ORG2-HOOK (MailOrg2Views.swift)
-            SmartViewsSidebarSection()   // SMART VIEWS + unified inbox (MailOrganiseViews.swift)
-            Org02SidebarSection()   // ORG02: Screener, Feed, Paper Trail, Search Folders (Organise02Views.swift)
-            ForEach(mail.mailboxes, id: \.self) { mb in
-                Section {
-                    MailboxErrorRow(mailbox: mb)   // MAILBOXES-HOOK
-                    if mail.mailboxManager.isCollapsed(mb) {
-                        EmptyView()
-                    } else if mail.openedMailboxes.contains(mb) || !(mail.folders[mb] ?? []).isEmpty {
-                        ForEach(mail.folderRows(mb)) { r in FolderRow(folder: r.folder, row: r).tag(Optional(r.id)).folderActions(r.folder, mail: mail) }
-                    } else {
-                        Button { Task { await mail.openMailbox(mb) } } label: {
-                            NLabel(L("Open mailbox"), systemImage: "tray.and.arrow.down", size: 13)
-                        }
-                        .buttonStyle(.borderless).foregroundStyle(.secondary)
-                        .help(L("Shared and delegated mailboxes sync on first open, or in the background when pinned"))
-                    }
-                } header: { MailboxHeader(mailbox: mb).contextMenu { MailboxContextMenu(mailbox: mb) } }
+            if groups.grouped {
+                if groups.showsAllInboxes { Section { AllInboxesSidebarRow() } }
+                ForEach(groups.groups) { g in
+                    // Another account's rows are untagged buttons: the selection binding only ever takes the focused
+                    // account's ids (a click focuses the account first, SidebarAccountsModel.open).
+                    Section { SidebarAccountRows(group: g) } header: { SidebarAccountHeader(group: g) }
+                    if g.showsLiveBlocks { liveSections(mail) }
+                }
+            } else {
+                liveSections(mail)
             }
-            AddMailboxRow()          // MAILBOXES-HOOK
-            GroupsSidebarSection()   // GROUPS-HOOK
         }
         .listStyle(.sidebar)
         .focused($focused)   // A11Y-HOOK: pane focus cycle
@@ -273,6 +262,7 @@ struct MailSidebar: View {
         .accessibilityLabel(L("Mailboxes and folders"))
         .folderDialogs()
         .addMailboxSheet()   // MAILBOXES-HOOK
+        .sidebarSignOutDialog()   // ACCOUNTS-HOOK step 6
         .scrollContentBackground(skin.brand ? .hidden : .automatic)
         .background(skin.brand ? skin.ground : .clear)
         .safeAreaInset(edge: .bottom) {
@@ -296,6 +286,32 @@ struct MailSidebar: View {
             .hairline(skin, edge: .top)
           }
         }
+    }
+
+    /// The focused account's sidebar sections (one account: the whole sidebar; several: below its group header).
+    @ViewBuilder private func liveSections(_ mail: MailModel) -> some View {
+        TodaySidebarSection()   // TODAY-HOOK (TodayViews.swift)
+        FavouritesSidebarSection()   // ORG2-HOOK (MailOrg2Views.swift)
+        SmartViewsSidebarSection()   // SMART VIEWS + unified inbox (MailOrganiseViews.swift)
+        Org02SidebarSection()   // ORG02: Screener, Feed, Paper Trail, Search Folders (Organise02Views.swift)
+        ForEach(mail.mailboxes, id: \.self) { mb in
+            Section {
+                MailboxErrorRow(mailbox: mb)   // MAILBOXES-HOOK
+                if mail.mailboxManager.isCollapsed(mb) {
+                    EmptyView()
+                } else if mail.openedMailboxes.contains(mb) || !(mail.folders[mb] ?? []).isEmpty {
+                    ForEach(mail.folderRows(mb)) { r in FolderRow(folder: r.folder, row: r).tag(Optional(r.id)).folderActions(r.folder, mail: mail) }
+                } else {
+                    Button { Task { await mail.openMailbox(mb) } } label: {
+                        NLabel(L("Open mailbox"), systemImage: "tray.and.arrow.down", size: 13)
+                    }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary)
+                    .help(L("Shared and delegated mailboxes sync on first open, or in the background when pinned"))
+                }
+            } header: { MailboxHeader(mailbox: mb).contextMenu { MailboxContextMenu(mailbox: mb) } }
+        }
+        AddMailboxRow()          // MAILBOXES-HOOK
+        GroupsSidebarSection()   // GROUPS-HOOK
     }
 }
 

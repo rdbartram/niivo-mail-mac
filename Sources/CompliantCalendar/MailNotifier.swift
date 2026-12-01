@@ -66,6 +66,8 @@ final class MailNotifier {
 
     func settings(_ mail: MailModel) -> MailNotificationSettings { mail.settings.notifications ?? MailNotificationSettings() }
     private func settings(_ src: Source) -> MailNotificationSettings { src.settings.notifications ?? MailNotificationSettings() }
+    /// The mailboxes whose Inbox counts towards an account's badge (and its sidebar header, step 6).
+    static func badgeMailboxes(_ s: MailSettings) -> [String] { (s.notifications ?? MailNotificationSettings()).mailboxes.sorted() }
 
     static func source(_ mail: MailModel) -> Source? {
         guard let store = mail.store else { return nil }
@@ -273,9 +275,8 @@ final class MailNotifier {
         let c = UNMutableNotificationContent()
         if let category { c.categoryIdentifier = category }   // LIFECYCLE-HOOK: singles only; summaries have no actions
         c.title = t.title
-        // Step 3: the account name as subtitle (plan §3 "Colour"), once more than one account is signed in.
-        let acct = accountTitle?()
-        let sub = [acct, t.subtitle.isEmpty ? nil : t.subtitle].compactMap { $0 }.joined(separator: " · ")
+        // Step 3: the account name as subtitle (plan §3 "Colour"), once more than one account is signed in (step 6: T11).
+        let sub = MailNotificationText.withAccount(t, accountTitle: accountTitle?()).subtitle
         if !sub.isEmpty { c.subtitle = sub }
         c.body = t.body
         // PLATFORM02-HOOK: only through the notification itself, so Focus decides (no own playback, no time-sensitive level).
@@ -366,10 +367,7 @@ final class MailNotifier {
         guard let src = source else { unreadCount = 0; MailBadge.shared.set(accountId, count: 0, dock: false); return }
         let s = override ?? settings(src)
         guard s.dockBadge || s.menuBarCount else { unreadCount = 0; MailBadge.shared.set(accountId, count: 0, dock: false); return }
-        var n = 0
-        for mb in s.mailboxes {
-            if let f = try? src.store.folder(wellKnown: .inbox, mailbox: mb) { n += (try? src.store.unreadCount(folderId: f.id)) ?? 0 }
-        }
+        let n = SidebarAccountGroups.inboxUnread(store: src.store, mailboxes: s.mailboxes.sorted())   // = the sidebar header (step 6)
         if unreadCount != n { unreadCount = n }
         MailBadge.shared.set(accountId, count: n, dock: s.dockBadge)   // LIFECYCLE-HOOK: summed across accounts
     }

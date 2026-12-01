@@ -11,20 +11,48 @@ public struct AIContextEvent: Sendable, Hashable {
 
 public struct AIContextInput: Sendable {
     public var me: EmailAddress
+    /// MULTI-ACCOUNT step 6 (A5): the account this request runs for. Every content part is tagged with the account it
+    /// came from and only the request's own account's parts reach the pack (`AIContextScope.filter`); with its AI off,
+    /// none do.
+    public let account: String
+    public let aiAllowed: Bool
     public var mailboxes: [String] = ["me"]
     public var now = Date()
     public var timeZone = TimeZone.current
     public var workingHours: String? = nil
-    /// Today's own events (caller passes only events from calendars the AI may see).
-    public var agenda: [AIContextEvent] = []
-    public var open: (message: MailMessage, mailbox: String)? = nil
-    /// Already gated (`PeopleHistory.compute(visible:)` with the same gate).
-    public var people: [PeopleHistory] = []
     public var folderName: String? = nil
-    public var draft: (text: String, labelId: String?)? = nil
+    private var openPart: [AccountTagged<OpenPart>] = []
+    private var draftPart: [AccountTagged<DraftPart>] = []
+    private var agendaParts: [AccountTagged<AIContextEvent>] = []
+    private var peopleParts: [AccountTagged<PeopleHistory>] = []
+    private var relatedParts: [AccountTagged<StoryMember>] = []
+    struct OpenPart: Sendable { var message: MailMessage; var mailbox: String }
+    struct DraftPart: Sendable { var text: String; var labelId: String? }
+
+    public init(me: EmailAddress, account: String, aiAllowed: Bool) { self.me = me; self.account = account; self.aiAllowed = aiAllowed }
+
+    private func scoped<V>(_ v: [AccountTagged<V>]) -> [V] {
+        AIContextScope.filter(v, for: account, aiAllowed: { _ in aiAllowed }).map(\.value)
+    }
+
+    /// Today's own events (caller passes only events from calendars the AI may see).
+    public var agenda: [AIContextEvent] { scoped(agendaParts) }
+    public var open: (message: MailMessage, mailbox: String)? { scoped(openPart).first.map { ($0.message, $0.mailbox) } }
+    /// Already gated (`PeopleHistory.compute(visible:)` with the same gate).
+    public var people: [PeopleHistory] { scoped(peopleParts) }
+    public var draft: (text: String, labelId: String?)? { scoped(draftPart).first.map { ($0.text, $0.labelId) } }
     /// Other conversations on the open message's matter (StoryEngine, best first). Gated per own mailbox here.
-    public var related: [StoryMember] = []
-    public init(me: EmailAddress) { self.me = me }
+    public var related: [StoryMember] { scoped(relatedParts) }
+
+    public mutating func setAgenda(_ e: [AIContextEvent], account a: String) { agendaParts = e.map { AccountTagged(accountId: a, value: $0) } }
+    public mutating func setOpen(_ o: (message: MailMessage, mailbox: String)?, account a: String) {
+        openPart = o.map { [AccountTagged(accountId: a, value: OpenPart(message: $0.message, mailbox: $0.mailbox))] } ?? []
+    }
+    public mutating func setPeople(_ p: [PeopleHistory], account a: String) { peopleParts = p.map { AccountTagged(accountId: a, value: $0) } }
+    public mutating func setDraft(_ d: (text: String, labelId: String?)?, account a: String) {
+        draftPart = d.map { [AccountTagged(accountId: a, value: DraftPart(text: $0.text, labelId: $0.labelId))] } ?? []
+    }
+    public mutating func setRelated(_ r: [StoryMember], account a: String) { relatedParts = r.map { AccountTagged(accountId: a, value: $0) } }
 }
 
 public enum AIContextPack {

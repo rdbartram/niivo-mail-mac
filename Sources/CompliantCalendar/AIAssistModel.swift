@@ -107,7 +107,11 @@ final class AIAssistModel {
     @ObservationIgnored var relatedCache: (id: String, members: [StoryMember])?
 
     /// Lock, settings change: drop in-memory results (the sealed cache stays in the encrypted store).
-    func reset() { inbox.reset(); promises.reset(); triageTask?.cancel(); triageTask = nil; triage = [:]; summaries = [:]; answer = nil; bulk = nil; VoiceLearnModel.shared.reset(); MeetingBriefModel.shared.close() }   // VOICE2-HOOK, CAL02-HOOK
+    /// MULTI-ACCOUNT step 6 (A5): bumped on every reset (focus change, lock, settings change) and wipe. A request
+    /// started under one account checks it after each await and drops its result (and any further provider call) once
+    /// focus moved, so a late answer of A never lands in B's view and B's mail never joins A's request.
+    @ObservationIgnored private(set) var requestEpoch = 0
+    func reset() { requestEpoch &+= 1; summarising = nil; inbox.reset(); promises.reset(); triageTask?.cancel(); triageTask = nil; triage = [:]; summaries = [:]; answer = nil; bulk = nil; VoiceLearnModel.shared.reset(); MeetingBriefModel.shared.close() }   // VOICE2-HOOK, CAL02-HOOK
 
     init() {
         if let d = UserDefaults.standard.data(forKey: "ai.settings"), let s = try? JSONDecoder().decode(AIAssistSettings.self, from: d) {
@@ -128,6 +132,26 @@ final class AIAssistModel {
     }
 
     var trustPolicy: TrustPolicy { app?.trust.effectivePolicy(forAccount: app?.focusedAccountId) ?? .byodDefault }
+
+    /// MULTI-ACCOUNT step 6 (A5): the account every AI request runs for — the focused one (the assistant, its gate and
+    /// the agent's tools are built from its session only). Content of any other account is dropped by the builders
+    /// (`AIContextInput`, `AgentAccountScope`); a request whose content belongs elsewhere is refused.
+    var requestAccount: String { app?.focusedAccountId ?? AIRequestScope.sessionless }
+    /// The request account's policy allows AI at all (cloud or on-device).
+    var requestAIAllowed: Bool { trustPolicy.aiAccess != .off || trustPolicy.effectiveOnDeviceAIAccess != .off }
+    /// The content a request starts from belongs to another account, or to several (All Inboxes selection): refused.
+    var agentRefusal: AIRequestScope.Refusal? {
+        guard let mail, AllInboxesModel.shared.isActive(mail) else { return nil }
+        let owners = AllInboxesModel.shared.targets.map(\.accountId)
+        if case .refuse(let r) = AIRequestScope.route(content: owners, focused: requestAccount) { return r }
+        return nil
+    }
+    static func refusalText(_ r: AIRequestScope.Refusal) -> String {
+        switch r {
+        case .mixedAccounts: L("Select messages from one account")
+        case .otherAccount: L("Open the message in its account to use AI")
+        }
+    }
 
     var assistant: AIAssistant? {
         guard settings.choice != .off, let mail, mail.started, app?.trust.hidesContent != true else { return nil }
@@ -201,6 +225,7 @@ final class AIAssistModel {
 
     /// Wipe / sign-out: in-memory results and the API key go. The sealed cache goes with the mail store.
     func wipe() {
+        requestEpoch &+= 1
         triageTask?.cancel(); composer.cancel(); inbox.reset(); promises.reset()   // TRIAGE2-HOOK, PROMISES-HOOK
         triage = [:]; summaries = [:]; answer = nil; bulk = nil
         VoiceLearnModel.shared.reset()   // VOICE2-HOOK
@@ -259,6 +284,7 @@ final class AIAssistModel {
             let thread = (try? store.conversation(id: m.conversationId, limit: 50)) ?? []
             context[m.id] = TriageContext.lines(for: m, me: me, thread: thread)
         }
+        let epoch = requestEpoch
         triageTask = Task { [weak self] in
             var ai = 0, rule = 0, failed = 0, tags: [AITriageTag: Int] = [:]
             defer {
@@ -280,6 +306,7 @@ final class AIAssistModel {
                     FileHandle.standardError.write(Data("[AI] triage batch failed: kind=\(kind) items=\(chunk.count)\n".utf8))   // TRIAGE2-HOOK (Phase 0)
                     continue
                 }
+                guard self?.requestEpoch == epoch else { return }   // A5: focus moved, drop the batch
                 for (m, mb) in chunk {
                     guard let t = res[m.id] else { continue }
                     if t.aiGenerated { ai += 1 } else { rule += 1 }
@@ -312,9 +339,10 @@ final class AIAssistModel {
 
     private func run(_ label: String, on c: AIComposerState, _ work: @escaping @MainActor () async throws -> Void) {
         c.task?.cancel(); c.error = nil; c.busy = label
-        c.task = Task { @MainActor in
+        let epoch = requestEpoch
+        c.task = Task { @MainActor [weak self] in
             do { try await work() } catch {
-                if !Task.isCancelled { c.error = "\(error)" }
+                if !Task.isCancelled, self?.requestEpoch == epoch { c.error = "\(error)" }
             }
             c.busy = nil; c.task = nil
         }
@@ -637,10 +665,13 @@ final class AIAssistModel {
         let conv = r.header.conversationId
         let thread = r.thread.isEmpty ? [r.header] : r.thread
         summarising = conv; summaryError = nil
+        let epoch = requestEpoch
         Task { @MainActor [weak self] in
             let full = await self?.withBodies(thread, mailbox: r.mailbox, feature: .summarise) ?? thread
+            guard self?.requestEpoch == epoch else { return }   // A5
             do {
                 let s = try await a.summarise(full, mailbox: r.mailbox)
+                guard self?.requestEpoch == epoch else { return }
                 self?.summaries[conv] = (s, thread.count)
             } catch { self?.summaryError = "\(error)" }
             self?.summarising = nil
@@ -709,29 +740,34 @@ final class AIAssistModel {
     func ask(_ question: String) {
         guard let a = assistant, let mail else { return }
         answer = AIAnswerState(question: question)
+        if let r = agentRefusal { answer?.error = Self.refusalText(r); return }   // A5: one account per request
         if let tb = toolbox(), let p = a.route(.ask), agentCapable(p) {
             let pack = contextPack(tier: p.tier)
-            let id = answer?.id
+            let id = answer?.id, epoch = requestEpoch
             Task { @MainActor [weak self] in
                 do {
                     let r = try await a.agent(.ask, task: question, context: pack, toolbox: tb, progress: { s in
                         Task { @MainActor in if self?.answer?.id == id { self?.answer?.progress = s } }
                     })
                     let t = AIAssistant.textResult(r, provider: p.id)
-                    guard self?.answer?.id == id else { return }
+                    guard self?.answer?.id == id, self?.requestEpoch == epoch else { return }
                     self?.answer?.text = t.text; self?.answer?.sources = t.sources; self?.answer?.notes = t.notes; self?.answer?.progress = nil
                 } catch { if self?.answer?.id == id { self?.answer?.error = "\(error)"; self?.answer?.progress = nil } }
             }
             return
         }
+        let epoch = requestEpoch
         Task { @MainActor [weak self] in
             guard let self else { return }
             let q = await a.searchQuery(for: question)
+            guard self.requestEpoch == epoch else { return }   // A5: never search another account for A's question
             let hits = Array(await self.rankedSearch(question, parsed: q, limit: 8))   // SEARCHQ-HOOK
             let mb = mail.selectedMailbox
             let full = await self.withBodies(hits.reversed(), mailbox: mb, feature: .ask, limit: 8)
+            guard self.requestEpoch == epoch else { return }
             do {
                 let r = try await a.ask(question, retrieved: full.reversed().map { ($0, mb) })
+                guard self.requestEpoch == epoch else { return }
                 self.answer?.text = r.text; self.answer?.sources = r.sources; self.answer?.notes = r.notes
             } catch { self.answer?.error = "\(error)" }
         }
@@ -740,9 +776,12 @@ final class AIAssistModel {
     func planBulk(_ request: String) {
         guard let a = assistant else { return }
         bulk = AIBulkState(request: request)
+        let epoch = requestEpoch
         Task { @MainActor [weak self] in
             do {
-                guard let plan = try await a.bulkPlan(request) else { self?.bulk?.error = L("That isn't a supported bulk action (archive, mark read, flag, unflag)."); return }
+                let planned = try await a.bulkPlan(request)
+                guard self?.requestEpoch == epoch else { return }   // A5
+                guard let plan = planned else { self?.bulk?.error = L("That isn't a supported bulk action (archive, mark read, flag, unflag)."); return }
                 self?.bulk?.plan = plan
                 self?.bulk?.matches = await self?.localSearch(plan.query, limit: 200) ?? []
             } catch { self?.bulk?.error = "\(error)" }
@@ -827,11 +866,14 @@ extension AIAssistModel {
     }
 
     /// nil when mail isn't running or AI is off. Built per request, so the gate always reflects the current policy.
+    /// MULTI-ACCOUNT step 6 (A5): built over the request account's (the focused) session only, behind a router bound to
+    /// that account — a tool call naming another account is refused. Content of another account (an All Inboxes
+    /// selection) refuses the request (`agentRefusal`).
     func toolbox() -> AppAgentToolbox? {
-        guard assistant != nil, let mail, let sync = mail.sync, let store = mail.store, let app,
+        guard assistant != nil, agentRefusal == nil, let mail, let sync = mail.sync, let store = mail.store, let app,
               let cal = app.aiCalendarService else { return nil }
         let t = trustPolicy
-        return AppAgentToolbox(sync: sync, store: store, calendar: cal, engine: mail.compliance, calendars: app.calendars,
+        return AppAgentToolbox(account: requestAccount, sync: sync, store: store, calendar: cal, engine: mail.compliance, calendars: app.calendars,
                                me: mail.me ?? EmailAddress(name: "", address: ""),
                                cloudTrust: t.aiAccess, onDeviceTrust: t.effectiveOnDeviceAIAccess,
                                cloudMaxPriority: Self.cloudLabelCap, audit: mcpAudit(fixtures: app.mode == .fixtures))
@@ -847,24 +889,26 @@ extension AIAssistModel {
     /// ~2 KB gated context: open message, me, now, today's agenda, people on the open message, folder, draft.
     func contextPack(tier: AITier, open: (MailMessage, String)? = nil) -> String {
         guard let mail, let gate = lastGate else { return "{}" }
-        var i = AIContextInput(me: mail.me ?? EmailAddress(name: "", address: ""))
+        // A5 (step 6): every part is tagged with the account it came from; the pack keeps the request account's only.
+        let acct = requestAccount
+        var i = AIContextInput(me: mail.me ?? EmailAddress(name: "", address: ""), account: acct, aiAllowed: requestAIAllowed)
         i.mailboxes = mail.mailboxes
         i.workingHours = "08:30-17:00"
         let cal = Calendar.current
         let day = cal.startOfDay(for: .now)
         if let app {
-            i.agenda = app.aiOwnBusyEvents(from: day, to: day.addingTimeInterval(86_400))
+            i.setAgenda(app.aiOwnBusyEvents(from: day, to: day.addingTimeInterval(86_400))
                 .filter { !$0.isCancelled }
                 // Private/personal/confidential items: subject never shared, shown as busy at most.
                 .map { AIContextEvent(start: $0.start, end: $0.end, subject: $0.legacySensitivity == .normal ? $0.subject : "busy",
-                                      labelId: $0.labelId) }
+                                      labelId: $0.labelId) }, account: acct)   // the focused account's calendar
         }
-        var openMsg = open
+        var openMsg = open.map { ($0.0, $0.1, acct) }
         if openMsg == nil, let r = mail.reader, let m = try? mail.store?.message(id: r.header.id, includeBody: false) {
-            openMsg = (m, mail.store?.mailbox(forFolder: m.folderId) ?? "me")
+            openMsg = (m, mail.store?.mailbox(forFolder: m.folderId) ?? "me", r.accountId ?? acct)   // the reader's own account
         }
-        if let (m, mb) = openMsg {
-            i.open = (m, mb)
+        if let (m, mb, owner) = openMsg {
+            i.setOpen((m, mb), account: owner)
             refreshRelatedCache(for: m.id)   // ready for this request when cached, else for the next one
             if let store = mail.store, let from = m.from?.address, from.lowercased() != i.me.address.lowercased() {
                 let domains: Set<String> = i.me.address.split(separator: "@").last.map { [String($0).lowercased()] } ?? []
@@ -872,13 +916,13 @@ extension AIAssistModel {
                 let c = PeopleHistory.candidates(store: store, mailbox: mb, address: from,
                                                  recipients: { gate.exposure($0, mailbox: mb, tier: tier) == .content ? $0.toRecipients + $0.ccRecipients : [] })
                 let ds = usesConversationTriage ? inbox.decisions : [:]   // TRIAGE2-HOOK: awaiting lists = conversation state
-                i.people = [PeopleHistory.compute(address: from, received: c.received, sent: c.sent, internalDomains: domains, visible: vis,
-                                                  triage: usesConversationTriage ? { ds[$0] } : nil)]
+                i.setPeople([PeopleHistory.compute(address: from, received: c.received, sent: c.sent, internalDomains: domains, visible: vis,
+                                                   triage: usesConversationTriage ? { ds[$0] } : nil)], account: acct)   // focused store
             }
         }
         i.folderName = mail.selectedFolder?.displayName
-        if let c = mail.composer { i.draft = (c.body, c.labelId) }
-        i.related = relatedCache.flatMap { $0.id == i.open?.message.id ? $0.members : nil } ?? []
+        if let c = mail.composer { i.setDraft((c.body, c.labelId), account: c.accountId ?? acct) }   // the draft's own account
+        i.setRelated(relatedCache.flatMap { $0.id == i.open?.message.id ? $0.members : nil } ?? [], account: acct)   // focused store
         return AIContextPack.build(i, gate: gate, tier: tier)
     }
 
@@ -917,6 +961,8 @@ extension AIAssistModel {
 }
 
 struct AppAgentToolbox: AIAgentToolbox {
+    /// The request account (A5): the backend carries it, the router admits only it.
+    let account: String
     let sync: MailSync, store: MailStore, calendar: any CalendarService, engine: CachedLabelPolicyEngine
     let calendars: [CalendarInfo], me: EmailAddress
     let cloudTrust: TrustAIAccess, onDeviceTrust: TrustAIAccess, cloudMaxPriority: Int
@@ -925,11 +971,11 @@ struct AppAgentToolbox: AIAgentToolbox {
     func server(tier: AITier) -> MCPServer {
         let b = Backend.inProcess(sync: sync, store: store, calendar: calendar, engine: engine, calendars: calendars, me: me,
                                   trust: tier == .onDevice ? onDeviceTrust : cloudTrust,
-                                  aiMaxPriority: tier == .onDevice ? Int.max : cloudMaxPriority)
+                                  aiMaxPriority: tier == .onDevice ? Int.max : cloudMaxPriority, accountId: account)
         return MCPServer.agent(backend: b, audit: audit)
     }
 
-    func executor(tier: AITier) -> (any AIToolExecutor)? { OfficeToolExecutor(server: server(tier: tier)) }
+    func executor(tier: AITier) -> (any AIToolExecutor)? { AccountToolRouter.bound(to: server(tier: tier), aliases: [me.address]) }
 
     func claudeHost(tier: AITier, callLimit: Int, onCall: @escaping @Sendable (String, String, AIToolResult) -> Void) async throws -> AIClaudeHost? {
         guard let bin = ClaudeMCPServer.locateOfficeMCP() else { return nil }

@@ -1,4 +1,5 @@
 import SwiftUI
+import CalendarCore
 import AppKit
 import MailCore
 
@@ -67,6 +68,7 @@ enum AppEntry {
         let mail = model.mail
         try await waitFor("mail rows") { !mail.visibleRows.isEmpty }
         if CommandLine.arguments.contains("--people-only") { try await peopleShots(model, dir: dir); return }
+        if CommandLine.arguments.contains("--sidebar-only") { try await sidebarShots(model, dir: dir); return }
 
         // Reader: a labelled, watermarked message if the fixtures have one, else any labelled one.
         let rows = mail.visibleRows
@@ -312,6 +314,34 @@ enum AppEntry {
         try await Task.sleep(for: .milliseconds(800))
         try await shot("context-280x700", CGSize(width: 280, height: 700), ContextPanel())
         print("people-preview: wrote PNGs to \(dir.path)")
+    }
+
+    /// `--theme-preview <dir> --sidebar-only`: the sidebar as account groups (focused A with the live fixture blocks,
+    /// B open with its folders, C locked, D collapsed) in the niivo and classic skins, for layout review per language.
+    private static func sidebarShots(_ model: AppModel, dir: URL) async throws {
+        let mail = model.mail
+        let mk = { (id: String, name: String, user: String, c: AccountColour) in Account(id: id, tenantId: id, username: user, displayName: name, colour: c) }
+        let a = mk("pa", "Contoso", "ryan@contoso.example", .teal), b = mk("pb", "Fabrikam Holding AG (Zürich)", "r.bartram@fabrikam.example", .rose)
+        let c = mk("pc", "Tailspin", "ryan@tailspin.example", .amber), d = mk("pd", "Northwind", "ryan@northwind.example", .slate)
+        let folders = (mail.folders["me"] ?? []).map { f -> MailFolder in var f = f; f.id = "b-" + f.id; f.parentId = f.parentId.map { "b-" + $0 }; return f }
+        let favs = folders.prefix(2).map { FavouriteItem.folder(id: $0.id, mailbox: "me") }
+        func preview(collapsed: Set<String>) -> SidebarAccountsLayout { SidebarAccountGroups.layout(
+            accounts: [a, b, c, d],
+            inputs: [a.id: SidebarAccountInput(state: .open, unread: 12),
+                     b.id: SidebarAccountInput(state: .open, unread: 3, folders: folders, favourites: Array(favs)),
+                     c.id: SidebarAccountInput(state: .locked), d.id: SidebarAccountInput(state: .open, unread: 5, folders: folders)],
+            focused: a.id, collapsed: collapsed, showAllInboxes: true,
+            order: { MailboxDisplay.sortKey($0) < MailboxDisplay.sortKey($1) }) }
+        defer { SidebarAccountsModel.shared.preview = nil }
+        for (name, theme, col) in [("niivo", Theme.niivo, [d.id]), ("classic", Theme.classic, [d.id]),
+                                   ("niivo-others", Theme.niivo, [a.id, d.id]), ("classic-others", Theme.classic, [a.id, d.id])] {
+            SidebarAccountsModel.shared.preview = preview(collapsed: Set(col))
+            let skin = Skin(theme: theme)
+            let v: AnyView = theme.brand ? AnyView(NiivoSidebar()) : AnyView(MailSidebar())
+            let root = v.environment(model).skinned(skin).background(skin.ground).frame(width: 280, height: 1100)
+            try await capture(root, size: CGSize(width: 280, height: 1100), dark: false, to: dir.appendingPathComponent("sidebar-\(name).png"))
+        }
+        print("sidebar-preview: wrote PNGs to \(dir.path)")
     }
 
     private static func waitFor(_ what: String, timeout: Double = 10, _ cond: () -> Bool) async throws {

@@ -45,6 +45,14 @@ public struct AccountToolRouter: AIToolExecutor {
         self.specs = servers[defaultAccount]?.aiSpecs ?? servers.values.first?.aiSpecs ?? []
     }
 
+    /// MULTI-ACCOUNT step 6: the in-app agent's router — one request, one account (A5). Only the request account's server
+    /// is in it, so a call naming any other account (by id or address) is refused, never answered from another tenant.
+    public static func bound(to server: MCPServer, aliases: [String] = []) -> AccountToolRouter {
+        let id = server.backend.accountId
+        return AccountToolRouter(servers: [id: server], defaultAccount: id,
+                                 aliases: Dictionary(aliases.map { ($0, id) }, uniquingKeysWith: { a, _ in a }))
+    }
+
     /// The account a call goes to, or nil when it names one that isn't signed in.
     public func resolve(argumentsJSON: String) -> String? {
         guard let o = JSON.parse(argumentsJSON.isEmpty ? "{}" : argumentsJSON)?.object,

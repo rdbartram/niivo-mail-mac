@@ -181,6 +181,29 @@ public enum AIContextScope {
     }
 }
 
+/// MULTI-ACCOUNT step 6 (A5): the account an AI request runs for, decided from the accounts of the content it starts
+/// from (the open message, an All Inboxes selection, a draft). The assistant, its gate and the agent's tools are built
+/// from the focused account's session, so content of another account is refused, never sent under the focused
+/// account's policy; mixed content is refused (the app asks for a one-account selection).
+public enum AIRequestScope {
+    /// Requests without a session (fixtures, the DEV token path).
+    public static let sessionless = "sessionless"
+
+    public enum Refusal: String, Sendable, Equatable { case mixedAccounts, otherAccount }
+    public enum Route: Sendable, Equatable {
+        case run(account: String)
+        case refuse(Refusal)
+    }
+
+    /// - content: the owning account of each item the request starts from (empty: the focused account's own view).
+    public static func route(content: [String], focused: String) -> Route {
+        let owners = Set(content)
+        if owners.count > 1 { return .refuse(.mixedAccounts) }
+        if let only = owners.first, only != focused { return .refuse(.otherAccount) }
+        return .run(account: focused)
+    }
+}
+
 // MARK: Mixed lists (A3)
 
 public enum UnifiedRows {
