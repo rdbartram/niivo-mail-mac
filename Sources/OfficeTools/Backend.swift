@@ -163,7 +163,9 @@ public final class Backend: Sendable {
             // Passed explicitly to both services (MULTI-ACCOUNT-PLAN step 1); unreadable token → `.none` (fail closed).
             let scope = Self.labelScope(tokenFile: path)
             mailService = GraphMailService(token: token, labelScope: scope)
-            calService = GraphCalendarService(token: token, delegatedMailboxes: c.extraMailboxes, labelScope: scope)
+            // A token file can't be re-acquired with claims: an unwired episode (a claims challenge stays an error).
+            calService = GraphCalendarService(token: token, delegatedMailboxes: c.extraMailboxes, labelScope: scope,
+                                              claims: ClaimsEpisode())
             mailboxes = ["me"] + c.extraMailboxes
             identities = c.extraMailboxes.map { SendIdentity(address: $0, name: "", mailbox: $0, mode: .sendAs) }
             // Organisation policy (managed prefs → BYOD/managed defaults). No tenant-signed file is fetched here

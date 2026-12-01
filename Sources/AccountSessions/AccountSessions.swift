@@ -32,17 +32,18 @@ public final class AccountSessionState: @unchecked Sendable {
     public let tenantId: String?
     /// Tenant every label of this account is read against (step 1: explicit, no global fallback).
     public let labelScope: LabelScope
-    /// The CAE / Conditional Access claims episode this account's Graph clients share.
+    /// The CAE / Conditional Access claims episode this account's Graph clients share. Its own: two accounts never
+    /// share one, even with the identical claims string (no process-wide episode). Ended with the session.
     public let claims: ClaimsEpisode
 
     private let lock = NSLock()
     private var _ended: SessionEndReason?
 
-    public init(accountId: String, claims: ClaimsEpisode) {
+    public init(accountId: String) {
         self.accountId = accountId
         tenantId = Account.tenant(fromHomeAccountId: accountId)
         labelScope = LabelScope(tenantId)
-        self.claims = claims
+        claims = ClaimsEpisode()
     }
 
     /// nil while the session is open.
@@ -52,8 +53,12 @@ public final class AccountSessionState: @unchecked Sendable {
     /// can never stamp its tenant on another account's mail.
     public var purviewTenant: String? { ended == nil ? tenantId : nil }
 
-    /// Called by `SessionHub.end` only.
-    func markEnded(_ reason: SessionEndReason) { lock.withLock { if _ended == nil { _ended = reason } } }
+    /// Called by `SessionHub.end` only. Ends the claims episode with the session: no claims, refreshed scope sets or
+    /// re-auth of this account survive it.
+    func markEnded(_ reason: SessionEndReason) {
+        lock.withLock { if _ended == nil { _ended = reason } }
+        claims.end()
+    }
 }
 
 /// What the hub needs from a session (the app's `AccountSession`; a test double in CoreSelfTest).

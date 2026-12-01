@@ -137,8 +137,10 @@ final class Auth {
     var onSession: ((SessionEvent) -> Void)?
     private func report(_ e: SessionEvent) { onSession?(e) }
     private(set) var lastCacheError: String?
-    /// LIFECYCLE-HOOK: this account's CAE claims episode. Its `AccountSession` sets it when the session opens.
-    var claims: ClaimsEpisode = .shared
+    /// LIFECYCLE-HOOK: this account's CAE claims episode. Its `AccountSession` sets it when the session opens; an Auth
+    /// that isn't a session (sign-in screen, inactive-account probe, re-add check) has its own, unwired one, so it never
+    /// re-authenticates or applies another account's claims.
+    var claims = ClaimsEpisode()
 
     /// ACCOUNTS-HOOK: which signed-in account this Auth serves. nil → the active account (persisted id), else the only
     /// cached account. Never an arbitrary `allAccounts().first` once several accounts are cached (docs/ACCOUNTS.md).
@@ -173,8 +175,9 @@ final class Auth {
                                                     redirectUri: "msauth.\(AppConfig.bundleId)://auth",
                                                     authority: authority)
         // CP1 = this client handles Continuous Access Evaluation claims challenges, so Entra issues CAE tokens
-        // (revocation reaches us in near real time). LIFECYCLE-HOOK: every Graph client feeds a 401
-        // `insufficient_claims` challenge into ONE shared episode (CalendarCore/ClaimsEpisode.swift, keyed by the claims):
+        // (revocation reaches us in near real time). LIFECYCLE-HOOK: every Graph client of an account feeds a 401
+        // `insufficient_claims` challenge into that account's ONE episode (CalendarCore/ClaimsEpisode.swift, owned by its
+        // AccountSession, keyed by the claims; MULTI-ACCOUNT-PLAN step 2: never shared across accounts):
         //   mail:     GraphMailService → MailSyncStatus.claimsChallenge → AppLifecycle.statusChanged → ClaimsEpisode
         //   calendar: GraphCalendarService → ServiceError.claimsChallenge → SyncEngine (one silent retry per episode)
         //             → AppModel's engine hook → ClaimsEpisode
@@ -440,7 +443,7 @@ final class Auth {
         }
     }
 
-    /// ACCOUNTS-HOOK: a scope set's key in the shared claims episode, per account (another account's Auth built for a
+    /// ACCOUNTS-HOOK: a scope set's key in the account's claims episode, with the account (another account's Auth built for a
     /// trust check must not mark this account's tokens refreshed).
     private func episodeKey(_ scopes: [String]) -> String { "\(accountKey)|\(ClaimsEpisode.scopeKey(scopes))" }
 

@@ -116,8 +116,8 @@ public final class GraphOneNoteService: OneNoteService, @unchecked Sendable {
     private let http: GraphHTTP
 
     /// `token`: Notes.ReadWrite (`Auth.notesScopes`), silent only; the app asks for consent ("Connect OneNote").
-    public init(token: @escaping GraphHTTP.TokenProvider, session: URLSession = .shared) {
-        http = GraphHTTP(token: token, session: session)
+    public init(token: @escaping GraphHTTP.TokenProvider, session: URLSession = .shared, claims: ClaimsEpisode) {
+        http = GraphHTTP(token: token, session: session, claims: claims)
     }
 
     struct Named: Decodable { var id: String; var displayName: String? }

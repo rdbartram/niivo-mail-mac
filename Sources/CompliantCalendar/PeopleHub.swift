@@ -500,15 +500,17 @@ extension MailModel {
     }
 
     func configurePeopleLive(auth: Auth) {
-        // ACCOUNTS-HOOK: configured once per account; another account (switch) replaces the services, which clears
-        // the previous account's people, contacts, tasks and presence.
-        guard !PeopleHub.shared.isConfigured || PeopleHubAccount.current != auth.accountKey else { return }
-        PeopleHubAccount.current = auth.accountKey
-        let people = GraphPeopleService(token: { try await auth.peopleToken() })
+        // ACCOUNTS-HOOK: configured once per account session; another account (switch) or a new session of the same
+        // account (sign-out → sign-in: a new claims episode) replaces the services, which clears the previous
+        // session's people, contacts, tasks and presence.
+        let key = "\(auth.accountKey)#\(ObjectIdentifier(auth.claims).hashValue)"
+        guard !PeopleHub.shared.isConfigured || PeopleHubAccount.current != key else { return }
+        PeopleHubAccount.current = key
+        let people = GraphPeopleService(token: { try await auth.peopleToken() }, claims: auth.claims)
         PeopleHub.shared.configure(service: people, grant: { try await auth.grantAccess(scopes: Auth.peopleScopes) })
-        TasksHub.shared.configure(service: GraphTodoService(token: { try await auth.todoToken() }),
+        TasksHub.shared.configure(service: GraphTodoService(token: { try await auth.todoToken() }, claims: auth.claims),
                                   grant: { try await auth.grantAccess(scopes: Auth.todoScopes) })
-        let cache = PresenceCache(service: GraphPresenceService(token: { try await auth.presenceToken() }),
+        let cache = PresenceCache(service: GraphPresenceService(token: { try await auth.presenceToken() }, claims: auth.claims),
                                   resolve: { try await people.directoryIds(addresses: $0) })
         PresenceHub.shared.configure(cache: cache,
                                      grant: { try await auth.grantAccess(scopes: Auth.presenceScopes + Auth.peopleScopes) },

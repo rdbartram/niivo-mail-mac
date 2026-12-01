@@ -207,7 +207,7 @@ final class PeopleSurfaceModel {
         }
         let text = noteDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        let service = GraphOneNoteService(token: { try await auth.notesToken() })
+        let service = GraphOneNoteService(token: { try await auth.notesToken() }, claims: auth.claims)
         let org = page?.org?.name
         noteBusy = true; notice = nil
         Task { @MainActor in

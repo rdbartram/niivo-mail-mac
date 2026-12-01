@@ -369,6 +369,7 @@ final class AppModel {
         trust.onEnforcementTick = { [weak self] in await self?.enforcementTick() }   // TRUST-WIRING
         // TRUST-WIRING: every session's auth reports reach the session enforcer (AccountSession → hub → here).
         sessions.onReport = { [weak self] id, ev in self?.handleSession(ev, tenant: Account.tenant(fromHomeAccountId: id)) }
+        PurviewPolicy.shared.sessions = sessions   // the stamp's tenant is the focused session's (never stored there)
         // Unconfigured (release, no client ID): nothing to protect yet, so no vault and no Keychain either.
         trust.start(fixtures: useFixtures || !config.isConfigured)
         // DEV ONLY: a Graph token obtained outside the app (scripts/devtoken.py, auth-code + PKCE). Lets us test
@@ -379,7 +380,8 @@ final class AppModel {
            let raw = try? String(contentsOfFile: path, encoding: .utf8) {
             let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             // The global tenant was never set on this path: labels read fail-closed, as before.
-            let svc = GraphCalendarService(token: { token }, delegatedMailboxes: config.delegatedMailboxes ?? [], labelScope: .none)
+            let svc = GraphCalendarService(token: { token }, delegatedMailboxes: config.delegatedMailboxes ?? [], labelScope: .none,
+                                           claims: ClaimsEpisode())   // no session: an unwired episode, no silent re-auth
             open(service: svc, key: SymmetricKey(size: .bits256), url: nil)
             mode = .live
             await syncNow()
@@ -481,17 +483,14 @@ final class AppModel {
 
     private func goLive(_ session: AccountSession, config: AppConfig) async {
         let auth = session.auth
-        // Home account id is "<oid>.<tid>": the tenant decides which msip_labels are ours.
-        // ACCOUNTS-HOOK: one live session at a time, so the shim follows the active account; the services also carry
-        // the tenant explicitly (docs/ACCOUNTS.md A9).
-        MIPMetadata.homeTenantId = session.state.tenantId   // write-only since MULTI-ACCOUNT-PLAN step 1 (no label reads it)
-        PurviewPolicy.shared.accountTenant = session.purviewTenant   // msip_labels stamp SiteId (was read from the global)
+        // Home account id is "<oid>.<tid>": the tenant decides which msip_labels are ours. ACCOUNTS-HOOK: the session
+        // carries it (label scope for the parsers, Purview tenant for the stamp); no process-wide copy (A9).
         Auth.activeAccountId = session.accountId
         mail.attach(session: session)
         let svc = GraphCalendarService(token: { try await auth.token() },
                                        delegatedMailboxes: auth.ownsConfiguredMailboxes ? config.delegatedMailboxes ?? [] : [],
                                        scopedToken: { scope in try await auth.token(for: scope) },
-                                       labelScope: session.labelScope)
+                                       labelScope: session.labelScope, claims: session.claims)
         if trust.keyring == nil { trust.keyring = CacheKeyring.system() }  // after Auth set KeychainCacheKey.accessGroup
         service = svc
         mode = .live
@@ -579,7 +578,7 @@ final class AppModel {
             service.setSources(store.calendarSources())   // before the first sync: added + group calendars
             if teammates.isEmpty, service is FixtureCalendarService { teammates = FixtureCalendarService.teammates }
             // LIFECYCLE-HOOK: the engine's one silent re-auth per episode (CAE claims challenge or plain 401). A claims
-            // challenge joins the shared episode (one silent attempt across mail, calendar, Drive, Groups, People).
+            // challenge joins the account's episode (one silent attempt across its mail, calendar, Drive, Groups, People).
             var reauth: SyncEngine.Reauthenticate?
             if !(service is FixtureCalendarService) {
                 let episode = session?.claims   // this account's episode; no session (DEV token) → no silent re-auth
@@ -1110,7 +1109,7 @@ final class AppModel {
             if let b = PurviewPolicy.shared.meetingBlock(labelId: d.labelId, tree: compliance.labelTree()) { writeError = b.message; return }
             d.labelHeader = d.labelId.flatMap { PurviewPolicy.header(labelId: $0, privileged: true, setAt: Date(),
                                                                      settings: PurviewPolicy.shared.settings,
-                                                                     tenant: PurviewPolicy.shared.accountTenant) }
+                                                                     tenant: session?.purviewTenant) }
             if PurviewPolicy.stampDisabled { d.labelHeader = nil }
         }
         let original = editorOriginal, scope = editorScope
@@ -1231,7 +1230,7 @@ extension AppModel {
         plan.labelId = PurviewPolicy.shared.defaultMeetingLabelId
         if let b = PurviewPolicy.shared.meetingBlock(labelId: plan.labelId, tree: compliance.labelTree()) { return b.message }
         plan.labelHeader = plan.labelId.flatMap { PurviewPolicy.header(labelId: $0, privileged: true, setAt: Date(), settings: PurviewPolicy.shared.settings,
-                                                                                                 tenant: PurviewPolicy.shared.accountTenant) }
+                                                                                                 tenant: session?.purviewTenant) }
         if PurviewPolicy.stampDisabled { plan.labelHeader = nil }
         return nil
     }

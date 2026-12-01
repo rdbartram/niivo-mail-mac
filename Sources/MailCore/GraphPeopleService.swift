@@ -206,7 +206,7 @@ public final class GraphPeopleService: PeopleService, @unchecked Sendable {
 
     /// `token`: Contacts.ReadWrite(.Shared) + People.Read + User.ReadBasic.All (`Auth.peopleScopes`), silent only.
     public init(token: @escaping GraphHTTP.TokenProvider, session: URLSession = .shared, photoSession: URLSession? = nil,
-                claims: ClaimsEpisode = .shared) {
+                claims: ClaimsEpisode) {
         http = GraphHTTP(token: token, session: session, claims: claims)
         photoHTTP = GraphHTTP(token: token, session: photoSession ?? Self.ephemeralSession(), claims: claims)
     }

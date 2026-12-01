@@ -221,7 +221,7 @@ extension MailModel {
     func configureComposeLive(auth: Auth) {
         ComposeHub.shared.configure(service: GraphComposeService(
             mailToken: { try await auth.mailToken() }, directoryToken: { try await auth.directoryToken() },
-            groupToken: { try await auth.groupToken(write: false) }))
+            groupToken: { try await auth.groupToken(write: false) }, claims: auth.claims))
     }
 
     /// Reopened draft: its attachments stay on the server and show as chips (never downloaded or re-uploaded; a

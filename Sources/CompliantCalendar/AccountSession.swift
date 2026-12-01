@@ -47,7 +47,7 @@ final class AccountSession: HubSession {
     /// nil when the Auth has no signed-in account (sign-in screen): no session without an account.
     init?(auth: Auth) {
         guard let id = auth.account?.homeAccountId?.identifier else { return nil }
-        let st = AccountSessionState(accountId: id, claims: .shared)
+        let st = AccountSessionState(accountId: id)
         let lifecycle = SessionLifecycle(auth: auth, claims: st.claims)
         self.auth = auth
         state = st

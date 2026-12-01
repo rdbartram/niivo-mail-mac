@@ -1,8 +1,10 @@
 import Foundation
 
-// LIFECYCLE-HOOK: one CAE / Conditional Access claims-challenge episode shared by every Graph client (mail, calendar,
-// Drive, Groups, People and the other `GraphHTTP` users). Pure bookkeeping, no MSAL: the app installs the silent
-// re-auth (Auth.reauthenticateForClaims) and the "sign in again" surfacing (AppLifecycle.claimsUnresolved).
+// LIFECYCLE-HOOK: one CAE / Conditional Access claims-challenge episode per account, shared by that account's Graph
+// clients (mail, calendar, Drive, Groups, People and the other `GraphHTTP` users). Pure bookkeeping, no MSAL: the
+// account's session (AccountSessions `AccountSessionState`) owns it and the app installs the silent re-auth
+// (that account's Auth.reauthenticateForClaims) and the "sign in again" surfacing (its SessionLifecycle). There is no
+// process-wide episode (MULTI-ACCOUNT-PLAN step 2): another account with the identical claims string has its own.
 //
 // Each Graph scope set is its own MSAL access token, so a re-auth with the claims refreshes one set only. The episode
 // therefore also remembers which scope sets have been re-acquired with the claims; Auth's silent token path asks
@@ -13,8 +15,6 @@ import Foundation
 // every resource during one revocation; if not, each distinct string is its own episode (one attempt each).
 
 public final class ClaimsEpisode: @unchecked Sendable {
-    public static let shared = ClaimsEpisode()
-
     /// Silent re-auth with the claims. Throws when it didn't work (interaction needed).
     public typealias Reauth = @Sendable (String) async throws -> Void
     /// The episode needs the user: the silent attempt failed, or a retry after it was refused again.
@@ -30,6 +30,8 @@ public final class ClaimsEpisode: @unchecked Sendable {
     private var state: State = .failed
     private var refreshed: Set<String> = []
     private var _attempts = 0
+    /// Set by `end()`; terminal.
+    private var isEnded = false
     private let now: @Sendable () -> Date
 
     public init(reauth: Reauth? = nil, unresolved: Unresolved? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
@@ -37,7 +39,7 @@ public final class ClaimsEpisode: @unchecked Sendable {
     }
 
     public func install(reauth: Reauth?, unresolved: Unresolved?) {
-        lock.withLock { self.reauth = reauth; self.unresolved = unresolved }
+        lock.withLock { guard !isEnded else { return }; self.reauth = reauth; self.unresolved = unresolved }
     }
 
     /// Silent re-auth attempts started (one per episode).
@@ -53,6 +55,7 @@ public final class ClaimsEpisode: @unchecked Sendable {
         enum Next { case wait(Task<Bool, Never>), answer(Bool) }
         var notify: (Unresolved, String)?
         let next: Next = lock.withLock {
+            if isEnded { return .answer(false) }   // the session is over: fail closed, no re-auth
             if claims == c {
                 switch state {
                 case .inFlight(let t): return .wait(t)
@@ -112,6 +115,7 @@ public final class ClaimsEpisode: @unchecked Sendable {
     /// challengers with the same claims retry instead of prompting again; a running silent attempt is left to finish.
     public func resolved(_ c: String, scopeKey: String) {
         lock.withLock {
+            guard !isEnded else { return }   // a late token result of an ended session records nothing
             if claims != c { claims = c; refreshed = []; state = .ok(now()) }
             refreshed.insert(scopeKey)
             if case .inFlight = state { return }
@@ -124,9 +128,17 @@ public final class ClaimsEpisode: @unchecked Sendable {
     /// the attempt runs or after it failed: that would be another silent attempt per token request.
     public func claimsToApply(scopeKey: String) -> String? {
         lock.withLock {
-            guard let claims, case .ok = state, !refreshed.contains(scopeKey) else { return nil }
+            guard !isEnded, let claims, case .ok = state, !refreshed.contains(scopeKey) else { return nil }
             return claims
         }
+    }
+
+    /// The account's session ended: forget the claims, the refreshed scope sets, the state and the installed
+    /// callbacks, for good. Nothing of the episode is applied to a later token request; a silent attempt still running
+    /// finishes into nothing; a late `resolved` records nothing; a later challenge fails closed. A new session of the
+    /// account makes a new episode.
+    public func end() {
+        lock.withLock { isEnded = true; reauth = nil; unresolved = nil; claims = nil; refreshed = []; state = .failed }
     }
 
     /// Stable key for an MSAL scope set.
