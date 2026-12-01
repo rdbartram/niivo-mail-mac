@@ -60,7 +60,7 @@ extension GraphGroupsService: GroupManageService {
     }
 
     public func filesURL(groupId: String, filesToken: GraphHTTP.TokenProvider?) async throws -> URL? {
-        let http = filesToken.map { GraphHTTP(token: $0, session: read.session) } ?? read
+        let http = filesToken.map { GraphHTTP(token: $0, session: read.session, claims: read.claims) } ?? read
         let d: GGDrive = try await http.get(http.url("groups/\(groupId)/drive", ["$select": "webUrl"]))
         guard let s = d.webUrl, let u = URL(string: s), u.scheme == "https" else { return nil }
         return u

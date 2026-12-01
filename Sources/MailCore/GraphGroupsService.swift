@@ -128,9 +128,9 @@ public final class GraphGroupsService: GroupsService, @unchecked Sendable {
     /// `readToken`: Group-Conversation.Read.All (+ User.Read). `writeToken`: Group.ReadWrite.All, asked only when the
     /// user first posts (incremental consent).
     public init(readToken: @escaping GraphHTTP.TokenProvider, writeToken: @escaping GraphHTTP.TokenProvider,
-                session: URLSession = .shared) {
-        read = GraphHTTP(token: readToken, session: session)
-        write = GraphHTTP(token: writeToken, session: session)
+                session: URLSession = .shared, claims: ClaimsEpisode = .shared) {
+        read = GraphHTTP(token: readToken, session: session, claims: claims)
+        write = GraphHTTP(token: writeToken, session: session, claims: claims)
     }
 
     public func myGroups() async throws -> [M365Group] {

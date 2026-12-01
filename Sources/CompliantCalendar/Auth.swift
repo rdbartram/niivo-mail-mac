@@ -168,11 +168,18 @@ final class Auth {
                                                     redirectUri: "msauth.\(AppConfig.bundleId)://auth",
                                                     authority: authority)
         // CP1 = this client handles Continuous Access Evaluation claims challenges, so Entra issues CAE tokens
-        // (revocation reaches us in near real time). LIFECYCLE-HOOK: both Graph clients feed a 401
-        // `insufficient_claims` challenge back into MSAL as a `claimsRequest`:
-        //   mail:     GraphMailService → MailSyncStatus.claimsChallenge → AppLifecycle.statusChanged → `reauthenticateMail`
+        // (revocation reaches us in near real time). LIFECYCLE-HOOK: every Graph client feeds a 401
+        // `insufficient_claims` challenge into ONE shared episode (CalendarCore/ClaimsEpisode.swift, keyed by the claims):
+        //   mail:     GraphMailService → MailSyncStatus.claimsChallenge → AppLifecycle.statusChanged → ClaimsEpisode
         //   calendar: GraphCalendarService → ServiceError.claimsChallenge → SyncEngine (one silent retry per episode)
-        //             → `reauthenticateCalendar`
+        //             → AppModel's engine hook → ClaimsEpisode
+        //   Drive / Groups / People (+ Presence, To Do, OneNote, directory: all `GraphHTTP`): GraphHTTP.send →
+        //             ClaimsEpisode, then the refused request is retried once with a fresh token
+        // The episode's one silent attempt is `reauthenticateForClaims` (calendar set + claims). Each scope set is its own
+        // access token, so `token(scopes:)` then sends the claims once per set not yet re-acquired in the episode
+        // (incl. the calendar's group-calendar / places / mailbox-settings sets). Silent failure → the mail sync status
+        // claims challenge ("Your organisation asks you to sign in again"); the prompt only ever comes from that click
+        // (`reauthenticateMail(interactive: true)`) or the calendar badge's, and resolves the episode for everyone.
         // On by default; `defaults write <bundle id> auth.caeCP1 -bool NO` opts out (absent key = on).
         // UNVERIFIED against a live CAE revocation (BACKLOG 0.3 plan, fix #1).
         if Self.declaresCP1 { cfg.clientApplicationCapabilities = ["CP1"] }
@@ -284,6 +291,13 @@ final class Auth {
         try await reauthenticate(scopes: Self.calendarScopes, claims: claims, interactive: interactive)
     }
 
+    /// LIFECYCLE-HOOK: the shared claims episode's one silent attempt (ClaimsEpisode.install in AppLifecycle). Redeems
+    /// the refresh token with the claims on the calendar set: consented at every sign-in (mail or an optional set may
+    /// not be) and already the session enforcer's path, so a refusal here is a real session event. Never interactive.
+    func reauthenticateForClaims(_ claims: String) async throws {
+        try await reauthenticate(scopes: Self.calendarScopes, claims: claims, interactive: false)
+    }
+
     private func reauthenticate(scopes: [String], claims: String?, interactive: Bool) async throws {
         guard let account else { throw NSError(domain: "Auth", code: 2, userInfo: [NSLocalizedDescriptionKey: L("Not signed in")]) }
         var claimsError: NSError?
@@ -298,6 +312,7 @@ final class Auth {
             do { _ = try await app.acquireTokenSilent(with: p) }
             catch { if let id { report(.failure(account: id, error: error, path: .silentRefresh)) }; throw error }
             if let id { report(.success(account: id)) }
+            if let claims { ClaimsEpisode.shared.resolved(claims, scopeKey: ClaimsEpisode.scopeKey(scopes)) }
             return
         } catch where interactive {
             let main = NSApp.windows.first { ($0.identifier?.rawValue ?? "").hasPrefix("main") && $0.isVisible }
@@ -317,6 +332,7 @@ final class Auth {
             }
             self.account = result.account
             if let id = result.account.homeAccountId?.identifier { report(.success(account: id)) }
+            if let claims { ClaimsEpisode.shared.resolved(claims, scopeKey: ClaimsEpisode.scopeKey(scopes)) }
         }
     }
 
@@ -395,12 +411,18 @@ final class Auth {
         guard let account else { throw NSError(domain: "Auth", code: 2, userInfo: [NSLocalizedDescriptionKey: L("Not signed in")]) }
         let p = MSALSilentTokenParameters(scopes: scopes, account: account)
         p.authority = accountAuthority   // ACCOUNTS-HOOK: the account's own tenant
+        // LIFECYCLE-HOOK: during a CAE claims episode, this set's cached token predates the claims: send them once so
+        // MSAL skips its cache and redeems the refresh token with them.
+        let key = ClaimsEpisode.scopeKey(scopes)
+        let pending = ClaimsEpisode.shared.claimsToApply(scopeKey: key)
+        if let pending { p.claimsRequest = MSALClaimsRequest(jsonString: pending, error: nil) }
         // TRUST-WIRING: only the calendar and mail sets feed the session enforcer.
         let enforced = scopes == Self.calendarScopes || scopes == Self.mailScopes
         let id = account.homeAccountId?.identifier
         do {
             let result = try await app.acquireTokenSilent(with: p)
             if enforced, let id { report(.success(account: id)) }
+            if let pending { ClaimsEpisode.shared.resolved(pending, scopeKey: key) }
             return result.accessToken
         } catch {
             if enforced, let id { report(.failure(account: id, error: error, path: .silentRefresh)) }

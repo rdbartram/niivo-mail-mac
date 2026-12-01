@@ -250,9 +250,10 @@ public final class GraphDriveService: DriveService, @unchecked Sendable {
     static let select = "id,name,size,file,folder,webUrl,lastModifiedDateTime,parentReference,remoteItem"
 
     /// `token`: the drive set (Files.ReadWrite + Files.Read.All). `labelToken`: used for extractSensitivityLabels; nil → labels unknown.
-    public init(token: @escaping GraphHTTP.TokenProvider, labelToken: GraphHTTP.TokenProvider?, session: URLSession = .shared) {
-        http = GraphHTTP(token: token, session: session)
-        labels = labelToken.map { GraphHTTP(token: $0, session: session) }
+    public init(token: @escaping GraphHTTP.TokenProvider, labelToken: GraphHTTP.TokenProvider?, session: URLSession = .shared,
+                claims: ClaimsEpisode = .shared) {
+        http = GraphHTTP(token: token, session: session, claims: claims)
+        labels = labelToken.map { GraphHTTP(token: $0, session: session, claims: claims) }
         self.session = session
     }
 
