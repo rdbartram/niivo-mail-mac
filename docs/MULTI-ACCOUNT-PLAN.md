@@ -151,22 +151,23 @@ focused account until step 1 removes its readers.
    singletons, window sharing. Tests T3, T8, T10.
    **Per-tenant policy part done 2026-12-01** (`feat/0.3-tenant-policy`). `TrustCore/TenantPolicies.swift`:
    `TenantPolicySource.load(forTenant:homeTenant:prefs:directory:store:now:)` (keyed material, tenant-bound pin,
-   `trust.policy.maxVersion.<tid>`), `resolveHomeTenant` / `homeTenant` (forced → persisted → earliest account →
-   opening session; persisted once), `TightenOnlyPreferences` (non-home tenants never see forced device prefs as
+   `trust.policy.maxVersion.<tid>`), `resolveHomeTenant` / `homeTenant` (forced if an account has that tenant →
+   persisted → earliest account → opening session, provisional until the registry loads; persisted once), `TightenOnlyPreferences` (non-home tenants never see forced device prefs as
    forced), `TenantPolicies` (tenant → `TenantPolicyLoad`, device policy for an unloaded home, strict default otherwise,
    `accountPolicies(tenantOf:)`), `WindowTrustControls.strictest` (capture + copy-out only, two Bools so nothing else
    can be merged). App: `TrustModel.policies`, `preparePolicy(forTenant:)` at `AppModel.openSession` (one line, before
-   `sessions.open`), `policy` = focused session's tenant (no session → device document), `policy(forAccount:)` for
-   `enforce`, `windowControls` / `blocksScreenCapture` / `windowAllowsCopyOut` over the open sessions,
+   `sessions.open`), `policy` = focused session's tenant (no session → device document), `loadedPolicy(forAccount:)` (loads an unopened
+   tenant first) for `enforce`, the wipe-group cadence / check and the re-add confirmation, `windowControls` / `blocksScreenCapture` / `windowAllowsCopyOut` over the open sessions,
    `wireTenantPolicies()` (TrustWiring) reads the hub and the registry; the app lock stays on the device document.
-   Deviations: (a) a rejected keyed home document falls back to defaults + device prefs (as a rejected legacy
-   document does today), not to the legacy document; (b) the per-row consumers (~60 `trust.effectivePolicy` sites)
+   Deviations: (a) a missing, incomplete or rejected keyed home document falls back to the legacy single document (a
+   junk `trust-policy.<home>.json` in the user-writable support dir can't switch off an MDM-delivered document); (b) the per-row consumers (~60 `trust.effectivePolicy` sites)
    still read the focused policy, which equals the owning account's while one session is live; they move to
    `policies.policy(forTenant:)` of the row / draft account with concurrent sessions; (c) the configured tenant
    (config.json) is not used for home resolution (a guest account's own tenant differs). T3 in
    `CoreSelfTest/TenantPolicyTests.swift`. Left in step 3: concurrent sessions, staggered open, focus rebind,
    AccountsModel focus, keyed singletons (incl. `PurviewPolicy`), per-session `sessionLock`, window sharing from the
-   *visible* set, T8, T10.
+   *visible* set, posture re-evaluated per tenant policy on open / focus (today once, against the policy current at
+   the check), T8, T10.
 4. **All Inboxes + unified search:** `UnifiedInbox.page(accounts:)`, `AccountCursor`, `.allAccounts`,
    `UnifiedRows.mergePage/visible`, SearchBoxState keyed, reader resolves the session from the row, row account
    bar/dot. Tests T2, T4.

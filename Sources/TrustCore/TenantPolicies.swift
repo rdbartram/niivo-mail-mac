@@ -44,28 +44,33 @@ extension TenantPolicySource {
     // MARK: Home tenant
 
     /// Which tenant the legacy single document belongs to. Pure, so the self-test pins the rule:
-    /// 1. a forced `tenantPolicyTenantId` (the legacy document is already bound to it);
+    /// 1. a forced `tenantPolicyTenantId`, if an account (or the opening session) actually has that tenant — a guest
+    ///    account's own tenant differs, and today the document applies to the signed-in account whatever its tenant;
     /// 2. the home tenant persisted on an earlier launch;
     /// 3. the earliest-added account's tenant (an existing install's only / migrated account);
-    /// 4. the tenant of the session being opened (first launch after the upgrade, registry not readable yet).
-    /// The configured tenant (config.json) is not used: for a guest account it isn't the account's own tenant.
+    /// 4. the tenant of the session being opened (registry not readable yet: provisional, never persisted).
+    /// The configured tenant (config.json) is not used for the same guest reason.
+    /// `final` = the answer won't change once the registry loads (persist it).
     public static func resolveHomeTenant(forcedTenant: String?, persisted: String?, accountTenantsByAge: [String?],
-                                         opening: String?) -> String? {
-        normalizedTenant(forcedTenant) ?? normalizedTenant(persisted)
-            ?? accountTenantsByAge.lazy.compactMap(normalizedTenant).first ?? normalizedTenant(opening)
+                                         opening: String?) -> (tenant: String?, final: Bool) {
+        let known = accountTenantsByAge.compactMap(normalizedTenant) + [normalizedTenant(opening)].compactMap { $0 }
+        if let f = normalizedTenant(forcedTenant), known.contains(f) { return (f, true) }
+        if let p = normalizedTenant(persisted) { return (p, true) }
+        if let first = accountTenantsByAge.lazy.compactMap(normalizedTenant).first { return (first, true) }
+        return (normalizedTenant(opening), false)
     }
 
-    /// Resolves and persists the home tenant (only the first resolution is written; a forced tenant always wins).
+    /// Resolves the home tenant and persists a final, non-forced answer (only the first one is ever written).
     public static func homeTenant(prefs: ManagedPreferencesReading, store: TrustStateStore,
-                                  accountTenantsByAge: [String?], opening: String?) -> String? {
+                                  accountTenantsByAge: [String?], opening: String?) -> (tenant: String?, final: Bool) {
         let forced = prefs.isForced(key: tenantKey) ? prefs.value(forKey: tenantKey) as? String : nil
         let persisted = store.data(forKey: homeTenantStoreKey).map { String(decoding: $0, as: UTF8.self) }
-        let home = resolveHomeTenant(forcedTenant: forced, persisted: persisted, accountTenantsByAge: accountTenantsByAge,
-                                     opening: opening)
-        if let home, normalizedTenant(forced) == nil, normalizedTenant(persisted) == nil {
+        let r = resolveHomeTenant(forcedTenant: forced, persisted: persisted, accountTenantsByAge: accountTenantsByAge,
+                                  opening: opening)
+        if let home = r.tenant, r.final, home != normalizedTenant(forced), normalizedTenant(persisted) == nil {
             store.set(Data(home.utf8), forKey: homeTenantStoreKey)
         }
-        return home
+        return r
     }
 
     // MARK: Keyed material
@@ -98,7 +103,8 @@ extension TenantPolicySource {
     /// - Home tenant, no keyed document: the legacy single-document load, unchanged (`origin` "managedPreferences",
     ///   "file" or "none").
     /// - Keyed document: verified against that tenant's pinned keys with that tenant's anti-rollback counter
-    ///   (`origin` "tenant:managedPreferences" / "tenant:file"). Rejected → defaults + prefs, as for no document.
+    ///   (`origin` "tenant:managedPreferences" / "tenant:file"). Rejected → home: the legacy load; other tenant: the
+    ///   strict default, as for no document.
     /// - Other tenant, no keyed document: the shipped strict default, prefs tighten-only (`origin` "default").
     public static func load(forTenant tenant: String?, homeTenant: String?, prefs: ManagedPreferencesReading,
                             directory: URL?, store: TrustStateStore,
@@ -118,7 +124,11 @@ extension TenantPolicySource {
         let minVersion = store.data(forKey: vKey).flatMap { Int(String(decoding: $0, as: UTF8.self)) } ?? 0
         let loaded = PolicyLoader(prefs: effectivePrefs, pinnedKeys: m.pinned, now: now, minimumTenantVersion: minVersion)
             .load(tenantJSON: m.json, tenantSignature: m.signature)
-        if loaded.sources.contains(where: { $0.source == .tenantSigned && $0.applied }), loaded.policy.version > minVersion {
+        let applied = loaded.sources.contains { $0.source == .tenantSigned && $0.applied }
+        // Home: an incomplete or rejected keyed document never switches off the legacy document (the support directory
+        // is user-writable; an MDM-delivered legacy document must stay in force).
+        if isHome, !applied { return load(prefs: prefs, directory: directory, store: store, now: now) }
+        if applied, loaded.policy.version > minVersion {
             store.set(Data(String(loaded.policy.version).utf8), forKey: vKey)
         }
         return (loaded, "tenant:" + m.origin)

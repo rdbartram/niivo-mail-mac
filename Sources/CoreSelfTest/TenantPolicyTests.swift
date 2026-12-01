@@ -179,29 +179,45 @@ import TrustCore
                                                  directory: hk, store: InMemoryTrustStore(), now: now)
         check(applied(hkl) && hko == "tenant:file" && !hkl.policy.allowPrint, "T3: the home tenant's keyed file verifies with the legacy key")
         write(doc(keyB, tenant: tA, version: 6) { $0.allowPrint = false }, tenant: tA, to: hk)
-        let (hbad, _) = TenantPolicySource.load(forTenant: tA, homeTenant: tA, prefs: StaticManagedPreferences(values: legacyPin, forced: forcedKeys),
-                                                directory: hk, store: InMemoryTrustStore(), now: now)
-        check(!applied(hbad) && hbad.policy == strict, "T3: a rejected keyed home document → defaults (not the legacy document)")
+        try? lj.write(to: hk.appending(path: TenantPolicySource.fileName))
+        try? ls.write(to: hk.appending(path: TenantPolicySource.signatureFileName))
+        let lp = StaticManagedPreferences(values: legacyPin, forced: forcedKeys)
+        let (legacyOnly, _) = TenantPolicySource.load(prefs: lp, directory: hk, store: InMemoryTrustStore(), now: now)
+        let (hbad, hbo) = TenantPolicySource.load(forTenant: tA, homeTenant: tA, prefs: lp, directory: hk, store: InMemoryTrustStore(), now: now)
+        check(applied(hbad) && hbo == "file" && hbad.policy == legacyOnly.policy && !hbad.policy.allowCopyOut,
+              "T3: a rejected keyed home document → the legacy document stays in force")
+        // Garbage keyed file (lone .json, no .sig) next to a legacy document in managed prefs.
+        let junk = tmp()
+        try? Data("{}".utf8).write(to: junk.appending(path: TenantPolicySource.fileName(forTenant: tA)))
+        let dp = StaticManagedPreferences(values: docVals, forced: forcedKeys)
+        let (jl, jo) = TenantPolicySource.load(forTenant: tA, homeTenant: tA, prefs: dp, directory: junk, store: InMemoryTrustStore(), now: now)
+        check(applied(jl) && jo == "managedPreferences" && !jl.policy.allowCopyOut && jl.policy.cacheWindowMaxDays == 30,
+              "T3: a junk keyed file can't switch off the MDM-delivered legacy document")
+        try? FileManager.default.removeItem(at: junk)
         for d in [fileDir, hk] { try? FileManager.default.removeItem(at: d) }
     }
 
     // Home-tenant resolution: forced → persisted → earliest account → opening session; persisted once.
     do {
-        check(TenantPolicySource.resolveHomeTenant(forcedTenant: "{\(tA.uppercased())}", persisted: tB, accountTenantsByAge: [tB], opening: tB) == tA,
-              "T3 home: a forced tenantPolicyTenantId wins")
-        check(TenantPolicySource.resolveHomeTenant(forcedTenant: nil, persisted: tA, accountTenantsByAge: [tB], opening: tB) == tA,
-              "T3 home: the persisted home tenant wins over the registry")
-        check(TenantPolicySource.resolveHomeTenant(forcedTenant: nil, persisted: nil, accountTenantsByAge: [nil, tA, tB], opening: tB) == tA,
-              "T3 home: the earliest-added account's tenant")
-        check(TenantPolicySource.resolveHomeTenant(forcedTenant: "", persisted: nil, accountTenantsByAge: [], opening: tA) == tA,
-              "T3 home: existing install, registry not readable yet → the opening (only) account")
+        func res(_ f: String?, _ p: String?, _ a: [String?], _ o: String?) -> (String?, Bool) {
+            let r = TenantPolicySource.resolveHomeTenant(forcedTenant: f, persisted: p, accountTenantsByAge: a, opening: o)
+            return (r.tenant, r.final)
+        }
+        check(res("{\(tA.uppercased())}", tB, [tB, tA], tB) == (tA, true), "T3 home: a forced tenantPolicyTenantId of a known account wins")
+        check(res(tB, nil, [tA], tA) == (tA, true), "T3 home: a forced tenant no account has (guest) doesn't take the home away")
+        check(res(nil, tA, [tB], tB) == (tA, true), "T3 home: the persisted home tenant wins over the registry")
+        check(res(nil, nil, [nil, tA, tB], tB) == (tA, true), "T3 home: the earliest-added account's tenant")
+        check(res("", nil, [], tA) == (tA, false), "T3 home: registry not readable yet → the opening account, provisional")
         let st = InMemoryTrustStore()
-        let first = TenantPolicySource.homeTenant(prefs: StaticManagedPreferences(), store: st, accountTenantsByAge: [], opening: tA)
+        let pre = TenantPolicySource.homeTenant(prefs: StaticManagedPreferences(), store: st, accountTenantsByAge: [], opening: tB)
+        check(pre.tenant == tB && !pre.final && st.data(forKey: TenantPolicySource.homeTenantStoreKey) == nil,
+              "T3 home: a provisional answer isn't persisted")
+        let first = TenantPolicySource.homeTenant(prefs: StaticManagedPreferences(), store: st, accountTenantsByAge: [tA, tB], opening: tB)
         let later = TenantPolicySource.homeTenant(prefs: StaticManagedPreferences(), store: st, accountTenantsByAge: [tB], opening: tB)
-        check(first == tA && later == tA, "T3 home: resolved once and persisted (adding tenant B later doesn't move it)")
+        check(first.tenant == tA && later.tenant == tA, "T3 home: resolved from the registry once and persisted (later changes don't move it)")
         let forcedSt = InMemoryTrustStore()
         _ = TenantPolicySource.homeTenant(prefs: StaticManagedPreferences(values: [TenantPolicySource.tenantKey: tB], forced: [TenantPolicySource.tenantKey]),
-                                          store: forcedSt, accountTenantsByAge: [], opening: tA)
+                                          store: forcedSt, accountTenantsByAge: [tB], opening: tB)
         check(forcedSt.data(forKey: TenantPolicySource.homeTenantStoreKey) == nil, "T3 home: a forced tenant isn't persisted")
     }
 

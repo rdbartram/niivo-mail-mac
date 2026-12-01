@@ -110,7 +110,7 @@ extension AppModel {
         guard enforcing else { return }
         lastEnforced = Date()
         // Step 3: the account's own tenant policy (A1), not the focused one.
-        let (_, action) = trust.enforcer.evaluate(account: a, policy: trust.policy(forAccount: a),
+        let (_, action) = trust.enforcer.evaluate(account: a, policy: trust.loadedPolicy(forAccount: a),
                                                   tombstoned: trust.wipeLayout.isTombstoned(account: a))
         let active = a == auth?.account?.homeAccountId?.identifier
         // AccountSessions `SessionEffect`: the one mapping the self-test also runs against the real enforcer.
@@ -185,7 +185,7 @@ extension AppModel {
         enforcementTickInFlight = true
         defer { enforcementTickInFlight = false }
         if let l = trust.sessionLock, l != "wipedAwaitingSignIn" { await probe(auth) }
-        if trust.enforcer.isWipeGroupCheckDue(account: a, policy: trust.policy) { _ = await checkWipeGroup(auth) }
+        if trust.enforcer.isWipeGroupCheckDue(account: a, policy: trust.loadedPolicy(forAccount: a)) { _ = await checkWipeGroup(auth) }
         enforce(account: a)
         if lastInactiveProbe.map({ Date().timeIntervalSince($0) > 6 * 3600 }) ?? true { await probeInactiveAccounts() }
     }
@@ -200,7 +200,8 @@ extension AppModel {
     /// Returns the ids Graph returned.
     @discardableResult
     func checkWipeGroup(_ auth: Auth) async -> [String]? {
-        guard let gid = trust.policy.wipeGroupId, !gid.isEmpty, let a = auth.account?.homeAccountId?.identifier else { return nil }
+        guard let a = auth.account?.homeAccountId?.identifier, let gid = trust.loadedPolicy(forAccount: a).wipeGroupId,
+              !gid.isEmpty else { return nil }
         var returned: [String]?
         do {
             let tok = try await auth.silentToken(scopes: Self.wipeGroupScopes)
@@ -242,7 +243,7 @@ extension AppModel {
             if let (_, r) = try? await URLSession.shared.data(for: req) { graphOK = (r as? HTTPURLResponse)?.statusCode == 200 }
         }
         var groupOK = true
-        if let gid = trust.policy.wipeGroupId, !gid.isEmpty {
+        if let gid = trust.loadedPolicy(forAccount: a).wipeGroupId, !gid.isEmpty {
             let m = await checkWipeGroup(auth)
             groupOK = m != nil && !WipeGroupCheck.shouldWipe(wipeGroupId: gid, returned: m)
         }

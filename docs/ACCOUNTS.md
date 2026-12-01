@@ -157,11 +157,12 @@ labels with the shim, which is correct while only one session is open; give it a
   "signature" } } or the file pair `trust-policy.<tid>.json` + `.sig` next to config.json. Keys only from a **forced**
   `tenantPolicyPinnedKeysByTenant` = { "<tid>": ["keyId:base64"] }; a keyed document must name its tenant
   (`wrongTenant` otherwise); anti-rollback per tenant (`trust.policy.maxVersion.<tid>`). The **home tenant** (forced
-  `tenantPolicyTenantId`, else the persisted one, else the earliest-added account's, else the first account opened;
+  `tenantPolicyTenantId` if an account has that tenant, else the persisted one, else the earliest-added account's;
   persisted in the trust state store) keeps the legacy single document and its anti-rollback counter unchanged: no
-  migration. **Behaviour change:** an account of any other tenant without its own document now gets the shipped strict
+  migration. A missing or rejected keyed home document leaves the legacy document in force. **Behaviour change:** an account of any other tenant without its own document now gets the shipped strict
   default (`byodDefault`), and the device's forced MDM keys only tighten it (they no longer relax it or switch it to
-  the managed profile). A rejected document falls back to the defaults, never to something looser. The focused
+  the managed profile). On an MDM-managed Mac this means BYOD thresholds for that account (3-day offline grace,
+  14-day offline wipe instead of 14 / 60) until its tenant ships a document. A rejected document falls back to the defaults, never to something looser. The focused
   session's tenant policy drives the UI; enforcement uses each account's own tenant policy; window capture and
   window-level copy-out are strictest across the open sessions (A4); the app lock stays global (device document).
 - `config.json` shared and delegated mailboxes belong to the configured tenant's account only.

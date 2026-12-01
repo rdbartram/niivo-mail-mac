@@ -516,6 +516,7 @@ final class AppModel {
             open(service: service, key: key, url: url)
             let layout = trust.wipeLayout
             accounts.load(keyring: keyring, auth: auth, isTombstoned: { layout.isTombstoned(account: $0) })   // ACCOUNTS-HOOK: registry needs the unlocked keyring
+            trust.resolveHomeTenantIfNeeded()   // step 3: a provisional home tenant (registry was sealed) is settled now
         } catch { lastError = L("Cache key: %@", String(describing: error)) }
     }
 

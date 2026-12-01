@@ -154,11 +154,34 @@ final class TrustModel {
     func preparePolicy(forTenant tenant: String?) {
         guard let t = TenantPolicySource.normalizedTenant(tenant) else { return }
         let prefs = CFManagedPreferences(bundleId: AppConfig.bundleId)
-        if policies.homeTenant == nil {
-            policies.homeTenant = TenantPolicySource.homeTenant(prefs: prefs, store: stateStore,
-                                                                accountTenantsByAge: accountTenantsByAge(), opening: t)
-        }
+        resolveHomeTenant(opening: t, prefs: prefs)
         policies.set(loadTenant(t, home: policies.homeTenant, prefs: prefs))
+    }
+
+    /// Re-resolves a provisional home tenant (decided from the opening session before the registry was readable) once
+    /// the registry has loaded; a change reloads the cached tenants. No-op once final.
+    func resolveHomeTenantIfNeeded() {
+        guard !homeFinal, !policies.byTenant.isEmpty else { return }
+        resolveHomeTenant(opening: policies.homeTenant, prefs: CFManagedPreferences(bundleId: AppConfig.bundleId))
+    }
+
+    private var homeFinal = false
+    private func resolveHomeTenant(opening: String?, prefs: ManagedPreferencesReading) {
+        guard !homeFinal else { return }
+        let r = TenantPolicySource.homeTenant(prefs: prefs, store: stateStore, accountTenantsByAge: accountTenantsByAge(),
+                                              opening: opening)
+        homeFinal = r.final
+        guard r.tenant != policies.homeTenant else { return }
+        policies.homeTenant = r.tenant
+        for k in policies.byTenant.keys { policies.set(loadTenant(k, home: r.tenant, prefs: prefs)) }
+    }
+
+    /// One account's policy for enforcement: loads its tenant first if no session of it opened this run (inactive-
+    /// account probes, the launch probe). Not for getters.
+    func loadedPolicy(forAccount id: String) -> TrustPolicy {
+        let t = Account.tenant(fromHomeAccountId: id)
+        if policies.load(forTenant: t) == nil { preparePolicy(forTenant: t) }
+        return policy(forAccount: id)
     }
 
     private func loadTenant(_ t: String, home: String?, prefs: ManagedPreferencesReading) -> TenantPolicyLoad {
