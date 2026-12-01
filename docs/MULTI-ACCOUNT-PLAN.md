@@ -202,6 +202,15 @@ focused account until step 1 removes its readers.
    AccountsModel focus, keyed singletons (incl. `PurviewPolicy`), per-session `sessionLock`, window sharing from the
    *visible* set, posture re-evaluated per tenant policy on open / focus (today once, against the policy current at
    the check), T8, T10.
+   **Concurrent-sessions part — IN PROGRESS (`feat/0.3-concurrent-sessions`).** Design rule: anything a non-focused
+   session touches while it runs is owned by the session (label engine, `LicenceRightsStore`, protected-content
+   coordinator, mail notifier, mail timer loop, calendar store/engine for its label tree); UI-only caches follow focus
+   (cleared on every focus change). Checkpoints: (1) pure hub: `open` keeps others, `focus(_:)`, deterministic next
+   focus, per-account lock, `SessionSyncPlan.order`, staggered opener, focused/background event router · (2) focus ≠
+   lock (UI-only release, `AppModel.auth` follows focus) · (3) headless open of non-focused sessions · (4) enforcement
+   per session · (5) ending a non-focused session keeps the others live · (6) app lock suspends all, unlock staggered ·
+   (7) notifier per account · (8) `effectivePolicy(forAccount:)` sweep · (9) visible-set window sharing,
+   `lastFocusedId`, l10n, docs.
 4. **All Inboxes + unified search:** `UnifiedInbox.page(accounts:)`, `AccountCursor`, `.allAccounts`,
    `UnifiedRows.mergePage/visible`, SearchBoxState keyed, reader resolves the session from the row, row account
    bar/dot. Tests T2, T4.
