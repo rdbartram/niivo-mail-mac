@@ -445,3 +445,20 @@ public enum AccountNotificationPayload {
 public enum AccountBadge {
     public static func total(_ counts: [String: Int]) -> Int { counts.values.reduce(0) { $0 + max(0, $1) } }
 }
+
+// MARK: - Step 4: mixed surfaces (All Inboxes, unified search)
+
+extension SessionHub {
+    /// The session a row / search hit of `accountId` opens and acts in: that account's own session while it is open,
+    /// unlocked and not ended. Never the focused session as a fallback; nil = the row can't be opened (and a mixed
+    /// list drops it).
+    public func rowSession(_ accountId: String) -> S? {
+        guard let s = session(accountId), locks[accountId] == nil, s.state.ended == nil else { return nil }
+        return s
+    }
+
+    /// Accounts whose rows a mixed list may show (open, unlocked, not ended), in opening order.
+    public var availableForMixedViews: [String] {
+        sessions.filter { locks[$0.state.accountId] == nil && $0.state.ended == nil }.map(\.state.accountId)
+    }
+}

@@ -242,6 +242,7 @@ await runAccounts03SessionTests()   // step 2: AccountSession + SessionHub
 await runTenantPolicyTests()   // step 3: T3 per-tenant trust policy
 await runAccounts03HubTests()   // hubs follow the focused session (switch / sign-out / wipe)
 await runAccounts03ConcurrentTests()   // step 3: concurrent sessions (T8, T10)
+await runAccounts04Tests()   // step 4: All Inboxes + unified search (T2, T4)
 runListLayoutTests()   // LIST: Gmail-style rows, badges, density, clean list
 runComposeLayoutTests()   // COMPOSE-LAYOUT: pane takeover, compact header, inline AI, list label marks
 await runAIEditingTests()   // COMPOSE-LAYOUT: AI text in the editor, actions, undo, gate refusals, voice

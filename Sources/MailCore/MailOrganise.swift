@@ -208,6 +208,8 @@ public enum SmartView: String, CaseIterable, Codable, Sendable, Identifiable {
 /// Virtual list ids carried in `selectedFolderId` (never a Graph folder id: those never contain ":" + this prefix).
 public enum VirtualFolder: Sendable, Hashable {
     case unifiedInbox
+    /// MULTI-ACCOUNT-PLAN step 4: every account's inboxes (its own list + reader surface, AllInboxesModel).
+    case allAccounts
     case smart(SmartView, mailbox: String)
     /// ORG2-HOOK: person / category / VIP / tray lists (MailOrganise2.swift).
     case list(FilterList)
@@ -221,6 +223,7 @@ public enum VirtualFolder: Sendable, Hashable {
         switch self {
         case .today: Self.prefix + "today"
         case .unifiedInbox: Self.prefix + "unified"
+        case .allAccounts: Self.prefix + "all-accounts"
         case .smart(let v, let mb): Self.prefix + "smart:\(v.rawValue):\(mb)"
         case .list(let l): l.id
         case .promises: Self.prefix + "promises"
@@ -231,6 +234,7 @@ public enum VirtualFolder: Sendable, Hashable {
         if let l = FilterList(id: id) { self = .list(l); return }
         let rest = id.dropFirst(Self.prefix.count)
         if rest == "unified" { self = .unifiedInbox; return }
+        if rest == "all-accounts" { self = .allAccounts; return }
         if rest == "promises" { self = .promises; return }   // PROMISES-HOOK
         if rest == "today" { self = .today; return }   // TODAY-HOOK
         let parts = rest.split(separator: ":", maxSplits: 2).map(String.init)
@@ -239,7 +243,7 @@ public enum VirtualFolder: Sendable, Hashable {
     }
     public var title: String {
         switch self {
-        case .unifiedInbox: "All Inboxes"
+        case .unifiedInbox, .allAccounts: "All Inboxes"
         case .today: "Today"
         case .smart(let v, _): v.title
         case .list(let l): l.title

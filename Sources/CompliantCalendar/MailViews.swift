@@ -98,13 +98,15 @@ extension MailRootView {
 
     @ViewBuilder private func classicList(_ mail: MailModel) -> some View {
         if mail.groups.isActive { GroupConversationListView() }
+        else if AllInboxesModel.shared.isActive(mail) { AllInboxesListView() }   // MULTI-ACCOUNT step 4
         else if TodayModel.shared.isActive(mail) { TodayView() }   // TODAY-HOOK
         else if case .promises? = mail.virtualFolder { PromisesListView() }   // PROMISES-HOOK
         else { MessageListView() }
     }
 
     @ViewBuilder private func classicReader(_ mail: MailModel) -> some View {
-        if mail.groups.isActive && mail.composer == nil { GroupReaderView() } else {
+        if AllInboxesModel.shared.isActive(mail) && mail.composer == nil { AllInboxesReaderView() }   // MULTI-ACCOUNT step 4
+        else if mail.groups.isActive && mail.composer == nil { GroupReaderView() } else {
             ContextPanelSplit(host: .classicDetail) { ReaderView().safeAreaInset(edge: .bottom, spacing: 0) { Org02ReaderNoteBar() } }   // ORG02: private note; CONTEXT-HOOK
         }
     }

@@ -191,6 +191,8 @@ final class MailModel {
     var selectedFolderId: String? {
         didSet {
             guard oldValue != selectedFolderId else { return }
+            // MULTI-ACCOUNT step 4: leaving All Inboxes drops its rows, search hits and reader (no stale hits on return).
+            if oldValue == VirtualFolder.allAccounts.id { AllInboxesModel.shared.reset() }
             searchText = ""
             if let c = composer {   // another folder: the pane composer goes (saved or deleted by content)
                 ai.keepApplied()   // AI text is already in the body
@@ -317,7 +319,9 @@ final class MailModel {
     // MARK: Undo
 
     /// One ⌘Z step: a single triage or a whole bulk plan (MailBulk.swift). Ids are re-resolved at undo time.
-    struct UndoEntry { var steps: [BulkStep]; var text: String; var after: (@MainActor () -> Void)? = nil }   // TODAY-HOOK: after   // ORG2-HOOK: internal (MailOrg2.applySteps)
+    struct UndoEntry { var steps: [BulkStep]; var text: String; var after: (@MainActor () -> Void)? = nil
+        /// MULTI-ACCOUNT step 4: an All Inboxes action's inverse steps, per account (each undone on its own engine).
+        var crossAccount: [CrossAccountBulk.Part]? = nil }   // TODAY-HOOK: after   // ORG2-HOOK: internal (MailOrg2.applySteps)
     private var undoStack: [UndoEntry] = []
     private var pendingSendComposers: [UUID: ComposerState] = [:]
 
@@ -817,6 +821,7 @@ final class MailModel {
 
     /// Re-query the loaded window from the top (same row count), e.g. after a sync change.
     func reloadList(minimum: Int? = nil) {
+        if AllInboxesModel.shared.isActive(self) { AllInboxesModel.shared.reload() }   // MULTI-ACCOUNT step 4: the focused account's changes
         guard let store, let fid = selectedFolderId else { rows = []; return }
         let n = max(minimum ?? MailPaging.pageSize, rows.count)
         let r: [MailMessage]
@@ -922,6 +927,7 @@ final class MailModel {
             for t in r.thread { p = p.merged(with: policy(for: t, mailbox: store?.mailbox(forFolder: t.folderId) ?? r.mailbox)) }
             p = p.merged(with: ConversationHub.shared.livePolicy(mail: self))   // THREAD-HOOK: every expanded member's live policy
         }
+        if AllInboxesModel.shared.isActive(self) { p = p.merged(with: AllInboxesModel.shared.screenPolicy) }   // MULTI-ACCOUNT step 4: every account's rows
         p = p.merged(with: StoryHub.shared.screenPolicy(readerId: reader?.header.id))   // STORY-HOOK: Related strip
         p = p.merged(with: ContextPanelHub.shared.screenPolicy)   // CONTEXT-HOOK: what the visible context panel shows
         for c in openComposers {   // COMPOSE2: every open draft (pane + windows)
@@ -1062,6 +1068,8 @@ final class MailModel {
     // MARK: Commands
 
     func run(_ cmd: MailCommand) {
+        // MULTI-ACCOUNT step 4: All Inboxes rows act through their own account (AllInboxes.swift).
+        if AllInboxesModel.shared.isActive(self), AllInboxesModel.shared.run(cmd, mail: self) { return }
         // BULK: a ⌘/⇧-click selection wins for every caller (Mail menu, keys, reader-forwarded keys, toolbar), so
         // delete / archive / flag / mark read never collapse to the last-clicked row. One plan, one toast, one ⌘Z.
         if MailChrome.shared.bulk(cmd, mail: self) { return }
@@ -1173,9 +1181,18 @@ final class MailModel {
         if let t = toasts.last(where: { if case .undoSend = $0.action { true } else { false } }), case .undoSend(let token) = t.action {
             await undoSend(token); return
         }
-        guard let sync, let e = undoStack.popLast() else { return }
-        // MailSync.undo follows server-move id remaps (a moved message has a new id once the move has flushed).
-        let r = await sync.undo(e.steps)
+        guard let e = undoStack.last else { return }
+        let r: (done: Int, failed: Int)
+        if let parts = e.crossAccount {   // MULTI-ACCOUNT step 4: each account's steps on its own engine, one ⌘Z
+            undoStack.removeLast()
+            r = await CrossAccountBulk.undo(parts, engines: AllInboxesModel.shared.engines())
+            if AllInboxesModel.shared.isActive(self) { AllInboxesModel.shared.reload() }
+        } else {
+            guard let sync else { return }
+            undoStack.removeLast()
+            // MailSync.undo follows server-move id remaps (a moved message has a new id once the move has flushed).
+            r = await sync.undo(e.steps)
+        }
         toasts.removeAll { $0.action == .undoTriage }
         if r.failed == 0 {
             e.after?()   // TODAY-HOOK: Done's state mark goes with the move
@@ -1192,7 +1209,7 @@ final class MailModel {
     func dropRows(_ ids: Set<String>) { rows.removeAll { ids.contains($0.id) }; searchResults?.removeAll { ids.contains($0.id) } }
 
     func pushUndo(_ e: UndoEntry) {   // ORG2-HOOK: internal
-        guard !e.steps.isEmpty || e.after != nil else { return }   // TODAY-HOOK: a state-only Done can be undone too
+        guard !e.steps.isEmpty || e.after != nil || !(e.crossAccount ?? []).isEmpty else { return }   // TODAY-HOOK: a state-only Done can be undone too
         undoStack.append(e)
         if undoStack.count > 50 { undoStack.removeFirst() }
     }
@@ -1260,6 +1277,9 @@ final class MailModel {
         let q = raw.trimmingCharacters(in: .whitespaces)
         let box = SearchBoxState.shared
         box.textChanged(raw, mail: self)
+        // MULTI-ACCOUNT step 4: in All Inboxes the box searches every account's own index (nothing remembered, no Ask).
+        if AllInboxesModel.shared.isActive(self) { searchResults = nil; searching = false; AllInboxesModel.shared.search(raw, submitted: submitted, mail: self); return }
+        box.key = .account(session?.accountId)
         guard !q.isEmpty else { searchResults = nil; searching = false; box.result = nil; KnowledgeHub.shared.answer = nil; return }   // PEOPLE-HOOK
         searching = true
         // SEARCH SCOPE (MailBulk.swift): this folder / this mailbox / all mailboxes; groups matched separately.
@@ -1310,6 +1330,7 @@ final class MailModel {
 
     /// SEARCHBOX-HOOK: Best match / Newest toggle — re-orders the same result, never re-queries.
     func applySearchOrder() {
+        if AllInboxesModel.shared.isActive(self) { AllInboxesModel.shared.applySearchOrder(); return }   // MULTI-ACCOUNT step 4
         guard let r = SearchBoxState.shared.result, searchResults != nil else { return }
         searchResults = r.messages(SearchBoxState.shared.sort)
     }

@@ -76,13 +76,16 @@ extension AppModel {
     /// MULTI-ACCOUNT-PLAN step 3: TrustModel reads the open sessions' tenants from the hub (window capture / copy-out
     /// strictest across them, A4) and the registry's tenants for the home-tenant rule (TenantPolicySource.homeTenant).
     func wireTenantPolicies() {
+        AllInboxesModel.shared.app = self   // MULTI-ACCOUNT step 4: rows resolve their own session through the hub
         trust.sessionTenants = { [weak self] in
             guard let self else { return (nil, []) }
             let focused: String?? = self.sessions.focused.map { $0.state.tenantId }
             // A4: the accounts visible in a window — the focused one plus any standalone reader / composer window's.
             let visible = VisibleAccounts.of(focused: self.sessions.focusedId,
                                              windows: MessageWindows.shared.readers.values.map(\.accountId)
-                                                 + self.mail.windowComposers.map(\.accountId))
+                                                 + self.mail.windowComposers.map(\.accountId)
+                                                 // MULTI-ACCOUNT step 4: All Inboxes puts every listed account's rows in the main window.
+                                                 + (AllInboxesModel.shared.isActive(self.mail) ? AllInboxesModel.shared.shownAccounts : []))
             return (focused, visible.filter { self.sessions.isOpen($0) }.map { Account.tenant(fromHomeAccountId: $0) })
         }
         trust.sessionLockOf = { [weak self] id in self?.sessions.lockReason(id) }
