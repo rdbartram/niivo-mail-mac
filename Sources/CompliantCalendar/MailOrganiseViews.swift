@@ -78,7 +78,8 @@ enum SmartSidebarItems {
     @MainActor static func items(mail: MailModel, ui: MailListUI, multiAccount: Bool = false) -> [VirtualFolder] {
         var out: [VirtualFolder] = []
         // MULTI-ACCOUNT step 4: with more than one account, All Inboxes spans every account (and its mailboxes).
-        if ui.showUnifiedInbox && multiAccount { out.append(.allAccounts) }
+        // Step 6: it sits above the account groups (`AllInboxesSidebarRow`), not inside the focused account's group.
+        if multiAccount {}
         else if ui.showUnifiedInbox && mail.mailboxes.count > 1 { out.append(.unifiedInbox) }
         out += ui.sidebarSmart.map { .smart($0, mailbox: "me") }
         out.append(.promises)   // PROMISES-HOOK: the promises ledger smart folder

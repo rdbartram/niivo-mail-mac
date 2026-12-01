@@ -37,8 +37,10 @@ extension AppModel {
         case .messages, .folders:
             if let src = notifierSource(s) { s.notifier.handle(change, source: src) }
             if AllInboxesModel.shared.isActive(mail) { AllInboxesModel.shared.reload() }   // MULTI-ACCOUNT step 4
+            SidebarAccountsModel.shared.refresh()   // step 6: its sidebar group's folders / unread
         case .status(let st):
             s.lifecycle.statusChanged(st)   // LIFECYCLE-HOOK: this account's CAE silent retry
+            SidebarAccountsModel.shared.refresh()
         default:
             break   // sends of a background account (scheduled sends) go out silently; its Sent folder shows them
         }
@@ -68,6 +70,7 @@ extension AppModel {
     /// open, unlocked one runs its background loop (opened headless first when its mail never started). Runs on every
     /// focus change (installed in `wireSessionHubs`).
     func driveSessions() {
+        SidebarAccountsModel.shared.refresh()   // step 6: the focused group changed
         for s in sessions.sessions {
             switch sessions.driver(of: s.accountId) {
             case .backgroundLoop: if s.backgroundLoop == nil { goBackground(s) }
@@ -181,7 +184,7 @@ extension AppModel {
         }
         guard runnable(), !s.headlessOpening else { return false }
         s.headlessOpening = true
-        defer { s.headlessOpening = false }
+        defer { s.headlessOpening = false; SidebarAccountsModel.shared.refresh() }   // step 6: its group now has folders
         guard let keyring = trust.keyring, await keyring.unlock(with: nil), runnable() else { return false }
         let config = AppConfig.load(), auth = s.auth
         let maxDays = trust.policy(forAccount: id).cacheWindowMaxDays   // this account's own policy (A1)

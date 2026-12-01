@@ -77,6 +77,7 @@ extension AppModel {
     /// MULTI-ACCOUNT-PLAN step 3: TrustModel reads the open sessions' tenants from the hub (window capture / copy-out
     /// strictest across them, A4) and the registry's tenants for the home-tenant rule (TenantPolicySource.homeTenant).
     func wireTenantPolicies() {
+        SidebarAccountsModel.shared.app = self   // MULTI-ACCOUNT step 6: sidebar account groups
         AllInboxesModel.shared.app = self   // MULTI-ACCOUNT step 4: rows resolve their own session through the hub
         // MULTI-ACCOUNT step 5: composers resolve their account (and the forward gate its policies) through these.
         mail.hub = sessions
@@ -98,7 +99,9 @@ extension AppModel {
                                                  // step 5: every open draft's account and its original's account
                                                  + self.mail.openComposers.flatMap { [$0.accountId, $0.sourceAccountId] }
                                                  // MULTI-ACCOUNT step 4: All Inboxes puts every listed account's rows in the main window.
-                                                 + (AllInboxesModel.shared.isActive(self.mail) ? AllInboxesModel.shared.shownAccounts : []))
+                                                 + (AllInboxesModel.shared.isActive(self.mail) ? AllInboxesModel.shared.shownAccounts : [])
+                                                 // MULTI-ACCOUNT step 6: expanded sidebar groups show other accounts' folders and counts.
+                                                 + SidebarAccountsModel.shared.visibleAccounts(self))
             return (focused, visible.filter { self.sessions.isOpen($0) }.map { Account.tenant(fromHomeAccountId: $0) })
         }
         trust.sessionLockOf = { [weak self] id in self?.sessions.lockReason(id) }

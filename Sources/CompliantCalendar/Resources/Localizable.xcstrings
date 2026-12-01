@@ -13559,6 +13559,28 @@
         }
       }
     },
+    "Collapse": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einklappen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réduire"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprimi"
+          }
+        }
+      }
+    },
     "Collapse %@": {
       "localizations": {
         "de": {
@@ -13643,6 +13665,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Comprimi gruppo %@"
+          }
+        }
+      }
+    },
+    "Collapsed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eingeklappt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réduit"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compresso"
           }
         }
       }
@@ -14643,6 +14687,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copia link"
+          }
+        }
+      }
+    },
+    "Copy out": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herauskopieren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copie vers l'extérieur"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia all'esterno"
           }
         }
       }
@@ -16935,6 +17001,28 @@
         }
       }
     },
+    "Delegate and shared mailboxes": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stellvertretungs- und freigegebene Postfächer"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boîtes aux lettres déléguées et partagées"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caselle delegate e condivise"
+          }
+        }
+      }
+    },
     "Delegate to…": {
       "localizations": {
         "de": {
@@ -18669,6 +18757,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scadenza domani"
+          }
+        }
+      }
+    },
+    "Each account keeps its own policy, labels and mailboxes. A delegate or shared mailbox belongs to the account that opened it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jedes Konto behält seine eigene Richtlinie, seine Vertraulichkeitsbezeichnungen und Postfächer. Ein Stellvertretungs- oder freigegebenes Postfach gehört zum Konto, das es geöffnet hat."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaque compte garde sa propre politique, ses étiquettes et ses boîtes aux lettres. Une boîte déléguée ou partagée appartient au compte qui l'a ouverte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ogni account mantiene la propria policy, le proprie etichette e caselle. Una casella delegata o condivisa appartiene all'account che l'ha aperta."
           }
         }
       }
@@ -20487,6 +20597,28 @@
         }
       }
     },
+    "Expanded": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgeklappt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Développé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espanso"
+          }
+        }
+      }
+    },
     "Expands the message": {
       "localizations": {
         "de": {
@@ -22099,6 +22231,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Segui %@ nella posta in arrivo"
+          }
+        }
+      }
+    },
+    "Follows sensitivity labels": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folgt den Vertraulichkeitsbezeichnungen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suit les étiquettes de confidentialité"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segue le etichette di riservatezza"
           }
         }
       }
@@ -27889,6 +28043,28 @@
         }
       }
     },
+    "Locked — unlock to see this account": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gesperrt – entsperren Sie, um dieses Konto zu sehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouillé – déverrouillez pour voir ce compte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloccato – sblocca per vedere questo account"
+          }
+        }
+      }
+    },
     "Locked.": {
       "localizations": {
         "de": {
@@ -30195,6 +30371,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Messaggi più vecchi di…"
+          }
+        }
+      }
+    },
+    "Metadata only": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur Metadaten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Métadonnées uniquement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo metadati"
           }
         }
       }
@@ -34365,6 +34563,28 @@
         }
       }
     },
+    "None. Add one from the sidebar (Add Mailbox…) while this account is open.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine. Fügen Sie eines in der Seitenleiste hinzu (Postfach hinzufügen…), während dieses Konto geöffnet ist."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune. Ajoutez-en une depuis la barre latérale (Ajouter une boîte aux lettres…) pendant que ce compte est ouvert."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna. Aggiungine una dalla barra laterale (Aggiungi casella…) mentre questo account è aperto."
+          }
+        }
+      }
+    },
     "Normal": {
       "localizations": {
         "de": {
@@ -34713,6 +34933,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Non ora"
+          }
+        }
+      }
+    },
+    "Not open yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht geöffnet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas encore ouvert"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non ancora aperto"
           }
         }
       }
@@ -35823,6 +36065,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Contenuti offline per i messaggi con etichetta di riservatezza"
+          }
+        }
+      }
+    },
+    "Offline cache": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline-Cache"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache hors ligne"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache offline"
           }
         }
       }
@@ -37323,6 +37587,28 @@
         }
       }
     },
+    "Open in this window": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In diesem Fenster geöffnet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvert dans cette fenêtre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperto in questa finestra"
+          }
+        }
+      }
+    },
     "Open items": {
       "localizations": {
         "de": {
@@ -37675,6 +37961,28 @@
         }
       }
     },
+    "Open the message in its account to use AI": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnen Sie die Nachricht in ihrem Konto, um KI zu verwenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez le message dans son compte pour utiliser l'IA"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri il messaggio nel suo account per usare l'IA"
+          }
+        }
+      }
+    },
     "Open this day": {
       "localizations": {
         "de": {
@@ -37851,6 +38159,28 @@
         }
       }
     },
+    "Opened": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geöffnet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouverte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperta"
+          }
+        }
+      }
+    },
     "Opened file · read-only": {
       "localizations": {
         "de": {
@@ -37935,6 +38265,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apertura della posta…"
+          }
+        }
+      }
+    },
+    "Opens %@ in %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet %@ in %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre %@ dans %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apre %@ in %@"
           }
         }
       }
@@ -39629,6 +39981,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pianificazione…"
+          }
+        }
+      }
+    },
+    "Policy": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richtlinie"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Politique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Policy"
           }
         }
       }
@@ -42971,6 +43345,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rimosso dai VIP"
+          }
+        }
+      }
+    },
+    "Removed from this Mac": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von diesem Mac entfernt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimé de ce Mac"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimosso da questo Mac"
           }
         }
       }
@@ -46725,6 +47121,28 @@
         }
       }
     },
+    "Select messages from one account": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie Nachrichten aus einem einzigen Konto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionnez des messages d'un seul compte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleziona messaggi di un solo account"
+          }
+        }
+      }
+    },
     "Select some text with a date.": {
       "localizations": {
         "de": {
@@ -47973,6 +48391,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impostazioni esportate."
+          }
+        }
+      }
+    },
+    "Settings for This Account…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungen für dieses Konto…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglages de ce compte…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impostazioni di questo account…"
           }
         }
       }
@@ -49571,6 +50011,72 @@
         }
       }
     },
+    "Sign In Again…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut anmelden…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se reconnecter…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accedi di nuovo…"
+          }
+        }
+      }
+    },
+    "Sign Out of %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von %@ abmelden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se déconnecter de %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esci da %@"
+          }
+        }
+      }
+    },
+    "Sign Out…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abmelden…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se déconnecter…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esci…"
+          }
+        }
+      }
+    },
     "Sign in again": {
       "localizations": {
         "de": {
@@ -49699,6 +50205,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Acceda con Microsoft"
+          }
+        }
+      }
+    },
+    "Sign out of this account?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von diesem Konto abmelden?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se déconnecter de ce compte ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uscire da questo account?"
           }
         }
       }
@@ -52053,6 +52581,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sincronizzazione"
+          }
+        }
+      }
+    },
+    "Syncing in the background": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synchronisiert im Hintergrund"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synchronisation en arrière-plan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronizzazione in background"
           }
         }
       }

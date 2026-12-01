@@ -21,6 +21,8 @@ final class AccountsModel {
     /// Admin consent needed: the link to hand to that tenant's administrator.
     var consentURL: URL?
     var pendingRemoval: Account?
+    /// Step 6: Settings → Accounts opened from a sidebar group's "Settings for This Account…" (that row is expanded).
+    var highlightedId: String?
 
     /// A switch in progress (the sidebar / View → Account pickers ignore further picks until it finishes).
     private(set) var switching = false
@@ -146,6 +148,7 @@ final class AccountsModel {
         }
         registry.remove(id)
         save()
+        SidebarAccountsModel.shared.prune(known: registry.accounts.map(\.id))   // step 6: its collapse state goes too
         if wasActive || Auth.activeAccountId == id {
             // Step 3: signOut already moved focus to another open session; otherwise open the default one.
             if let f = app.session?.accountId { Auth.activeAccountId = f }
