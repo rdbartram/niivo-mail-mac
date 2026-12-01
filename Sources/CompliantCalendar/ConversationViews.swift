@@ -258,7 +258,7 @@ struct ConversationBody: View {
             let html = InlineImageStore.shared.html(for: reader, base: hub.showQuoted.contains(id) ? r.html : parts.main)
             VStack(alignment: .leading, spacing: 0) {
                 if r.blocked > 0 && !mail.remoteAllowed(for: reader) {
-                    RemoteBar(count: r.blocked, labelled: p.labelState != .unlabeled, reader: reader)
+                    RemoteBar(count: r.blocked, block: RemoteImageRule.block(p), reader: reader)
                 }
                 MailWebView(html: MailHTML.document(html + Self.sentinel, noSelect: !allowCopy, dark: colorScheme == .dark, brand: app.theme.brand),
                             allowRemote: mail.remoteAllowed(for: reader), allowCopy: allowCopy,
