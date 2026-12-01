@@ -8,7 +8,8 @@ import Foundation
 // therefore also remembers which scope sets have been re-acquired with the claims; Auth's silent token path asks
 // `claimsToApply(scopeKey:)` and sends the claims once for every set not yet refreshed in this episode.
 //
-// An episode is keyed by the decoded claims string. UNVERIFIED: whether Entra sends the identical claims string to
+// An episode is keyed by the decoded claims string. A resolved episode lasts `resolvedWindow`; the same string after
+// that is a new episode (another revocation with the same `acrs` claims gets its own silent attempt). UNVERIFIED: whether Entra sends the identical claims string to
 // every resource during one revocation; if not, each distinct string is its own episode (one attempt each).
 
 public final class ClaimsEpisode: @unchecked Sendable {
@@ -19,7 +20,8 @@ public final class ClaimsEpisode: @unchecked Sendable {
     /// The episode needs the user: the silent attempt failed, or a retry after it was refused again.
     public typealias Unresolved = @Sendable (String) -> Void
 
-    private enum State { case inFlight(Task<Bool, Never>), ok, failed }
+    private enum State { case inFlight(Task<Bool, Never>), ok(Date), failed }
+    public static let resolvedWindow: TimeInterval = 600
 
     private let lock = NSLock()
     private var reauth: Reauth?
@@ -28,8 +30,11 @@ public final class ClaimsEpisode: @unchecked Sendable {
     private var state: State = .failed
     private var refreshed: Set<String> = []
     private var _attempts = 0
+    private let now: @Sendable () -> Date
 
-    public init(reauth: Reauth? = nil, unresolved: Unresolved? = nil) { self.reauth = reauth; self.unresolved = unresolved }
+    public init(reauth: Reauth? = nil, unresolved: Unresolved? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.reauth = reauth; self.unresolved = unresolved; self.now = now
+    }
 
     public func install(reauth: Reauth?, unresolved: Unresolved?) {
         lock.withLock { self.reauth = reauth; self.unresolved = unresolved }
@@ -41,7 +46,9 @@ public final class ClaimsEpisode: @unchecked Sendable {
     public var currentClaims: String? { lock.withLock { claims } }
 
     /// A Graph request was refused with `claims`. The first challenger of an episode starts the one silent re-auth;
-    /// concurrent challengers await the same attempt. true → fetch a fresh token and retry the request once.
+    /// concurrent challengers await the same attempt. true → fetch a fresh token and retry the request once. A
+    /// challenge on a failed episode re-surfaces it (idempotent downstream), so the "sign in again" state comes back
+    /// if a clean mail pass cleared it while another client is still refused.
     public func challenge(_ c: String) async -> Bool {
         enum Next { case wait(Task<Bool, Never>), answer(Bool) }
         var notify: (Unresolved, String)?
@@ -49,8 +56,11 @@ public final class ClaimsEpisode: @unchecked Sendable {
             if claims == c {
                 switch state {
                 case .inFlight(let t): return .wait(t)
-                case .ok: return .answer(true)
-                case .failed: return .answer(false)
+                case .ok(let at) where now().timeIntervalSince(at) <= Self.resolvedWindow: return .answer(true)
+                case .ok: break   // expired: a new episode with the same claims
+                case .failed:
+                    if let u = unresolved { notify = (u, c) }
+                    return .answer(false)
                 }
             }
             claims = c; refreshed = []
@@ -80,7 +90,7 @@ public final class ClaimsEpisode: @unchecked Sendable {
         var notify: Unresolved?
         lock.withLock {
             guard claims == c, case .inFlight = state else { return }
-            state = ok ? .ok : .failed
+            state = ok ? .ok(now()) : .failed
             if !ok { notify = unresolved }
         }
         notify?(c)
@@ -102,17 +112,21 @@ public final class ClaimsEpisode: @unchecked Sendable {
     /// challengers with the same claims retry instead of prompting again; a running silent attempt is left to finish.
     public func resolved(_ c: String, scopeKey: String) {
         lock.withLock {
-            if claims != c { claims = c; refreshed = []; state = .ok }
+            if claims != c { claims = c; refreshed = []; state = .ok(now()) }
             refreshed.insert(scopeKey)
             if case .inFlight = state { return }
-            state = .ok
+            state = .ok(now())
         }
     }
 
-    /// The claims to send with the next silent token request for `scopeKey`: the episode's claims until that scope
-    /// set has been re-acquired with them, then nil.
+    /// The claims to send with the next silent token request for `scopeKey`: the episode's claims once it is
+    /// resolved (silent or interactive), until that scope set has been re-acquired with them; else nil. Never while
+    /// the attempt runs or after it failed: that would be another silent attempt per token request.
     public func claimsToApply(scopeKey: String) -> String? {
-        lock.withLock { claims.flatMap { refreshed.contains(scopeKey) ? nil : $0 } }
+        lock.withLock {
+            guard let claims, case .ok = state, !refreshed.contains(scopeKey) else { return nil }
+            return claims
+        }
     }
 
     /// Stable key for an MSAL scope set.

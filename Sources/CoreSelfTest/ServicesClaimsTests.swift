@@ -40,7 +40,7 @@ private final class SvcAuth: @unchecked Sendable {
     }
     /// A CAE revocation: every token issued so far is refused.
     func revokeAll() {
-        lock.withLock { for k in ["calendar", "drive", "groups", "people"] { refuseBelow[k] = gen[k, default: 0] + 1 } }
+        lock.withLock { for k in ["calendar", "drive", "groups", "people", "groupMembership"] { refuseBelow[k] = gen[k, default: 0] + 1 } }
     }
     func refused(_ authHeader: String) -> Bool {
         let t = authHeader.replacingOccurrences(of: "Bearer ", with: "")
@@ -68,7 +68,7 @@ func runServicesClaimsTests() async {
 
     // A fresh fake Auth + episode + services per scenario.
     func world(silentWorks: Bool = true, claimsHeader: Bool = true)
-        -> (SvcAuth, Hits, GraphDriveService, GraphGroupsService, GraphPeopleService) {
+        -> (SvcAuth, Hits, GraphDriveService, GraphGroupsService, GraphPeopleService, GraphCalendarService) {
         let st = SvcAuth(); st.silentWorks = silentWorks; st.claimsHeader = claimsHeader
         st.ep.install(reauth: { c in try await st.reauth(c) }, unresolved: nil)
         let hits = Hits()
@@ -89,25 +89,28 @@ func runServicesClaimsTests() async {
         let groups = GraphGroupsService(readToken: { st.token("groups") }, writeToken: { st.token("groups") },
                                         session: session, claims: st.ep)
         let people = GraphPeopleService(token: { st.token("people") }, session: session, photoSession: session, claims: st.ep)
-        return (st, hits, drive, groups, people)
+        let cal = GraphCalendarService(token: { st.token("calendar") }, session: session,
+                                       scopedToken: { scope in st.token(scope == .calendar ? "calendar" : "\(scope)") })
+        cal.claimsEpisode = st.ep
+        return (st, hits, drive, groups, people, cal)
     }
 
     // Each service alone: 401 + insufficient_claims → one silent re-auth → retried once → succeeds.
     do {
-        let (st, hits, drive, _, _) = world()
+        let (st, hits, drive, _, _, _) = world()
         st.revokeAll()
         let ok = (try? await drive.recent()) != nil
         check(ok && st.reauths == 1 && hits.count("drive") == 2, "Drive: 401 + insufficient_claims → one silent re-auth, retried once, succeeds")
         check(st.ep.currentClaims == claimsJSON, "Drive: the decoded claims JSON keys the episode")
     }
     do {
-        let (st, hits, _, groups, _) = world()
+        let (st, hits, _, groups, _, _) = world()
         st.revokeAll()
         let ok = (try? await groups.myGroups()) != nil
         check(ok && st.reauths == 1 && hits.count("groups") == 2, "Groups: 401 + insufficient_claims → one silent re-auth, retried once, succeeds")
     }
     do {
-        let (st, hits, _, _, people) = world()
+        let (st, hits, _, _, people, _) = world()
         st.revokeAll()
         let ok = (try? await people.relevantPeople(top: 5)) != nil
         check(ok && st.reauths == 1 && hits.count("people") == 2, "People: 401 + insufficient_claims → one silent re-auth, retried once, succeeds")
@@ -115,7 +118,7 @@ func runServicesClaimsTests() async {
 
     // Three services challenged at once: one silent re-auth; each retries with its own freshly re-acquired token.
     do {
-        let (st, hits, drive, groups, people) = world()
+        let (st, hits, drive, groups, people, _) = world()
         st.revokeAll()
         async let a = try? drive.recent()
         async let b = try? groups.myGroups()
@@ -132,7 +135,7 @@ func runServicesClaimsTests() async {
     // Silent re-auth fails: no retry, error unchanged (.http(401) → "sign in again"), surfaced once, never re-tried.
     do {
         let log = UnresolvedLog()
-        let (st, hits, drive, groups, _) = world(silentWorks: false)
+        let (st, hits, drive, groups, _, _) = world(silentWorks: false)
         st.ep.install(reauth: { c in try await st.reauth(c) }, unresolved: { c in log.add(c) })
         st.revokeAll()
         var err: Error?
@@ -140,16 +143,21 @@ func runServicesClaimsTests() async {
         check((err as? MailServiceError) == .http(401, "InvalidAuthenticationToken"), "failed re-auth: same .http(401) error as before")
         check(MailboxAccessError(err!) == .needsSignIn, "failed re-auth: maps to the existing needs-sign-in state")
         check(hits.count("drive") == 1, "failed re-auth: the request is not retried")
-        _ = try? await groups.myGroups()
-        check(st.reauths == 1, "same episode, second service: no second silent attempt")
         try? await Task.sleep(for: .milliseconds(20))
-        check(log.items == [claimsJSON], "unresolved episode surfaced once (→ mail status \"sign in again\")")
+        check(log.items == [claimsJSON], "unresolved episode surfaced (→ mail status \"sign in again\")")
+        var gErr: Error?
+        do { _ = try await groups.myGroups() } catch { gErr = error }
+        check(st.reauths == 1, "same episode, second service: no second silent attempt")
+        check((gErr as? MailServiceError) == .http(401, "InvalidAuthenticationToken") && hits.count("groups") == 1,
+              "failed episode, second service: .http(401), no retry")
+        check(st.ep.claimsToApply(scopeKey: "groups") == nil, "failed episode: token requests don't carry the claims (no silent attempt per token)")
+        check(log.items.count == 2, "a refused call on a failed episode re-surfaces it (idempotent \"sign in again\")")
     }
 
     // Re-auth "succeeds" but the retry is refused again: no loop, surfaced once.
     do {
         let log = UnresolvedLog()
-        let (st, hits, drive, _, _) = world()
+        let (st, hits, drive, _, _, _) = world()
         st.ep.install(reauth: { c in try await st.reauth(c); st.alwaysRefuse = true }, unresolved: { c in log.add(c) })
         st.revokeAll()
         let ok = (try? await drive.recent()) != nil
@@ -157,9 +165,20 @@ func runServicesClaimsTests() async {
         check(log.items == [claimsJSON], "refused retry surfaces the episode once")
     }
 
+    // Scoped calendar token (group membership / group calendars / places): joins the episode, retried once.
+    do {
+        let (st, hits, drive, _, _, cal) = world()
+        st.revokeAll()
+        async let g = try? cal.myGroups()
+        async let d = try? drive.recent()
+        let (rg, rd) = await (g, d)
+        check(rg != nil && rd != nil && st.reauths == 1 && hits.count("groups") == 2,
+              "scoped calendar token (group membership) + Drive challenged together: one re-auth, each retried once")
+    }
+
     // Plain 401 (no claims): unchanged, no re-auth, no retry.
     do {
-        let (st, hits, drive, _, people) = world(claimsHeader: false)
+        let (st, hits, drive, _, people, _) = world(claimsHeader: false)
         st.revokeAll()
         var err: Error?
         do { _ = try await drive.recent() } catch { err = error }
@@ -167,6 +186,18 @@ func runServicesClaimsTests() async {
               "plain 401: .http(401) thrown, no re-auth, no retry")
         _ = try? await people.relevantPeople(top: 5)
         check(st.reauths == 0 && st.ep.currentClaims == nil, "plain 401: no claims episode started")
+    }
+
+    // A resolved episode expires: the same claims string later is a new revocation → a new silent attempt.
+    do {
+        let clock = Clock()
+        let ep = ClaimsEpisode(reauth: { _ in }, now: { clock.now })
+        _ = await ep.challenge(claimsJSON)
+        _ = await ep.challenge(claimsJSON)
+        check(ep.attempts == 1, "same claims within the window: no new attempt")
+        clock.now = clock.now.addingTimeInterval(ClaimsEpisode.resolvedWindow + 1)
+        _ = await ep.challenge(claimsJSON)
+        check(ep.attempts == 2, "same claims after the window: a new episode, a new silent attempt")
     }
 
     // Interactive sign-in resolved the episode: later challengers with the same claims retry, no second prompt path.
@@ -185,4 +216,9 @@ private final class UnresolvedLog: @unchecked Sendable {
     private let lock = NSLock(); private var _items: [String] = []
     func add(_ c: String) { lock.withLock { _items.append(c) } }
     var items: [String] { lock.withLock { _items } }
+}
+
+private final class Clock: @unchecked Sendable {
+    private let lock = NSLock(); private var _now = Date()
+    var now: Date { get { lock.withLock { _now } } set { lock.withLock { _now = newValue } } }
 }

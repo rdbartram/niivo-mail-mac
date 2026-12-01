@@ -264,11 +264,16 @@ final class AppLifecycle {
         guard silentTriedFor != key, !reauthInFlight else { return }
         silentTriedFor = key
         if let claims = s.claimsChallenge {
+            reauthInFlight = true
             Task {
+                defer { reauthInFlight = false; silentTriedFor = claims }
                 guard await ClaimsEpisode.shared.challenge(claims), let model else { return }
                 mailTokenNeedsInteraction = false
                 await model.mail.sync?.clearAuthChallenge()
                 await model.mail.syncNow()
+                // Refused again with the same claims: the silent route didn't satisfy them. End the silent phase
+                // (no clear → sync → 401 loop); the status keeps "Sign in again".
+                if model.mail.status.claimsChallenge == claims { ClaimsEpisode.shared.retryRefused(claims) }
             }
         } else {
             Task { await reauthenticate(interactive: false) }

@@ -312,7 +312,7 @@ final class Auth {
             do { _ = try await app.acquireTokenSilent(with: p) }
             catch { if let id { report(.failure(account: id, error: error, path: .silentRefresh)) }; throw error }
             if let id { report(.success(account: id)) }
-            if let claims { ClaimsEpisode.shared.resolved(claims, scopeKey: ClaimsEpisode.scopeKey(scopes)) }
+            if let claims { ClaimsEpisode.shared.resolved(claims, scopeKey: episodeKey(scopes)) }
             return
         } catch where interactive {
             let main = NSApp.windows.first { ($0.identifier?.rawValue ?? "").hasPrefix("main") && $0.isVisible }
@@ -332,7 +332,7 @@ final class Auth {
             }
             self.account = result.account
             if let id = result.account.homeAccountId?.identifier { report(.success(account: id)) }
-            if let claims { ClaimsEpisode.shared.resolved(claims, scopeKey: ClaimsEpisode.scopeKey(scopes)) }
+            if let claims { ClaimsEpisode.shared.resolved(claims, scopeKey: episodeKey(scopes)) }
         }
     }
 
@@ -413,22 +413,31 @@ final class Auth {
         p.authority = accountAuthority   // ACCOUNTS-HOOK: the account's own tenant
         // LIFECYCLE-HOOK: during a CAE claims episode, this set's cached token predates the claims: send them once so
         // MSAL skips its cache and redeems the refresh token with them.
-        let key = ClaimsEpisode.scopeKey(scopes)
+        let key = episodeKey(scopes)
+        var claimsError: NSError?
         let pending = ClaimsEpisode.shared.claimsToApply(scopeKey: key)
-        if let pending { p.claimsRequest = MSALClaimsRequest(jsonString: pending, error: nil) }
+            .flatMap { c -> (String, MSALClaimsRequest)? in
+                let r = MSALClaimsRequest(jsonString: c, error: &claimsError)
+                return claimsError == nil ? (c, r) : nil
+            }
+        if let pending { p.claimsRequest = pending.1 }
         // TRUST-WIRING: only the calendar and mail sets feed the session enforcer.
         let enforced = scopes == Self.calendarScopes || scopes == Self.mailScopes
         let id = account.homeAccountId?.identifier
         do {
             let result = try await app.acquireTokenSilent(with: p)
             if enforced, let id { report(.success(account: id)) }
-            if let pending { ClaimsEpisode.shared.resolved(pending, scopeKey: key) }
+            if let pending { ClaimsEpisode.shared.resolved(pending.0, scopeKey: key) }
             return result.accessToken
         } catch {
             if enforced, let id { report(.failure(account: id, error: error, path: .silentRefresh)) }
             throw error
         }
     }
+
+    /// ACCOUNTS-HOOK: a scope set's key in the shared claims episode, per account (another account's Auth built for a
+    /// trust check must not mark this account's tokens refreshed).
+    private func episodeKey(_ scopes: [String]) -> String { "\(accountKey)|\(ClaimsEpisode.scopeKey(scopes))" }
 
     func signOut() {
         if let account { try? app.remove(account) }
