@@ -21,7 +21,7 @@ struct ComposerView: View {
         let mail = app.mail
         @Bindable var c = composer
         let ui = ComposeUIHub.shared.state(c)
-        let lp = mail.labelPolicy(labelId: c.labelId)
+        let lp = mail.composeLabelPolicy(c)   // MULTI-ACCOUNT step 5: the draft account's engine
         let blocked = attachBlockReason(lp)
         GeometryReader { geo in
             VStack(spacing: 0) {
@@ -37,6 +37,7 @@ struct ComposerView: View {
                     ComposerHeader(composer: c)
                 }
                 ComposerCompactHeader(composer: c, ui: ui)
+                ComposerGateBanner(composer: c).padding(.horizontal, 18).padding(.bottom, 4)   // MULTI-ACCOUNT step 5
                 if ComposeLayout.showsSubject(isReply: c.kind != .new && c.kind != .forward, revealed: ui.subjectRevealed) {
                     TextField(L("Subject"), text: $c.subject).textFieldStyle(.plain)
                         .font(app.theme.brand ? app.skin.sans(NV.Size.bodyLg) : .title3.weight(.medium))
@@ -69,6 +70,7 @@ struct ComposerView: View {
         .overlay { if let w = lp.watermark { Watermark(text: w) } }
         .interactiveDismissDisabled()
         .onChange(of: c.from) { _, _ in mail.identityChanged(c) }
+        .forwardGateSheet(c, mail: mail)   // MULTI-ACCOUNT step 5: labelled / allowed content leaving its organisation
         // The sheet is its own NSWindow: apply capture exclusion here too (label of the draft or the original,
         // plus the device trust policy).
         .background(WindowSharingGuard(blocked: composerCaptureBlocked(lp)))
@@ -80,7 +82,7 @@ extension ComposerView {
     func composerCaptureBlocked(_ lp: ContentPolicy) -> Bool {
         if AppModelBox.isFixture && ProcessInfo.processInfo.environment["CC_DEMO_ALLOW_CAPTURE"] == "1" { return false }
         var p = lp
-        if let o = composer.original { p = p.merged(with: app.mail.policy(for: o, mailbox: app.mail.store?.mailbox(forFolder: o.folderId) ?? "me")) }
+        if let op = app.mail.originalPolicy(composer) { p = p.merged(with: op) }
         return p.preventScreenCapture || app.trust.blocksScreenCapture
     }
 
@@ -88,7 +90,7 @@ extension ComposerView {
     /// switch and `allowAttachmentsDownload` governs received files, so neither is consulted or loosened here.
     func attachBlockReason(_ lp: ContentPolicy) -> String? {
         var p = lp
-        if let o = composer.original { p = p.merged(with: app.mail.policy(for: o, mailbox: app.mail.store?.mailbox(forFolder: o.folderId) ?? "me")) }
+        if let op = app.mail.originalPolicy(composer) { p = p.merged(with: op) }
         return AttachmentGate.blockReason(p)
     }
 }
@@ -106,6 +108,7 @@ struct ComposerHeader: View {
                 NSymbol(icon).foregroundStyle(.tint)
                 Text(title).font(.headline)
             }
+            ComposerAccountChip(composer: composer)   // MULTI-ACCOUNT step 5: which account sends
             Spacer()
             if skin.brand && ComposeHost.shared.placement == .inline && app.mail.composer === composer { ComposerPopButton() }   // COMPOSE2-HOOK: pane draft only
             Button { app.mail.closeComposer(composer) } label: { NSymbol("xmark", size: 11) }   // COMPOSE-LAYOUT: no footer Close
@@ -128,17 +131,9 @@ struct ComposerFromRow: View {
     var composer: ComposerState
     var body: some View {
         @Bindable var c = composer
-        let ids = app.mail.settings.identities
         HStack {
             Text(app.skin.caps(L("From"))).font(app.theme.brand ? app.skin.mono(NV.Size.labelSm) : .body).foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
-            if app.theme.brand {
-                NPicker("", selection: $c.from, options: ids.map { Optional($0) }, label: { $0.map(Self.describe) ?? L("Choose") })
-            } else {
-                Picker(L("From"), selection: $c.from) {
-                    ForEach(ids, id: \.self) { i in Text(Self.describe(i)).tag(Optional(i)) }
-                }
-                .labelsHidden().fixedSize()
-            }
+            ComposerFromMenu(composer: c)   // MULTI-ACCOUNT step 5: grouped by account
             if let f = c.from, f.mode != .selfSend { MailboxBadge(mailbox: f.mailbox, size: 16) }
             Spacer()
             Button(c.showCcBcc ? L("Hide Cc/Bcc") : L("Cc/Bcc")) { c.showCcBcc.toggle() }.nvButton(app.skin, .quiet).font(.caption)

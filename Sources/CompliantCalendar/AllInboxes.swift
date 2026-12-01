@@ -213,7 +213,12 @@ import TrustCore
         case .flag:
             let ms = rows(targets).map(\.message)
             apply(.flag(BulkPlanner.shouldFlag(ms)), mail: mail)
-        case .reply, .replyAll, .forward, .snooze, .categorize:
+        case .reply, .replyAll, .forward:   // MULTI-ACCOUNT step 5: in the row's account, From defaults to it
+            if let k = selected {
+                let kind: MailDraft.Kind = cmd == .reply ? .reply : cmd == .replyAll ? .replyAll : .forward
+                mail.reply(kind, to: k.messageId, inAccount: k.accountId)
+            }
+        case .snooze, .categorize:
             if selected != nil { mail.toast(MailToast(text: L("Open the message in its account to do this"), symbol: "person.crop.circle")) }
         case .toggleConversations: break   // no conversation grouping across accounts
         default: return false
@@ -411,6 +416,10 @@ struct AllInboxesReaderView: View {
                         Text(account?.title ?? "").font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Button(L("Open in Its Account")) { model.openInAccount(key) }
+                        // MULTI-ACCOUNT step 5: in the row's account (its rights, its session; From defaults to it).
+                        Button { _ = model.run(.reply, mail: app.mail) } label: { Image(systemName: "arrowshape.turn.up.left") }.help(L("Reply")).accessibilityLabel(L("Reply"))
+                        Button { _ = model.run(.replyAll, mail: app.mail) } label: { Image(systemName: "arrowshape.turn.up.left.2") }.help(L("Reply All")).accessibilityLabel(L("Reply All"))
+                        Button { _ = model.run(.forward, mail: app.mail) } label: { Image(systemName: "arrowshape.turn.up.right") }.help(L("Forward")).accessibilityLabel(L("Forward"))
                         Button { _ = model.run(.archive, mail: app.mail) } label: { Image(systemName: "archivebox") }.help(L("Archive")).accessibilityLabel(L("Archive"))
                         Button { _ = model.run(.delete, mail: app.mail) } label: { Image(systemName: "trash") }.help(L("Delete")).accessibilityLabel(L("Delete"))
                     }

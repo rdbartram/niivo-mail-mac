@@ -47,10 +47,35 @@ struct ReaderState: Equatable {
 final class ComposerState: Identifiable {
     let id = UUID()
     /// MULTI-ACCOUNT-PLAN step 3: the account the draft belongs to (its policy applies, A2). nil = fixtures.
+    /// Step 5: the draft is saved and sent through this account's session only (ComposeAccounts.swift).
     var accountId: String?
+    /// Step 5: the account that holds `original` (reply / forward); the forward gate compares it with `accountId`.
+    var sourceAccountId: String?
     var kind: MailDraft.Kind
     var original: MailMessage?
+    /// The identity in `accountId` the draft goes out as.
     var from: SendIdentity?
+    /// Step 5: a From of another account the user picked that waits on the forward gate (blocked → banner, a warning →
+    /// confirm sheet). Nothing moves to that account until it passes; until then the draft stays where it is.
+    var pendingFrom: FromChoice?
+    var showGateConfirm = false
+    /// The confirm sheet was raised by Send (send once accepted) rather than by a From change.
+    @ObservationIgnored var gateSendPending = false
+    @ObservationIgnored var gateSendAt: Date?
+    /// One acceptance per (source, sending, verdict) — `CrossAccountForward.acceptanceKey`.
+    @ObservationIgnored var acceptedGates: Set<String> = []
+    /// The label was removed because it isn't valid in the new tenant: Send needs a new one.
+    var needsNewLabel = false
+    /// The original lives in another account: the draft goes out as a new message with its history in the body.
+    var crossAccount = false
+    /// The quoted history in the editor carry was built locally (cross-account), not by createReply.
+    @ObservationIgnored var localHistory = false
+    /// Original attachments copied into the draft for a cross-account forward (removed again on the way back).
+    @ObservationIgnored var copiedAttachments: Set<UUID> = []
+    /// Reopened draft: its stored copy (label, attachments) stands in for `original` in the gate.
+    @ObservationIgnored var reopenedMessage: MailMessage?
+    /// The tenant stamped into msip_labels (the draft account's session; nil once it ends). nil closure = focused.
+    @ObservationIgnored var stampTenant: (() -> String?)?
     var to: [EmailAddress] = [] { didSet { edited() } }
     var cc: [EmailAddress] = [] { didSet { edited() } }
     var bcc: [EmailAddress] = [] { didSet { edited() } }
@@ -66,8 +91,8 @@ final class ComposerState: Identifiable {
     /// COMPOSE2: reply/forward without the quoted history (Mail Settings → Send As → Replying).
     var omitHistory = false
     private(set) var labelId: String?
-    /// The original's label: a reply/forward can't go below it.
-    let floorLabelId: String?
+    /// The original's label: a reply/forward can't go below it (only within the original's tenant — step 5).
+    private(set) var floorLabelId: String?
     var floorMessage: String?
     var showSendLater = false
     var customSendAt = Date().addingTimeInterval(3600)
@@ -97,24 +122,44 @@ final class ComposerState: Identifiable {
     /// Rich editor (MailEditorState.swift); `body` is its plain-text mirror.
     let editor = ComposerEditorState()
 
-    init(kind: MailDraft.Kind, original: MailMessage?, from: SendIdentity?) {
+    /// `tree` / `policyDefaults`: step 5 — a draft of a non-focused account takes its floor from that account's own
+    /// tree and gets no Purview default (the focused tenant's policy settings don't apply to it).
+    init(kind: MailDraft.Kind, original: MailMessage?, from: SendIdentity?, accountId: String? = nil,
+         tree: LabelTree? = nil, policyDefaults: Bool = true) {
         self.kind = kind; self.original = original; self.from = from
-        floorLabelId = kind == .new ? nil : MailLabelFloor.inheritableLabel(original, tree: PurviewPolicy.shared.tree())
+        self.accountId = accountId
+        sourceAccountId = original != nil ? accountId : nil
+        floorLabelId = kind == .new ? nil : MailLabelFloor.inheritableLabel(original, tree: tree ?? PurviewPolicy.shared.tree())
         labelId = floorLabelId
-        labelId = PurviewPolicy.shared.initialLabel(floor: floorLabelId, composerId: id)   // PURVIEW-HOOK: default label
+        labelId = policyDefaults ? PurviewPolicy.shared.initialLabel(floor: floorLabelId, composerId: id)   // PURVIEW-HOOK: default label
+            : PurviewPolicy.shared.initialBaseline(floor: floorLabelId, composerId: id)
         editor.onText = { [weak self] s in self?.body = s }
         editor.onFormat = { [weak self] in self?.edited() }
     }
 
     private func edited() { onEdit?() }
 
+    /// Step 5: the draft moved to another tenant. Its label (another tenant's id) and the original's floor go; the
+    /// Purview baseline restarts empty. `requireNew`: Send waits for a label picked in the new tenant.
+    func dropLabelForTenantChange(requireNew: Bool) {
+        labelId = nil; floorLabelId = nil; floorMessage = nil
+        needsNewLabel = requireNew
+        PurviewPolicy.shared.adoptBaseline(self)
+    }
+    /// Step 5: back in a draft of the original's own tenant (or same tenant): the floor applies again.
+    func restoreFloor(tree: LabelTree) {
+        guard kind != .new, let o = original else { return }
+        floorLabelId = MailLabelFloor.inheritableLabel(o, tree: tree)
+    }
+
     var allRecipients: [EmailAddress] { to + cc + bcc }
 
     func setLabel(_ id: String?, engine: CachedLabelPolicyEngine) {
         var d = draft()
         d.labelId = id
-        let enforced = MailLabelFloor.enforce(d, original: original, engine: engine)
+        let enforced = MailLabelFloor.enforce(d, original: floorLabelId == nil ? nil : original, engine: engine)
         labelId = enforced.labelId
+        if labelId != nil { needsNewLabel = false }
         floorMessage = LabelFloorExplainer.message(requested: id, enforced: enforced.labelId, labels: engine.allLabels())
         PurviewPolicy.shared.labelPicked(self)   // PURVIEW-HOOK
         edited()
@@ -142,7 +187,7 @@ final class ComposerState: Identifiable {
         d.attachments = editor.outgoing()
         if omitHistory && kind != .new { d.omitHistory = true }
         d.labelHeader = PurviewPolicy.shared.header(for: self)   // PURVIEW-HOOK: msip_labels stamp
-        return d
+        return CrossAccountDraft.wire(d, crossAccount: crossAccount)   // MULTI-ACCOUNT step 5: no createReply of a foreign id
     }
 
     var isEmpty: Bool { allRecipients.isEmpty && subject.isEmpty && editor.contentIsEmpty }
@@ -284,7 +329,7 @@ final class MailModel {
     /// Messages whose remote images the user allowed this session (never honoured for labelled mail).
     private(set) var imagesAllowed: Set<String> = []
     /// Step 3: every composer this model presents belongs to the attached session's account (its policy, A2).
-    var composer: ComposerState? { didSet { if let c = composer, c.accountId == nil { c.accountId = session?.accountId } } }
+    var composer: ComposerState? { didSet { if let c = composer { adoptAccount(c) } } }
     /// COMPOSE2: further open drafts, each in its own window (WindowGroup "composer-extra").
     private(set) var windowComposers: [ComposerState] = []
     /// Window opens the views still have to perform (ExtraComposerOpener, MailWindows.swift).
@@ -324,6 +369,15 @@ final class MailModel {
         var crossAccount: [CrossAccountBulk.Part]? = nil }   // TODAY-HOOK: after   // ORG2-HOOK: internal (MailOrg2.applySteps)
     private var undoStack: [UndoEntry] = []
     private var pendingSendComposers: [UUID: ComposerState] = [:]
+    /// MULTI-ACCOUNT step 5: the engine each queued send went to (undo reaches the same account's MailSync).
+    private var pendingSendSyncs: [UUID: MailSync] = [:]
+    /// MULTI-ACCOUNT step 5 (installed by TrustWiring.wireTenantPolicies): the open sessions, the registry, each
+    /// account's trust policy for the forward gate. Composers resolve their account through these (ComposeAccounts.swift).
+    @ObservationIgnored weak var hub: SessionHub<AccountSession>?
+    @ObservationIgnored var accountOf: (String) -> Account? = { _ in nil }
+    @ObservationIgnored var accountOrder: () -> [Account] = { [] }
+    @ObservationIgnored var defaultAccountId: () -> String? = { nil }
+    @ObservationIgnored var forwardPolicyOf: (String) -> ForwardPolicy? = { _ in nil }
 
     // MARK: Rules / OOF / settings extras
 
@@ -659,7 +713,7 @@ final class MailModel {
         Organise02.shared.detach()   // ORG02
         sync = nil; store = nil; fixtures = nil
         rows = []; folders = [:]; reader = nil; composer = nil; windowComposers = []; windowRequests = []; searchResults = nil; toasts = []
-        undoStack = []; pendingSendComposers = [:]; rules = []; recentAddresses = [:]; imagesAllowed = []
+        undoStack = []; pendingSendComposers = [:]; pendingSendSyncs = [:]; rules = []; recentAddresses = [:]; imagesAllowed = []
         openedMailboxes = ["me"]; selectedMessageId = nil; selectedFolderId = nil
         groups.reset()   // GROUPS-HOOK: in-memory group content goes with the mail cache
         phase = .wiped
@@ -689,7 +743,7 @@ final class MailModel {
         MailOrg2.shared.detach(); Organise02.shared.detach()
         sessionlessSync = nil; sessionlessStore = nil; fixtures = nil
         rows = []; folders = [:]; reader = nil; composer = nil; windowComposers = []; windowRequests = []; searchResults = nil
-        undoStack = []; pendingSendComposers = [:]; rules = []; recentAddresses = [:]; imagesAllowed = []
+        undoStack = []; pendingSendComposers = [:]; pendingSendSyncs = [:]; rules = []; recentAddresses = [:]; imagesAllowed = []
         openedMailboxes = ["me"]; selectedMessageId = nil; selectedFolderId = nil
         groups.reset()
         status = MailSyncStatus()
@@ -931,8 +985,8 @@ final class MailModel {
         p = p.merged(with: StoryHub.shared.screenPolicy(readerId: reader?.header.id))   // STORY-HOOK: Related strip
         p = p.merged(with: ContextPanelHub.shared.screenPolicy)   // CONTEXT-HOOK: what the visible context panel shows
         for c in openComposers {   // COMPOSE2: every open draft (pane + windows)
-            p = p.merged(with: labelPolicy(labelId: c.labelId))
-            if let o = c.original { p = p.merged(with: policy(for: o, mailbox: store?.mailbox(forFolder: o.folderId) ?? "me")) }
+            p = p.merged(with: composeLabelPolicy(c))   // MULTI-ACCOUNT step 5: the draft's / original's own account
+            if let op = originalPolicy(c) { p = p.merged(with: op) }
         }
         return p
     }
@@ -1343,6 +1397,12 @@ final class MailModel {
     private var defaultIdentity: SendIdentity? { settings.identities.first { $0.mode == .selfSend } ?? settings.identities.first }
 
     func compose() {
+        // MULTI-ACCOUNT step 5: in All Inboxes new mail starts in the default account (when it's open), else the focused.
+        if AllInboxesModel.shared.isActive(self), let def = defaultAccountId(), def != session?.accountId,
+           let r = composeRoute(def), let ch = defaultFrom(kind: .new, sourceAccount: nil, message: nil, mailbox: "me", newMailAccount: def) {
+            present(ComposerState(kind: .new, original: nil, from: ch.identity, accountId: r.accountId, tree: r.engine.labelTree(), policyDefaults: false))
+            return
+        }
         // Writing from a shared/delegated mailbox defaults to that mailbox's identity.
         let mb = selectedMailbox
         let from = settings.identities.first { $0.mailbox == mb && mb != "me" } ?? defaultIdentity
@@ -1359,6 +1419,7 @@ final class MailModel {
         let from = ReplyIdentity.pick(identities: settings.identities, mailbox: mb, addressedTo: [d.from].compactMap { $0 }) ?? defaultIdentity
         let c = ComposerState(kind: .new, original: nil, from: from)
         c.reopened = true
+        c.reopenedMessage = d   // MULTI-ACCOUNT step 5: the gate judges its label / attachments on a From change
         c.session = DraftSession(draftId: id, loading: true)   // no save until the body is in (it would PATCH it empty)
         c.to = d.toRecipients; c.cc = d.ccRecipients; c.subject = d.subject; c.importance = d.importance
         c.showCcBcc = !d.ccRecipients.isEmpty
@@ -1377,20 +1438,36 @@ final class MailModel {
         }
     }
 
-    func reply(_ kind: MailDraft.Kind, to messageId: String? = nil) {
+    /// `account`: MULTI-ACCOUNT step 5 — the row's account (All Inboxes); the message, its rights, the From default and
+    /// the draft all resolve through that account's session. nil = the focused account.
+    func reply(_ kind: MailDraft.Kind, to messageId: String? = nil, inAccount account: String? = nil) {
+        let foreign = account != nil && account != session?.accountId
+        let r = foreign ? composeRoute(account) : nil
+        if foreign && r == nil { toast(MailToast(text: L("%@ isn't available right now.", accountTitle(account)), symbol: "person.crop.circle", isError: true)); return }
         // THREAD-HOOK: in a conversation, keys / header act on the focused card, else the latest message.
-        guard let store, let id = messageId ?? ConversationHub.shared.replyTarget(mail: self) ?? selectedMessageId, let o = try? store.message(id: id, includeBody: false) else { return }
+        guard let store = r?.store ?? store,
+              let id = messageId ?? (foreign ? nil : ConversationHub.shared.replyTarget(mail: self) ?? selectedMessageId),
+              let o = try? store.message(id: id, includeBody: false) else { return }
         let mb = store.mailbox(forFolder: o.folderId)
+        let engine = r?.engine ?? compliance
+        let ids = r?.settings.identities ?? settings.identities
+        let srcPolicy = MailContentPolicy.policy(for: o, mailbox: mb, engine: engine)
         // Usage rights (REPLY / REPLYALL / FORWARD): one gate behind the reader, row menu and triage keys r / a / f.
-        guard MailActionRights.allows(kind, policy: policy(for: o, mailbox: mb)) else {
+        guard MailActionRights.allows(kind, policy: srcPolicy) else {
             toast(MailToast(text: L(MailActionRights.deniedReason), symbol: "lock.fill"))
             return
         }
-        // COMPOSE-HOOK: the mailbox's own identity (case-insensitive, send as before on behalf; ComposeAssist.swift).
-        let from = ReplyIdentity.pick(identities: settings.identities, mailbox: mb, addressedTo: o.toRecipients + o.ccRecipients) ?? defaultIdentity
-        let c = ComposerState(kind: kind, original: o, from: from)
+        let c: ComposerState
+        if let r {
+            let from = defaultFrom(kind: kind, sourceAccount: r.accountId, message: o, mailbox: mb, newMailAccount: r.accountId)?.identity
+            c = ComposerState(kind: kind, original: o, from: from, accountId: r.accountId, tree: engine.labelTree(), policyDefaults: false)
+        } else {
+            // COMPOSE-HOOK: the mailbox's own identity (case-insensitive, send as before on behalf; ComposeAssist.swift).
+            let from = ReplyIdentity.pick(identities: settings.identities, mailbox: mb, addressedTo: o.toRecipients + o.ccRecipients) ?? defaultIdentity
+            c = ComposerState(kind: kind, original: o, from: from)
+        }
         c.omitHistory = kind != .forward && composerPrefs.replyHistory == .omit   // COMPOSE2: a forward always carries the message
-        let mine = Set(settings.identities.map { $0.address.lowercased() } + [me?.address.lowercased() ?? ""])
+        let mine = Set(ids.map { $0.address.lowercased() } + [(r?.me ?? me)?.address.lowercased() ?? ""])
         switch kind {
         case .reply:
             c.to = [o.from ?? o.sender].compactMap { $0 }.filter { !mine.contains($0.address.lowercased()) }
@@ -1401,7 +1478,7 @@ final class MailModel {
             c.showCcBcc = !c.cc.isEmpty
         case .forward, .new: break
         }
-        let p = policy(for: o, mailbox: mb)
+        let p = srcPolicy
         let subj = p.redactDetails ? "" : o.subject
         let prefix = kind == .forward ? "Fw: " : "Re: "
         c.subject = subj.lowercased().hasPrefix(prefix.lowercased()) ? subj : prefix + subj
@@ -1422,7 +1499,7 @@ final class MailModel {
         }
         prepareEditor(c)   // before onEdit: a default signature alone must not schedule an autosave
         c.onBody = { [weak self, weak c] in
-            guard let self, let c else { return }
+            guard let self, let c, self.isFocusedDraft(c) else { return }   // MULTI-ACCOUNT step 5: AI follows focus (A5)
             self.ai.bodyChanged(c)
         }
         c.onEdit = { [weak self, weak c] in
@@ -1437,7 +1514,7 @@ final class MailModel {
     /// Extra composer windows (WindowGroup "composer-extra", keyed by ComposerState.id).
     func moveToWindow(_ c: ComposerState) {
         if composer === c { ai.composer.detach(); composer = nil }   // AI state never follows a draft into a window (restore() may bring it back)
-        if c.accountId == nil { c.accountId = session?.accountId }
+        adoptAccount(c)
         if !windowComposers.contains(where: { $0 === c }) { windowComposers.append(c) }
         windowRequests.append(c.id)
     }
@@ -1482,7 +1559,8 @@ final class MailModel {
     }
 
     private func saveDraftNow(_ c: ComposerState) async -> Bool {
-        guard let sync, !c.isEmpty else { return false }
+        // MULTI-ACCOUNT step 5: saved through the draft's own account only (never the focused one as a fallback).
+        guard let sync = route(of: c)?.sync, !c.isEmpty else { return false }
         do {
             guard try await c.session.save(c.draft(), sync: sync) else { return false }
             c.savedAt = c.session.savedAt
@@ -1496,7 +1574,7 @@ final class MailModel {
 
     /// Fresh reply/forward: the history the service carries (from createReply). Reopened drafts set it on load.
     func refreshHistory(_ c: ComposerState) {
-        guard c.kind != .new, let id = c.savedDraftId, let h = sync?.draftHistory?.draftHistory(id: id) else { return }
+        guard c.kind != .new, !c.localHistory, let id = c.savedDraftId, let h = route(of: c)?.sync.draftHistory?.draftHistory(id: id) else { return }
         if c.editor.historyHTML != h { c.editor.historyHTML = h }
     }
 
@@ -1522,8 +1600,25 @@ final class MailModel {
 
     func discardComposer(_ c: ComposerState) {
         detach(c)
-        guard let sync else { return }
+        guard let sync = route(of: c)?.sync else { return }
         Task { await c.editor.waitForSave(); await c.session.discard(sync: sync) }
+    }
+
+    /// MULTI-ACCOUNT step 5: an account went away (lock / sign-out / wipe / removal) — its drafts leave the screen
+    /// (the last autosave stays on its server). Pending Froms of that account are dropped.
+    func dropComposers(ofAccount id: String) {
+        var closed = 0
+        for c in openComposers {
+            if c.pendingFrom?.accountId == id { c.pendingFrom = nil; c.showGateConfirm = false }
+            guard c.accountId == id, id != session?.accountId else { continue }
+            detach(c); closed += 1
+        }
+        for (t, c) in pendingSendComposers where c.accountId == id && id != session?.accountId {
+            pendingSendComposers[t] = nil; pendingSendSyncs[t] = nil
+        }
+        if closed > 0 {
+            toast(MailToast(text: L("Drafts of %@ closed — the account is no longer available", accountTitle(id)), symbol: "lock.fill"))
+        }
     }
 
     /// Send after the 10 s undo window, or later (`at`).
@@ -1532,31 +1627,45 @@ final class MailModel {
         if composer === c, !ComposeLayout.sendEnabled(aiWorking: ai.composer.busy != nil) {
             c.error = L("AI is still working on this draft. Wait for it or cancel it first."); return
         }
-        if composer === c { ai.keepApplied() }
-        if composer === c, ai.interceptSend(c, at: at) { return }   // AI-HOOK: pre-send check (⌘↩ again sends); primary composer only
+        let focusedDraft = isFocusedDraft(c)
+        if composer === c, focusedDraft { ai.keepApplied() }
+        if composer === c, focusedDraft, ai.interceptSend(c, at: at) { return }   // AI-HOOK: pre-send check (⌘↩ again sends); primary, focused composer only
         c.commitTokenText()
         guard !c.allRecipients.isEmpty else { c.error = L("Add at least one recipient."); return }
+        // MULTI-ACCOUNT step 5: the draft's own account (sync, engine, tenant); the forward gate re-checked at send.
+        guard let route = route(of: c) else { c.error = L("%@ isn't available right now.", accountTitle(c.accountId)); return }
+        if let why = crossAccountSendBlock(c, at: at) { if !why.isEmpty { c.error = why }; return }
         // Re-check at send: the label policy may have synced (or tightened) since the composer opened.
-        if let o = c.original,
-           !MailActionRights.allows(c.kind, policy: policy(for: o, mailbox: store?.mailbox(forFolder: o.folderId) ?? "me")) {
+        if c.original != nil, let op = originalPolicy(c), !MailActionRights.allows(c.kind, policy: op) {
             c.error = L(MailActionRights.deniedReason); return
         }
         if !c.editor.outgoing().isEmpty, let why = attachGateReason(c) { c.error = why; return }   // label may have changed since attaching
         if DriveHub.shared.isUploading(for: c) { c.error = L("Wait for the OneDrive upload to finish."); return }   // ONEDRIVE-HOOK
         if c.session.loading { c.error = L("Wait for the saved draft to finish loading."); return }
-        if let b = PurviewPolicy.shared.sendBlock(c, tree: compliance.labelTree(), originalProtected: c.original.map { policy(for: $0, mailbox: store?.mailbox(forFolder: $0.folderId) ?? "me").bodyIsProtected } ?? false) { c.error = b.message; return }   // PURVIEW-HOOK: mandatory / encrypts / justification
-        guard let sync else { return }
+        let originalProtected = originalPolicy(c)?.bodyIsProtected ?? false
+        if focusedDraft {
+            if let b = PurviewPolicy.shared.sendBlock(c, tree: route.engine.labelTree(), originalProtected: originalProtected) { c.error = b.message; return }   // PURVIEW-HOOK: mandatory / encrypts / justification
+        } else {   // another account's draft: its own tree; the focused tenant's Purview SDK settings don't apply to it
+            if originalProtected { c.error = LabelSendBlock.encrypts(labelName: "The original message's protection").message; return }
+            if let b = LabelGate.sendBlock(labelId: c.labelId, baseline: nil, justification: nil, settings: .graphFallback, tree: route.engine.labelTree()) { c.error = b.message; return }
+        }
+        let sync = route.sync
         detach(c)
         Task {
             await c.editor.waitForSave()   // an autosave mid-upload finishes first (its draft is reused)
             // ONEDRIVE-HOOK: "Specific people" links → grant the recipients before the mail goes out.
-            if let why = await DriveHub.shared.grantRecipients(c) { c.error = why; restore(c); return }
+            if focusedDraft, let why = await DriveHub.shared.grantRecipients(c) { c.error = why; restore(c); return }
             do {
                 let (draftId, mb) = try await c.session.prepareSend(c.draft(), sync: sync)
                 let token = await sync.queueSend(draftId: draftId, mailbox: mb, sendAt: at, undoSeconds: 10)
                 pendingSendComposers[token] = c
-                VoiceLearnModel.shared.sent(c, mail: self)   // VOICE2-HOOK: compare with the accepted AI draft, maybe nudge
-                PurviewPolicy.shared.committed(c)   // PURVIEW-HOOK: Purview audit of the label (incl. justification)
+                pendingSendSyncs[token] = sync
+                if focusedDraft {
+                    VoiceLearnModel.shared.sent(c, mail: self)   // VOICE2-HOOK: compare with the accepted AI draft, maybe nudge
+                    PurviewPolicy.shared.committed(c)   // PURVIEW-HOOK: Purview audit of the label (incl. justification)
+                } else {   // its engine reports to its own (background) session: the undo toast comes from here
+                    toast(MailToast(text: L("Sending from %@…", accountTitle(c.accountId)), symbol: "paperplane", action: .undoSend(token), deadline: at))
+                }
             } catch {
                 c.error = Self.composeError(error)
                 restore(c)
@@ -1565,8 +1674,9 @@ final class MailModel {
     }
 
     func undoSend(_ token: UUID) async {
-        guard let sync else { return }
+        guard let sync = pendingSendSyncs[token] ?? sync else { return }   // MULTI-ACCOUNT step 5: the account that queued it
         if await sync.undoSend(token) {
+            pendingSendSyncs[token] = nil
             toasts.removeAll { $0.action == .undoSend(token) }
             if let c = pendingSendComposers.removeValue(forKey: token) { restore(c); PurviewPolicy.shared.sendUndone(c) }   // PURVIEW-HOOK
             toast(MailToast(text: L("Send cancelled — back in the composer"), symbol: "arrow.uturn.backward"))
@@ -1596,8 +1706,9 @@ final class MailModel {
 
     func externalWarning(_ c: ComposerState) -> RecipientCheck.Warning {
         let pending = RecipientCheck.parse(c.toText + "," + c.ccText + "," + c.bccText).valid
-        return RecipientCheck.warning(recipients: c.allRecipients + pending, internalDomains: settings.internalDomains,
-                                      label: labelPolicy(labelId: c.labelId).label)
+        return RecipientCheck.warning(recipients: c.allRecipients + pending,
+                                      internalDomains: route(of: c)?.settings.internalDomains ?? settings.internalDomains,
+                                      label: composeLabelPolicy(c).label)
     }
 
     // MARK: Settings

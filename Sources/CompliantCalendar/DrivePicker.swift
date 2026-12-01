@@ -424,14 +424,14 @@ struct CloudAttachmentRow: View {
 
     /// Derived on every render against the composer's CURRENT label, so lowering the label brings the warning back.
     @ViewBuilder private func labelWarnings(name: String, label: DriveFileLabel, scope: ShareScope) -> some View {
-        let tree = app.mail.compliance.labelTree()
+        let tree = app.mail.composeEngine(composer).labelTree()
         let external = !RecipientCheck.external(composer.allRecipients, internalDomains: app.mail.settings.internalDomains).isEmpty
         switch CloudLabelCheck.evaluate(file: label, fileName: name, mailLabelId: composer.labelId, tree: tree) {
         case .ok: EmptyView()
         case .raise(let id, let msg):
             HStack(spacing: 8) {
                 NLabel(msg, systemImage: "exclamationmark.shield").font(.caption).foregroundStyle(.orange)
-                NButton(L("Raise to “%@”", tree.path(id) ?? ""), kind: .ghost) { composer.setLabel(id, engine: app.mail.compliance) }
+                NButton(L("Raise to “%@”", tree.path(id) ?? ""), kind: .ghost) { composer.setLabel(id, engine: app.mail.composeEngine(composer)) }
             }
         case .pickHigher(let msg):
             NLabel(msg, systemImage: "exclamationmark.shield").font(.caption).foregroundStyle(.orange)

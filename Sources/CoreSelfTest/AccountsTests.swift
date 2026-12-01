@@ -136,23 +136,26 @@ func runAccountsTests() async {
                     attachments: att, labelId: label)
     }
     let a2 = Account(id: "33333333-3333-4333-8333-333333333333.\(tA)", tenantId: tA, username: "other@a.example")
-    check(CrossAccountForward.evaluate(original: msg(enc.id), sourceAccount: a, sourceTree: treeA, sending: a2) == .allow,
+    let openFP = ForwardPolicy(allowCopyOut: true, allowAttachmentsDownload: true)
+    func ev(_ m: MailMessage, _ to: Account) -> CrossAccountForward.Verdict {
+        CrossAccountForward.evaluate(original: m, sourceAccount: a, sourceTree: treeA, treeSynced: true, sending: to,
+                                     carriesAttachments: true, sourcePolicy: openFP, sendingPolicy: openFP)
+    }
+    check(ev(msg(enc.id), a2) == .allow,
           "same tenant, other account: not cross-tenant (label floor as usual)")
-    check(CrossAccountForward.evaluate(original: msg(nil), sourceAccount: a, sourceTree: treeA, sending: b) == .allow,
+    check(ev(msg(nil), b) == .allow,
           "unlabelled mail may go via another tenant")
-    if case .confirm(let w) = CrossAccountForward.evaluate(original: msg(conf.id), sourceAccount: a, sourceTree: treeA, sending: b) {
-        check(w.contains("Confidential"), "unprotected label → confirm, warning names the label")
+    if case .confirm(let w) = ev(msg(conf.id), b) {
+        check(w.code == .labelledLeavesTenant && w.args.first == "Confidential", "unprotected label → confirm, reason names the label")
     } else { check(false, "unprotected label → confirm") }
-    if case .block = CrossAccountForward.evaluate(original: msg(enc.id), sourceAccount: a, sourceTree: treeA, sending: b) {
+    if case .block = ev(msg(enc.id), b) {
         check(true, "protected label → blocked across tenants")
     } else { check(false, "protected label → blocked across tenants") }
-    if case .block = CrossAccountForward.evaluate(original: msg(nil, att: [AttachmentInfo(id: "x", name: "message.rpmsg",
-                                                                                          contentType: "application/x-microsoft-rpmsg-message", size: 1)]),
-                                                  sourceAccount: a, sourceTree: treeA, sending: b) {
+    if case .block = ev(msg(nil, att: [AttachmentInfo(id: "x", name: "message.rpmsg",
+                                                                                          contentType: "application/x-microsoft-rpmsg-message", size: 1)]), b) {
         check(true, "encrypted (rpmsg) → blocked across tenants")
     } else { check(false, "encrypted (rpmsg) → blocked across tenants") }
-    if case .block = CrossAccountForward.evaluate(original: msg("deadbeef-0000-4000-8000-000000000000"), sourceAccount: a,
-                                                  sourceTree: treeA, sending: b) {
+    if case .block = ev(msg("deadbeef-0000-4000-8000-000000000000"), b) {
         check(true, "label not in the source tree → blocked (fail closed)")
     } else { check(false, "label not in the source tree → blocked (fail closed)") }
     // Reply From defaults to the receiving account.
