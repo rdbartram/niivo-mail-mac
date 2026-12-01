@@ -86,7 +86,7 @@ final class PeopleSurfaceModel {
         // LOOPS-HOOK: wire (and seed) the loops engine first. Before, the page could build before anything had opened
         // the engine (only Signal / Today / the loop page did), and then showed the read-only "suggested matters"
         // fallback, with nothing to accept, dismiss or close.
-        if loopSource == nil, LoopsModel.shared.engine(mail) != nil {
+        if LoopsModel.shared.needsSeed(mail) {   // once per knowledge snapshot, not per reload (search bumps it per key)
             await LoopsModel.shared.refresh(mail, heavy: true)
             guard gen == generation else { return }
         }
@@ -733,7 +733,7 @@ struct PeopleLoopRow: View {
                     NButton(L("Wake now"), kind: .quiet) { model.snoozeLoop(l.id, until: nil, app: app) }.fixedSize()
                 } else {
                     Menu {
-                        ForEach(PeopleSurfaceModel.snoozeChoices(now: now), id: \.date) { c in
+                        ForEach(PeopleSurfaceModel.snoozeChoices(now: now), id: \.title) { c in
                             Button(c.title) { model.snoozeLoop(l.id, until: c.date, app: app) }
                         }
                     } label: { Text(L("Snooze…")) }
@@ -759,7 +759,7 @@ struct PeopleLoopRow: View {
                 Button(L("Wake now")) { model.snoozeLoop(l.id, until: nil, app: app) }
             } else {
                 Menu(L("Snooze…")) {
-                    ForEach(PeopleSurfaceModel.snoozeChoices(now: now), id: \.date) { c in
+                    ForEach(PeopleSurfaceModel.snoozeChoices(now: now), id: \.title) { c in
                         Button(c.title) { model.snoozeLoop(l.id, until: c.date, app: app) }
                     }
                 }

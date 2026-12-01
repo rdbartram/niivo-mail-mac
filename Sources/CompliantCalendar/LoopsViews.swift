@@ -51,6 +51,13 @@ final class LoopsModel {
         return l
     }
 
+    /// True until a heavy refresh has seeded the current knowledge snapshot (the People page runs one then). A light
+    /// refresh (Today / triage) opens the engine without seeding, so "engine exists" isn't enough.
+    func needsSeed(_ mail: MailModel) -> Bool {
+        guard let l = engine(mail) else { return false }
+        return seededGen != l.knowledge.snapshotGeneration
+    }
+
     /// Chip map and diagnostic, off the main thread. `heavy` (Signal, the loop page) also refreshes the knowledge
     /// snapshot and seeds once per snapshot; the light pass (triage changes) only re-reads the loop rows. A forced
     /// refresh during one in flight runs again right after it.
@@ -223,7 +230,7 @@ struct LoopPage: View {
                         NButton(L("Wake now"), kind: .quiet) { m.edit(mail, { $0.snooze(id, until: nil) }, then: reload) }.fixedSize()
                     } else if s.state == .open {
                         Menu {
-                            ForEach(PeopleSurfaceModel.snoozeChoices(), id: \.date) { c in
+                            ForEach(PeopleSurfaceModel.snoozeChoices(), id: \.title) { c in
                                 Button(c.title) { m.edit(mail, { $0.snooze(id, until: c.date) }, then: reload) }
                             }
                         } label: { Text(L("Snooze…")) }

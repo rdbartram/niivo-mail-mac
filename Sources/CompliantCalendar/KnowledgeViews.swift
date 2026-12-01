@@ -245,7 +245,7 @@ struct KnowledgeChips: View {
     var items: [(id: String, title: String)]
     var tap: (String) -> Void
     var body: some View {
-        HStack(spacing: 4) { ForEach(items, id: \.id) { i in NChip(i.title, tone: .muted).onTapGesture { tap(i.id) } } }
+        NWrap(spacing: 4, lineSpacing: 4) { ForEach(items, id: \.id) { i in NChip(i.title, tone: .muted).onTapGesture { tap(i.id) } } }   // wraps: chips never shrink
     }
 }
 
