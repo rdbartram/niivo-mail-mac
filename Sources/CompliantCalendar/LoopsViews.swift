@@ -126,6 +126,54 @@ struct PromiseBox: @unchecked Sendable { let source: PromiseSource }
 
 // MARK: - Chip (reader header, list row)
 
+/// LOOPS: the localised title and "why" line of a loop (MailCore returns codes plus arguments, never English).
+@MainActor
+enum LoopText {
+    /// The loop's title; a neutral stand-in when no source may show a subject (never the subject itself).
+    static func title(_ s: LoopSummary) -> String {
+        if let t = s.title, !t.isEmpty { return t }
+        switch s.neutralTitle {
+        case .protected?: return L("Protected conversation")
+        case .privateMessage?: return L("Private conversation")
+        case .unknownLabel?: return L("Conversation with an unknown label")
+        case nil: return L("Loop")
+        }
+    }
+
+    /// "3 conversations with Giusi Rossi since 12 Nov · Same reference number · Waiting on them · 2" (nil: no reasons).
+    static func why(_ s: LoopSummary, now: Date = Date()) -> String? {
+        let parts = s.why.map { part($0, now: now) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    static func part(_ w: LoopWhy, now: Date) -> String {
+        switch w {
+        case .conversations(let n, let people, let more, let since):
+            var who = people.joined(separator: ", ")
+            if more > 0, !who.isEmpty { who = L("%1$@ +%2$lld", who, more) }
+            let date = since.map { A11yPrefs.shared.regional.template($0, "dMMM") }
+            switch (who.isEmpty, date) {
+            case (false, let d?): return L("%1$lld conversations with %2$@ since %3$@", n, who, d)
+            case (false, nil): return L("%1$lld conversations with %2$@", n, who)
+            case (true, let d?): return L("%1$lld conversations since %2$@", n, d)
+            case (true, nil): return L("%lld conversations", n)
+            }
+        case .shared(let k):
+            switch k {
+            case .id: return L("Same reference number")
+            case .proj: return L("Same project name")
+            case .att: return L("Same file")
+            case .stem: return L("Similar subject")
+            }
+        case .yourReply(let since):
+            let f = RelativeDateTimeFormatter(); f.unitsStyle = .full; f.locale = Loc.locale
+            return L("Your reply is open · %@", f.localizedString(for: since, relativeTo: now))
+        case .waitingOnThem(let n):
+            return L("Waiting on them · %lld", n)
+        }
+    }
+}
+
 struct LoopChip: View {
     @Environment(AppModel.self) private var app
     @Environment(\.skin) private var skin
@@ -212,8 +260,11 @@ struct LoopPage: View {
                     if let due = s.due { MonoLabel(L("due %@", A11yPrefs.shared.regional.template(due, "EEEdMMM")), size: NV.Size.labelSm) }
                     if s.isSnoozed(), let u = s.snoozedUntil { MonoLabel(L("Snoozed until %@", A11yPrefs.shared.regional.template(u, "EEEdMMM")), size: NV.Size.labelSm) }
                 }
+                if let w = LoopText.why(s) {
+                    Text(w).font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 8) {
-                    TextField(L("Loop title"), text: $model.renameDraft)
+                    TextField(s.title == nil ? LoopText.title(s) : L("Loop title"), text: $model.renameDraft)
                         .textFieldStyle(.plain).font(skin.sans(NV.Size.title))
                         .onSubmit { let t = m.renameDraft; m.edit(mail) { $0.rename(id, to: t) } }
                         .accessibilityLabel(L("Loop title"))

@@ -710,7 +710,7 @@ struct PeopleLoopRow: View {
             Button { LoopsModel.shared.open(l.id, mail: app.mail, openWindow: openWindow) } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: snoozed ? "moon.zzz" : l.waitingOn == .me ? "circle.lefthalf.filled" : "circle").accessibilityHidden(true)
-                    Text(l.title ?? L("Loop")).font(skin.sans(NV.Size.body)).foregroundStyle(snoozed ? skin.muted : skin.ink)   // title is nil when its source is gated
+                    Text(LoopText.title(l)).font(skin.sans(NV.Size.body)).foregroundStyle(snoozed ? skin.muted : skin.ink)   // neutral when no source may show a subject
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let s = status(l, snoozed: snoozed) {
@@ -721,6 +721,10 @@ struct PeopleLoopRow: View {
             }
             .buttonStyle(.plain)
             .help(L("Open this loop"))
+            if let w = LoopText.why(l, now: now) {   // why it exists: counts, people, dates, anchor kind (never mail text)
+                Text(w).font(.caption).foregroundStyle(skin.muted).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 22)
+            }
             NWrap(spacing: 6, lineSpacing: 6) {
                 if !l.confirmed { NChip(L("suggested"), tone: .muted) }   // seeded, not yet confirmed
                 if !l.confirmed {
@@ -771,7 +775,7 @@ struct PeopleLoopRow: View {
     private func status(_ l: LoopSummary, snoozed: Bool) -> String? {
         if snoozed, let u = l.snoozedUntil { return L("Snoozed until %@", A11yPrefs.shared.regional.template(u, "EEEdMMM")) }
         if let due = l.due { return L("due %@", A11yPrefs.shared.regional.template(due, "EEE")) }
-        if l.waitingOn == .them { return L("waiting on them") }
+        if l.why.isEmpty, l.waitingOn == .them { return L("waiting on them") }   // otherwise the why line says it
         return nil
     }
 }
