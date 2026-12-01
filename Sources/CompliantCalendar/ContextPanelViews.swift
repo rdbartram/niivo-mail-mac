@@ -29,19 +29,16 @@ final class ContextPanelHub {
     var railExpanded = false
     /// Promise id → the ledger row, for Done (never put in the snapshot).
     @ObservationIgnored private var promiseRows: [String: Promise] = [:]
-    /// LRU of snapshots: key → (snapshot, built at). `order` = recency.
-    @ObservationIgnored private var cache: [String: (ContextPanelSnapshot, Date)] = [:]
-    @ObservationIgnored private var order: [String] = []
+    /// The expensive loads (PeopleHistory, promises, attachment metadata), keyed without the StoryHub generation or the
+    /// label policy: a tick or a label sync only re-gates (MailCore `ContextPanelLoads`, plan §4).
+    @ObservationIgnored let loads = ContextPanelLoads()
     @ObservationIgnored private var people: [String: (PeopleHistory, Date)] = [:]
-    static let cacheSize = 40
-    /// Snapshots and per-person histories expire, so a relabel or new mail shows up without a restart.
-    static let snapshotTTL: TimeInterval = 60
     static let peopleTTL: TimeInterval = 300
 
     /// Lock / sign-out / wipe (StoryHub.close, PromisesModel.reset, KnowledgeHub.reset): everything decrypted goes.
     func reset() {
         current = nil; currentKey = ""; showSkeleton = false; showAllFor = nil; railExpanded = false
-        promiseRows = [:]; cache = [:]; order = []; people = [:]
+        promiseRows = [:]; people = [:]; loads.reset()
     }
 
     /// MailModel.screenPolicy: what the visible panel shows (a property of the snapshot on screen, never stale).
@@ -56,53 +53,64 @@ final class ContextPanelHub {
 
     // MARK: Seed
 
-    struct Seed {
+    struct Seed: Sendable {
         var mode: ContextPanelMode
         var message: MailMessage?
         var mailbox: String
         var recipients: [EmailAddress]
+        /// The expensive load's key (`ContextPanelKeys.load`).
         var key: String
+        /// Re-gate only (`ContextPanelKeys.gate`): StoryHub generation, the seed's label, the label policy.
+        var gate: String
+        /// `.task(id:)`: either change refreshes; only `key` can start the expensive load.
+        var taskId: String { key + "#" + gate }
     }
 
     /// What the panel is about right now in the main window (nil = nothing to show).
     static func seed(mail: MailModel, brand: Bool) -> Seed? {
         let story = StoryHub.shared
-        // Compliance fingerprint (as PromisesModel.configKey): a label policy sync rebuilds instead of reusing a cached row.
-        let gen = "\(story.generation)|\(mail.ai.promises.open.count)|\(mail.compliance.availableLabels().count)|\(mail.compliance.isPolicySynced)"
+        let open = mail.ai.promises.open.count
+        let labels = mail.compliance.allLabels(), synced = mail.compliance.isPolicySynced
         if let c = mail.composer, !brand || ComposeHost.shared.placement == .inline {   // classic: the composer sheet
             let recips = Array((c.to + c.cc).prefix(ContextPanelBuilder.maxPeopleComposer))
-            let rh = recips.map { $0.address.lowercased() }.joined(separator: ",").hashValue
             if let o = c.original {
                 let mb = mail.store?.mailbox(forFolder: o.folderId) ?? "me"
                 return Seed(mode: .composerReply, message: o, mailbox: mb, recipients: recips,
-                            key: "reply|\(o.id)|\(rh)|\(story.loadedAt[o.id] ?? -1)|\(gen)")
+                            key: ContextPanelKeys.load(mode: .composerReply, id: o.id, recipients: recips, openPromises: open),
+                            gate: ContextPanelKeys.gate(generation: story.generation, relatedLoadedAt: story.loadedAt[o.id],
+                                                        seedLabel: o.labelId, labels: labels, policySynced: synced))
             }
-            return Seed(mode: .composerNew, message: nil, mailbox: "me", recipients: recips, key: "new|\(c.id)|\(rh)|\(gen)")
+            return Seed(mode: .composerNew, message: nil, mailbox: "me", recipients: recips,
+                        key: ContextPanelKeys.load(mode: .composerNew, id: c.id.uuidString, recipients: recips, openPromises: open),
+                        gate: ContextPanelKeys.gate(generation: story.generation, relatedLoadedAt: nil, seedLabel: nil,
+                                                    labels: labels, policySynced: synced))
         }
         if mail.groups.isActive { return nil }
         guard let r = mail.reader else { return nil }
         return Seed(mode: .reader, message: r.header, mailbox: r.mailbox, recipients: [],
-                    key: "reader|\(r.header.id)|\(r.header.labelId ?? "")|\(story.loadedAt[r.header.id] ?? -1)|\(gen)")
+                    key: ContextPanelKeys.load(mode: .reader, id: r.header.id, recipients: [], openPromises: open),
+                    gate: ContextPanelKeys.gate(generation: story.generation, relatedLoadedAt: story.loadedAt[r.header.id],
+                                                seedLabel: r.header.labelId, labels: labels, policySynced: synced))
     }
 
     // MARK: Load
 
-    /// `.task(id: seed.key)` target: settle (250 ms reader, 500 ms composer: J/K and recipient edits cancel first),
-    /// then one off-main build. Only runs while the panel is mounted (visible).
+    /// `.task(id: seed.taskId)` target. A new seed settles first (250 ms reader, 500 ms composer: J/K and recipient edits
+    /// cancel before work), then runs the one off-main load. A StoryHub generation tick or a label sync for the seed on
+    /// screen skips both: it re-reads StoryHub's in-memory related snapshot and re-gates every row (policy resolved now,
+    /// headers re-read by id), so a member relabelled since the load is downgraded and the merged policy follows.
+    /// Only runs while the panel is mounted (visible).
     func load(_ seed: Seed, mail: MailModel) async {
-        let settle: Duration = seed.mode == .reader ? .milliseconds(250) : .milliseconds(500)
-        try? await Task.sleep(for: settle)
-        guard !Task.isCancelled else { return }
-        if let (snap, at) = cache[seed.key], Date().timeIntervalSince(at) < Self.snapshotTTL {
-            touch(seed.key); current = snap; currentKey = seed.key; showSkeleton = false
-            return
+        if seed.key != currentKey || !loads.isFresh(seed.key) {
+            let settle: Duration = seed.mode == .reader ? .milliseconds(250) : .milliseconds(500)
+            try? await Task.sleep(for: settle)
+            guard !Task.isCancelled else { return }
         }
         guard let store = mail.store, !(mail.ai.app?.trust.hidesContent ?? false) else { return }
         let engine = mail.compliance
-        let seedItem = seed.message.map { ContextItem(message: $0, mailbox: seed.mailbox, policy: mail.policy(for: $0, mailbox: seed.mailbox)) }
-        // Seed locked: nothing computed.
-        if let s = seedItem, s.policy.redactDetails {
-            publish(.locked(seed.mode), key: seed.key)
+        // Seed policy resolved now, before any reuse: locked → nothing computed.
+        if let m = seed.message, mail.policy(for: m, mailbox: seed.mailbox).redactDetails {
+            promiseRows = [:]; publish(.locked(seed.mode), key: seed.key)
             return
         }
         let skeleton = Task { [weak self] in
@@ -110,18 +118,42 @@ final class ContextPanelHub {
             if !Task.isCancelled { self?.showSkeleton = true }
         }
         defer { skeleton.cancel(); showSkeleton = false }
+        let t0 = Date()
+
+        guard let parts = await loads.parts(seed.key, load: { [weak self] in
+            await self?.fullLoad(seed, mail: mail, store: store, engine: engine)
+        }) else { return }
+        guard !Task.isCancelled, mail.store === store else { return }
 
         // Related: StoryHub's one related() snapshot (never a second call; composer modes have no strip to load it).
         let story = StoryHub.shared
-        var related: [StoryMember] = [], size = 0
+        var related: [ContextSource] = [], size = 0
         var note: ContextRelatedNote?
         if let m = seed.message {
             await story.ensureRelated(m.id)
             guard !Task.isCancelled else { return }
-            if let s = story.related[m.id] { related = s.members; size = s.size }
+            if let s = story.related[m.id] { related = s.members.map { ContextSource(message: $0.message, mailbox: $0.mailbox) }; size = s.size }
             if !story.storiesAllowed { note = .storiesOff }
             else if story.notIndexed.contains(m.id) { note = .notIndexed }
         }
+        let mode = seed.mode, seedSource = seed.message.map { ContextSource(message: $0, mailbox: seed.mailbox) }
+        // Re-gate off-main: a few header reads by id + the pure builder.
+        let snap = await Task.detached(priority: .userInitiated) {
+            let input = parts.input(mode: mode, seed: seedSource, related: related, relatedSize: size, relatedNote: note,
+                                    fresh: { (try? store.message(id: $0, includeBody: false)) ?? nil },
+                                    policy: { MailContentPolicy.policy(for: $0, mailbox: $1, engine: engine) })
+            return ContextPanelBuilder.build(input)
+        }.value
+        // Locked / signed out while it ran: drop it.
+        guard !Task.isCancelled, mail.store === store else { return }
+        promiseRows = Dictionary(parts.promises.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        publish(snap, key: seed.key)
+        FileHandle.standardError.write(Data((snap.logLine(ms: Int(Date().timeIntervalSince(t0) * 1000)) + "\n").utf8))
+    }
+
+    /// The expensive part, once per `seed.key` (ContextPanelLoads dedupes and caches it): PeopleHistory for ≤ 4 people,
+    /// the promise filter and source headers, recent mail for a new mail. No policy is kept from here.
+    private func fullLoad(_ seed: Seed, mail: MailModel, store: MailStore, engine: CachedLabelPolicyEngine) async -> ContextPanelLoaded? {
         let open = mail.ai.promises.open
         let own = Set(([mail.me?.address ?? ""] + mail.settings.identities.map(\.address) + mail.mailboxes.filter { $0 != "me" })
             .map { $0.lowercased() }).subtracting([""])
@@ -134,13 +166,10 @@ final class ContextPanelHub {
         addrs = Array(addrs.prefix(ContextPanelBuilder.maxPeopleReader))
         let now = Date()
         let cachedPeople = people.filter { now.timeIntervalSince($0.value.1) < Self.peopleTTL }.mapValues(\.0)
-        let mode = seed.mode, mailbox = seed.mailbox
+        let mode = seed.mode, mailbox = seed.mailbox, conv = seed.message?.conversationId
         let t0 = Date()
 
-        let (snap, histories, rows) = await Task.detached(priority: .utility) { () -> (ContextPanelSnapshot, [String: PeopleHistory], [String: Promise]) in
-            func item(_ m: MailMessage, _ mb: String) -> ContextItem {
-                ContextItem(message: m, mailbox: mb, policy: MailContentPolicy.policy(for: m, mailbox: mb, engine: engine))
-            }
+        let (loaded, histories) = await Task.detached(priority: .utility) { () -> (ContextPanelLoaded, [String: PeopleHistory]) in
             func rule(_ m: MailMessage) -> ContextRowDisplay {
                 ContextPanelRules.display(MailContentPolicy.policy(for: m, mailbox: store.mailbox(forFolder: m.folderId), engine: engine), isPrivate: m.isPrivate)
             }
@@ -154,45 +183,42 @@ final class ContextPanelHub {
                 let c = PeopleHistory.candidates(store: store, mailbox: mailbox, address: k, sentScan: 500, recipients: recipients)
                 hist[k] = PeopleHistory.compute(address: k, received: c.received, sent: c.sent, internalDomains: internalDomains, visible: visible)
             }
-            var relItems = related.map { item($0.message, $0.mailbox) }
-            if mode == .composerNew, let first = addrs.first, let h = hist[first.address.lowercased()] {
-                var convs = Set<String>()
-                relItems = h.recent.map(\.message).filter { convs.insert($0.conversationId).inserted }
-                    .map { item($0, store.mailbox(forFolder: $0.folderId)) }
+            var recent: [ContextSource]?
+            if mode == .composerNew {
+                recent = []
+                if let first = addrs.first, let h = hist[first.address.lowercased()] {
+                    var convs = Set<String>()
+                    recent = h.recent.map(\.message).filter { convs.insert($0.conversationId).inserted }
+                        .map { ContextSource(message: $0, mailbox: store.mailbox(forFolder: $0.folderId)) }
+                }
             }
             // Promise sources: only those the builder may pick (this conversation or a panel person).
-            let conv = seedItem?.message.conversationId
             let peopleSet = Set(addrs.map { $0.address.lowercased() })
             let candidates = open.filter {
                 ($0.conversationId == conv && conv != nil) || ($0.counterpartAddress.map { peopleSet.contains($0.lowercased()) } ?? false)
             }
-            var sources: [String: ContextItem] = [:]
+            var sources: [String: ContextSource] = [:]
             for p in candidates where sources[p.sourceMessageId] == nil {
-                if let m = (try? store.message(id: p.sourceMessageId, includeBody: false)) ?? nil { sources[m.id] = item(m, store.mailbox(forFolder: m.folderId)) }
+                if let m = (try? store.message(id: p.sourceMessageId, includeBody: false)) ?? nil {
+                    sources[m.id] = ContextSource(message: m, mailbox: store.mailbox(forFolder: m.folderId))
+                }
             }
-            let input = ContextPanelInput(mode: mode, seed: seedItem, recipients: addrs, related: relItems, relatedSize: size,
-                                          relatedNote: note, people: addrs.map { ContextPersonInput(address: $0, history: hist[$0.address.lowercased()]) },
-                                          promises: candidates, promiseSources: sources, ownAddresses: own, internalDomains: internalDomains)
-            return (ContextPanelBuilder.build(input), hist, Dictionary(candidates.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
+            let loaded = ContextPanelLoaded(recipients: addrs,
+                                            people: addrs.map { ContextPersonInput(address: $0, history: hist[$0.address.lowercased()]) },
+                                            promises: candidates, promiseSources: sources, recent: recent,
+                                            ownAddresses: own, internalDomains: internalDomains)
+            return (loaded, hist)
         }.value
         PerfLog.log("context.build", since: t0)
-        // Locked / signed out while it ran: drop it.
-        guard !Task.isCancelled, mail.store === store else { return }
+        // Locked / signed out while it ran: keep nothing.
+        guard mail.store === store else { return nil }
         for (k, h) in histories where cachedPeople[k] == nil { people[k] = (h, Date()) }
         if people.count > 200 { people = [:] }
-        promiseRows = rows
-        publish(snap, key: seed.key)
-        FileHandle.standardError.write(Data((snap.logLine(ms: Int(Date().timeIntervalSince(t0) * 1000)) + "\n").utf8))
+        return loaded
     }
 
     private func publish(_ s: ContextPanelSnapshot, key: String) {
-        cache[key] = (s, Date()); touch(key)
-        while order.count > Self.cacheSize { cache.removeValue(forKey: order.removeFirst()) }
         current = s; currentKey = key
-    }
-
-    private func touch(_ key: String) {
-        order.removeAll { $0 == key }; order.append(key)
     }
 }
 
@@ -302,7 +328,7 @@ struct ContextPanel: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(app.theme.brand ? AnyShapeStyle(app.skin.card) : AnyShapeStyle(.background))
         .captureShield((snap?.policy ?? .open).preventScreenCapture) { $0.environment(app).skinned(app.skin) }
-        .task(id: seed?.key ?? "") { if let seed { await hub.load(seed, mail: app.mail) } }
+        .task(id: seed?.taskId ?? "") { if let seed { await hub.load(seed, mail: app.mail) } }
         .onAppear { hub.mounted += 1 }
         .onDisappear { hub.mounted = max(0, hub.mounted - 1) }
         .accessibilityElement(children: .contain)

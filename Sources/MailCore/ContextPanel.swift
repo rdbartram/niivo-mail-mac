@@ -321,6 +321,125 @@ public enum ContextPanelBuilder {
     }
 }
 
+// MARK: - Refresh: expensive load vs. cheap re-gate (plan §4)
+
+/// A message as found, before any policy is resolved.
+public struct ContextSource: Sendable {
+    public var message: MailMessage
+    public var mailbox: String
+    public init(message: MailMessage, mailbox: String) { self.message = message; self.mailbox = mailbox }
+}
+
+/// What the expensive off-main load found (PeopleHistory, promise candidates and their source messages, recent mail
+/// for a new mail). It holds no policy and no gated string: every refresh, cached or not, goes through `input(…)`, which
+/// re-reads each message and resolves its policy now, then `ContextPanelBuilder.build`. A label or policy change
+/// therefore never needs this load again, and a cached copy can never carry a stale gate.
+public struct ContextPanelLoaded: Sendable {
+    /// Reader: sender + To/Cc; composer: the tokens (own addresses removed, ≤ 4).
+    public var recipients: [EmailAddress]
+    public var people: [ContextPersonInput]
+    /// Open promises the builder may pick (this conversation or a panel person).
+    public var promises: [Promise]
+    /// Source message id → the message as loaded.
+    public var promiseSources: [String: ContextSource]
+    /// Composer new: recent mail with the first To person (stands in for Related). nil in the other modes.
+    public var recent: [ContextSource]?
+    public var ownAddresses: Set<String>
+    public var internalDomains: Set<String>
+
+    public init(recipients: [EmailAddress], people: [ContextPersonInput], promises: [Promise] = [],
+                promiseSources: [String: ContextSource] = [:], recent: [ContextSource]? = nil,
+                ownAddresses: Set<String> = [], internalDomains: Set<String> = []) {
+        self.recipients = recipients; self.people = people; self.promises = promises; self.promiseSources = promiseSources
+        self.recent = recent; self.ownAddresses = ownAddresses; self.internalDomains = internalDomains
+    }
+
+    /// The cheap path, run on every refresh. `related` = StoryHub's in-memory snapshot as it is now; `fresh` re-reads a
+    /// message header by id (a relabel since the load shows up); `policy` resolves against the label policy as it is now.
+    public func input(mode: ContextPanelMode, seed: ContextSource?, related: [ContextSource], relatedSize: Int,
+                      relatedNote: ContextRelatedNote?, fresh: (String) -> MailMessage?,
+                      policy: (MailMessage, String) -> ContentPolicy, now: Date = Date()) -> ContextPanelInput {
+        func item(_ s: ContextSource) -> ContextItem {
+            let m = fresh(s.message.id) ?? s.message
+            return ContextItem(message: m, mailbox: s.mailbox, policy: policy(m, s.mailbox))
+        }
+        let rel = mode == .composerNew ? (recent ?? []) : related
+        return ContextPanelInput(mode: mode, seed: seed.map(item), recipients: recipients, related: rel.map(item),
+                                 relatedSize: relatedSize, relatedNote: relatedNote, people: people, promises: promises,
+                                 promiseSources: promiseSources.mapValues(item), ownAddresses: ownAddresses,
+                                 internalDomains: internalDomains, now: now)
+    }
+}
+
+public enum ContextPanelKeys {
+    /// What the expensive load depends on: the seed, the recipients, the open promises. Never a StoryHub generation or a
+    /// label policy fingerprint (those only re-gate). Keeps the `"reader|<id>|"` prefix (`isShowingRelated`).
+    public static func load(mode: ContextPanelMode, id: String, recipients: [EmailAddress], openPromises: Int) -> String {
+        let rh = recipients.map { $0.address.lowercased() }.joined(separator: ",")
+        let tag = switch mode { case .reader: "reader"; case .composerReply: "reply"; case .composerNew: "new" }
+        return "\(tag)|\(id)|\(rh.hashValue)|p\(openPromises)"
+    }
+
+    /// What a cheap re-gate depends on: StoryHub's generation and this message's related() run, the seed's label, and
+    /// the label policy itself (every field of every label, so a label gaining a watermark counts, not just a new label).
+    public static func gate(generation: Int, relatedLoadedAt: Int?, seedLabel: String?, labels: [SensitivityLabel],
+                            policySynced: Bool) -> String {
+        "g\(generation)|r\(relatedLoadedAt ?? -1)|\(seedLabel ?? "")|\(labels.hashValue)|\(policySynced)"
+    }
+}
+
+/// Holds the expensive loads (LRU, TTL) keyed by `ContextPanelKeys.load`. A refresh with a known key reuses the parts;
+/// a refresh while the same load is still running joins it instead of starting a second one. Memory only.
+@MainActor
+public final class ContextPanelLoads {
+    public static let cacheSize = 40
+    /// Parts expire, so new mail with a panel person shows up without a restart.
+    public static let ttl: TimeInterval = 60
+
+    /// Expensive loads started (tests, `[Context]` diagnostics).
+    public private(set) var started = 0
+    private var cache: [String: (ContextPanelLoaded, Date)] = [:]
+    private var order: [String] = []
+    private var inFlight: [String: Task<ContextPanelLoaded?, Never>] = [:]
+    /// Bumped by `reset()`: a load that finishes afterwards is dropped, never cached or returned.
+    private var epoch = 0
+
+    public init() {}
+
+    /// Lock / sign-out / wipe.
+    public func reset() { cache = [:]; order = []; inFlight = [:]; epoch &+= 1 }
+
+    public func isFresh(_ key: String, now: Date = Date()) -> Bool {
+        cache[key].map { now.timeIntervalSince($0.1) < Self.ttl } ?? false
+    }
+
+    /// The parts for `key`: cached, joined in flight, or `load` runs once (unstructured, so a cancelled caller, e.g. a
+    /// `.task(id:)` restarted by a generation tick, still lets it finish and cache). `load` returns nil to keep nothing.
+    public func parts(_ key: String, now: Date = Date(),
+                      load: @escaping @Sendable @MainActor () async -> ContextPanelLoaded?) async -> ContextPanelLoaded? {
+        if let (l, at) = cache[key], now.timeIntervalSince(at) < Self.ttl {
+            order.removeAll { $0 == key }; order.append(key)
+            return l
+        }
+        let e = epoch
+        if let t = inFlight[key] {
+            let l = await t.value
+            return epoch == e ? l : nil
+        }
+        started += 1
+        let t = Task { @MainActor in await load() }
+        inFlight[key] = t
+        let l = await t.value
+        guard epoch == e else { return nil }
+        inFlight[key] = nil
+        if let l {
+            cache[key] = (l, Date()); order.removeAll { $0 == key }; order.append(key)
+            while order.count > Self.cacheSize { cache.removeValue(forKey: order.removeFirst()) }
+        }
+        return l
+    }
+}
+
 // MARK: - Layout
 
 /// Where a mail surface lives. The panel shows only in the main window's reading pane / classic detail and the
