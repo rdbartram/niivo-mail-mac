@@ -68,10 +68,11 @@ GraphCalendarService.swift, CoreSelfTest/main.swift.
   Partial.
 
 ## 4. Cross-account rules
-- **Policy per tenant (owner decision 2026-12-01: one signed file per tenant, same format, keyed by tenant id; a tenant with no file gets the shipped strict default):** `TenantPolicySource.load(forTenant:)` — the same signed document format, keyed by tenant
-  (managed prefs dict or `trust-policy.<tid>.json(.sig)`), verified against that tenant's pinned keys, anti-rollback
-  per tenant; none → today's single device document; not loaded → `AccountPolicies.fallback` (never looser).
-  *(Owner to confirm the keyed format before step 3.)*
+- **Policy per tenant (owner decision 2026-12-01: one signed file per tenant, same format, keyed by tenant id; a tenant with no file gets the shipped strict default):** `TenantPolicySource.load(forTenant:homeTenant:…)` — the same signed document format, keyed by tenant
+  (managed prefs dict `tenantPolicyDocuments` or `trust-policy.<tid>.json(.sig)`), verified against that tenant's
+  pinned keys (`tenantPolicyPinnedKeysByTenant`, forced), bound to the tenant, anti-rollback per tenant; no keyed
+  document → the home tenant keeps today's single device document, every other tenant gets the strict default; not
+  loaded → `TenantPolicies.strictDefault` (never looser). Done in step 3 (below).
 - **Rows:** `AccountTagged<MailMessage>`; shielding/redaction/labels by the row's own account and engine; label tree
   not synced → row locked.
 - **All Inboxes:** `UnifiedInbox.page(stores:before: AccountCursor?, limit:)`, order received → account id → message
@@ -148,6 +149,24 @@ focused account until step 1 removes its readers.
 3. **Concurrent sessions + per-account policy:** `TrustCore/TenantPolicies.swift`, `TrustModel.policies`,
    per-session TrustWiring, staggered open after unlock, focus rebind, AccountsModel `focus`/`lastFocusedId`, keyed
    singletons, window sharing. Tests T3, T8, T10.
+   **Per-tenant policy part done 2026-12-01** (`feat/0.3-tenant-policy`). `TrustCore/TenantPolicies.swift`:
+   `TenantPolicySource.load(forTenant:homeTenant:prefs:directory:store:now:)` (keyed material, tenant-bound pin,
+   `trust.policy.maxVersion.<tid>`), `resolveHomeTenant` / `homeTenant` (forced → persisted → earliest account →
+   opening session; persisted once), `TightenOnlyPreferences` (non-home tenants never see forced device prefs as
+   forced), `TenantPolicies` (tenant → `TenantPolicyLoad`, device policy for an unloaded home, strict default otherwise,
+   `accountPolicies(tenantOf:)`), `WindowTrustControls.strictest` (capture + copy-out only, two Bools so nothing else
+   can be merged). App: `TrustModel.policies`, `preparePolicy(forTenant:)` at `AppModel.openSession` (one line, before
+   `sessions.open`), `policy` = focused session's tenant (no session → device document), `policy(forAccount:)` for
+   `enforce`, `windowControls` / `blocksScreenCapture` / `windowAllowsCopyOut` over the open sessions,
+   `wireTenantPolicies()` (TrustWiring) reads the hub and the registry; the app lock stays on the device document.
+   Deviations: (a) a rejected keyed home document falls back to defaults + device prefs (as a rejected legacy
+   document does today), not to the legacy document; (b) the per-row consumers (~60 `trust.effectivePolicy` sites)
+   still read the focused policy, which equals the owning account's while one session is live; they move to
+   `policies.policy(forTenant:)` of the row / draft account with concurrent sessions; (c) the configured tenant
+   (config.json) is not used for home resolution (a guest account's own tenant differs). T3 in
+   `CoreSelfTest/TenantPolicyTests.swift`. Left in step 3: concurrent sessions, staggered open, focus rebind,
+   AccountsModel focus, keyed singletons (incl. `PurviewPolicy`), per-session `sessionLock`, window sharing from the
+   *visible* set, T8, T10.
 4. **All Inboxes + unified search:** `UnifiedInbox.page(accounts:)`, `AccountCursor`, `.allAccounts`,
    `UnifiedRows.mergePage/visible`, SearchBoxState keyed, reader resolves the session from the row, row account
    bar/dot. Tests T2, T4.

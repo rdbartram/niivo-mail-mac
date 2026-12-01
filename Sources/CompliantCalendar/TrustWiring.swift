@@ -73,6 +73,19 @@ extension AppModel {
         }
     }
 
+    /// MULTI-ACCOUNT-PLAN step 3: TrustModel reads the open sessions' tenants from the hub (window capture / copy-out
+    /// strictest across them, A4) and the registry's tenants for the home-tenant rule (TenantPolicySource.homeTenant).
+    func wireTenantPolicies() {
+        trust.sessionTenants = { [weak self] in
+            guard let self else { return (nil, []) }
+            let focused: String?? = self.sessions.focused.map { $0.state.tenantId }
+            return (focused, self.sessions.sessions.map { $0.state.tenantId })
+        }
+        trust.accountTenantsByAge = { [weak self] in
+            (self?.accounts.accounts ?? []).sorted { $0.addedAt < $1.addedAt }.map(\.tenantId)
+        }
+    }
+
     func handleSession(_ ev: Auth.SessionEvent, tenant: String?) {
         guard enforcing, let tenant, !sessionClientId.isEmpty else { return }
         switch ev {
@@ -96,7 +109,8 @@ extension AppModel {
     func enforce(account a: String) {
         guard enforcing else { return }
         lastEnforced = Date()
-        let (_, action) = trust.enforcer.evaluate(account: a, policy: trust.policy,
+        // Step 3: the account's own tenant policy (A1), not the focused one.
+        let (_, action) = trust.enforcer.evaluate(account: a, policy: trust.policy(forAccount: a),
                                                   tombstoned: trust.wipeLayout.isTombstoned(account: a))
         let active = a == auth?.account?.homeAccountId?.identifier
         // AccountSessions `SessionEffect`: the one mapping the self-test also runs against the real enforcer.

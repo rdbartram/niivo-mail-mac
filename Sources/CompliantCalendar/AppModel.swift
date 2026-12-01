@@ -369,6 +369,7 @@ final class AppModel {
         trust.onEnforcementTick = { [weak self] in await self?.enforcementTick() }   // TRUST-WIRING
         // TRUST-WIRING: every session's auth reports reach the session enforcer (AccountSession → hub → here).
         sessions.onReport = { [weak self] id, ev in self?.handleSession(ev, tenant: Account.tenant(fromHomeAccountId: id)) }
+        wireTenantPolicies()   // step 3: per-tenant trust policy (TrustWiring.swift)
         PurviewPolicy.shared.sessions = sessions   // the stamp's tenant is the focused session's (never stored there)
         // Unconfigured (release, no client ID): nothing to protect yet, so no vault and no Keychain either.
         trust.start(fixtures: useFixtures || !config.isConfigured)
@@ -477,6 +478,7 @@ final class AppModel {
     @discardableResult
     func openSession(_ auth: Auth) -> AccountSession? {
         guard let s = AccountSession(auth: auth) else { return nil }
+        trust.preparePolicy(forTenant: s.state.tenantId)   // step 3: the session's own tenant policy, before it opens
         sessions.open(s)
         return s
     }

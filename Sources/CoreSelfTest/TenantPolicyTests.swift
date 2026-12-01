@@ -1,0 +1,236 @@
+import Foundation
+import CryptoKit
+import TrustCore
+
+// MULTI-ACCOUNT-PLAN §8 T3 (step 3): per-tenant signed policy load, wrong-key rejection → strict default, per-tenant
+// anti-rollback, home tenant pinned to the legacy loader, window capture / copy-out strictest-wins, row / AI not merged.
+
+@MainActor func runTenantPolicyTests() async {
+    section("Accounts 0.3: per-tenant trust policy (T3)")
+    let tA = "aaaaaaaa-0000-4000-8000-00000000000a", tB = "bbbbbbbb-0000-4000-8000-00000000000b"
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    let now: TrustNow = { t0.addingTimeInterval(3600) }
+    let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+    let keyA = Curve25519.Signing.PrivateKey(), keyB = Curve25519.Signing.PrivateKey(), keyLegacy = Curve25519.Signing.PrivateKey()
+    func pin(_ k: Curve25519.Signing.PrivateKey, _ id: String = "k1") -> String { "\(id):" + k.publicKey.rawRepresentation.base64EncodedString() }
+    func doc(_ k: Curve25519.Signing.PrivateKey, tenant: String?, version: Int, keyId: String = "k1",
+             _ edit: (inout TrustPolicyOverlay) -> Void) -> (Data, Data) {
+        var o = TrustPolicyOverlay(); edit(&o)
+        let j = try! enc.encode(SignedTenantPolicy(keyId: keyId, tenantId: tenant, version: version, issuedAt: t0,
+                                                   expiresAt: t0.addingTimeInterval(30 * 86400), policy: o))
+        return (j, try! k.signature(for: j))
+    }
+    func tmp() -> URL {
+        let u = FileManager.default.temporaryDirectory.appending(path: "t3-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
+    func write(_ d: (Data, Data), tenant: String, to dir: URL) {
+        try? d.0.write(to: dir.appending(path: TenantPolicySource.fileName(forTenant: tenant)))
+        try? d.1.write(to: dir.appending(path: TenantPolicySource.signatureFileName(forTenant: tenant)))
+    }
+    func applied(_ l: LoadedPolicy) -> Bool { l.sources.contains { $0.source == .tenantSigned && $0.applied } }
+    let keysPrefs = StaticManagedPreferences(values: [TenantPolicySource.tenantPinnedKeysKey: [tA: [pin(keyA)], tB: [pin(keyB)]]],
+                                             forced: [TenantPolicySource.tenantPinnedKeysKey])
+    let strict = TrustPolicy.byodDefault
+
+    // Per-tenant load: A's file and B's file, each with its own keys; neither affects the other.
+    do {
+        let dir = tmp(), st = InMemoryTrustStore()
+        write(doc(keyA, tenant: tA, version: 3) { $0.allowScreenCapture = false; $0.aiAccess = .off }, tenant: tA, to: dir)
+        write(doc(keyB, tenant: tB, version: 1) { $0.allowCopyOut = false }, tenant: tB, to: dir)
+        let (a, oa) = TenantPolicySource.load(forTenant: tA, homeTenant: nil, prefs: keysPrefs, directory: dir, store: st, now: now)
+        let (b, ob) = TenantPolicySource.load(forTenant: tB.uppercased(), homeTenant: nil, prefs: keysPrefs, directory: dir, store: st, now: now)
+        check(applied(a) && oa == "tenant:file" && !a.policy.allowScreenCapture && a.policy.aiAccess == .off && a.policy.allowCopyOut,
+              "T3: tenant A gets A's signed file")
+        check(applied(b) && ob == "tenant:file" && !b.policy.allowCopyOut && b.policy.allowScreenCapture
+              && b.policy.aiAccess == strict.aiAccess, "T3: tenant B gets B's file (case-insensitive id), none of A's")
+        check(TenantPolicySource.fileName(forTenant: "{\(tA.uppercased())}") == "trust-policy.\(tA).json",
+              "T3: file name keyed by the normalised tenant id")
+
+        // Managed-prefs dict keyed by tenant wins over the file.
+        let (j, s) = doc(keyA, tenant: tA, version: 4) { $0.allowPrint = false }
+        var v = keysPrefs.values
+        v[TenantPolicySource.tenantDocumentsKey] = [tA: ["document": String(decoding: j, as: UTF8.self), "signature": s.base64EncodedString()]]
+        let mp = StaticManagedPreferences(values: v, forced: keysPrefs.forced)
+        let (m, om) = TenantPolicySource.load(forTenant: tA, homeTenant: nil, prefs: mp, directory: dir, store: InMemoryTrustStore(), now: now)
+        check(applied(m) && om == "tenant:managedPreferences" && !m.policy.allowPrint && m.policy.allowScreenCapture,
+              "T3: managed-prefs dict keyed by tenant is used before the file pair")
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    // Wrong key → rejected → strict default (never looser). Includes: B's file signed with A's key, A's (validly signed)
+    // document replayed as B's, B's file signed with the device-wide legacy key, unforced per-tenant keys.
+    do {
+        let dir = tmp()
+        let relax: (inout TrustPolicyOverlay) -> Void = { $0.offlineGraceDays = 60; $0.allowOfflineBodiesForLabelled = true; $0.allowScreenCapture = false }
+        func loadB(_ prefs: ManagedPreferencesReading) -> (LoadedPolicy, String) {
+            TenantPolicySource.load(forTenant: tB, homeTenant: tA, prefs: prefs, directory: dir, store: InMemoryTrustStore(), now: now)
+        }
+        write(doc(keyA, tenant: tB, version: 2, relax), tenant: tB, to: dir)
+        let (w, ow) = loadB(keysPrefs)
+        check(!applied(w) && ow == "tenant:file" && w.policy == strict
+              && w.sources.contains { $0.notes.contains("rejected:badSignature") }, "T3: B's file signed with A's key → rejected, strict default")
+        write(doc(keyB, tenant: tA, version: 2, relax), tenant: tB, to: dir)
+        let (r, _) = loadB(keysPrefs)
+        check(!applied(r) && r.policy == strict && r.sources.contains { $0.notes.contains("rejected:wrongTenant") },
+              "T3: a document naming another tenant can't be used as B's")
+        write(doc(keyB, tenant: nil, version: 2, relax), tenant: tB, to: dir)
+        check(!applied(loadB(keysPrefs).0), "T3: a keyed document without a tenant id is rejected")
+        write(doc(keyLegacy, tenant: tB, version: 2, relax), tenant: tB, to: dir)
+        let legacyKeys = StaticManagedPreferences(values: [TenantPolicySource.pinnedKeysKey: [pin(keyLegacy)],
+                                                           TenantPolicySource.tenantPinnedKeysKey: [tB: [pin(keyB)]]],
+                                                  forced: [TenantPolicySource.pinnedKeysKey, TenantPolicySource.tenantPinnedKeysKey])
+        check(!applied(loadB(legacyKeys).0) && loadB(legacyKeys).0.policy == strict,
+              "T3: the device-wide legacy key never verifies a non-home tenant's document")
+        write(doc(keyB, tenant: tB, version: 2, relax), tenant: tB, to: dir)
+        let unforced = StaticManagedPreferences(values: [TenantPolicySource.tenantPinnedKeysKey: [tB: [pin(keyB)]]])
+        check(!applied(loadB(unforced).0) && loadB(unforced).0.policy == strict, "T3: unforced per-tenant keys are ignored")
+        let good = loadB(keysPrefs).0
+        check(applied(good) && good.policy.offlineGraceDays == strict.offlineGraceDays && !good.policy.allowOfflineBodiesForLabelled
+              && !good.policy.allowScreenCapture, "T3: a valid tenant document still only tightens")
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    // Per-tenant anti-rollback: A at v5 doesn't block B at v2; A's rollback to v4 is rejected; a rejected doc doesn't bump.
+    do {
+        let dir = tmp(), st = InMemoryTrustStore()
+        write(doc(keyA, tenant: tA, version: 5) { $0.allowPrint = false }, tenant: tA, to: dir)
+        write(doc(keyB, tenant: tB, version: 2) { $0.allowPrint = false }, tenant: tB, to: dir)
+        func load(_ t: String) -> LoadedPolicy {
+            TenantPolicySource.load(forTenant: t, homeTenant: nil, prefs: keysPrefs, directory: dir, store: st, now: now).loaded
+        }
+        check(applied(load(tA)) && applied(load(tB)), "T3: A v5 and B v2 both apply (counters are per tenant)")
+        check(st.data(forKey: TenantPolicySource.maxVersionKey(forTenant: tA)) == Data("5".utf8)
+              && st.data(forKey: TenantPolicySource.maxVersionKey(forTenant: tB)) == Data("2".utf8),
+              "T3: anti-rollback counter stored per tenant")
+        write(doc(keyA, tenant: tA, version: 4) { $0.allowPrint = false }, tenant: tA, to: dir)
+        let rb = load(tA)
+        check(!applied(rb) && rb.policy == strict && rb.sources.contains { $0.notes.contains("rejected:rollback:4<5") },
+              "T3: A's rollback to v4 rejected → strict default")
+        check(applied(load(tB)), "T3: A's rollback doesn't affect B")
+        write(doc(keyA, tenant: tB, version: 9) { _ in }, tenant: tB, to: dir)
+        _ = load(tB)
+        check(st.data(forKey: TenantPolicySource.maxVersionKey(forTenant: tB)) == Data("2".utf8),
+              "T3: a rejected document never bumps the counter")
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    // No file: strict default. Forced device MDM keys don't relax another tenant (nor switch it to managed defaults).
+    do {
+        let mdm = StaticManagedPreferences(values: ["profile": "managed", "offlineGraceDays": 60, "allowScreenCapture": false,
+                                                    "appLockRequireBiometric": false],
+                                           forced: ["profile", "offlineGraceDays", "allowScreenCapture", "appLockRequireBiometric"])
+        let (n, on) = TenantPolicySource.load(forTenant: tB, homeTenant: tA, prefs: StaticManagedPreferences(), directory: tmp(),
+                                              store: InMemoryTrustStore(), now: now)
+        check(n.policy == strict && on == "default", "T3: tenant without a file → shipped strict default")
+        let (f, _) = TenantPolicySource.load(forTenant: tB, homeTenant: tA, prefs: mdm, directory: nil, store: InMemoryTrustStore(), now: now)
+        var expect = strict; expect.allowScreenCapture = false
+        check(f.policy == expect, "T3: forced device MDM keys only tighten a non-home tenant (profile stays BYOD)")
+        let (h, _) = TenantPolicySource.load(forTenant: tA, homeTenant: tA, prefs: mdm, directory: nil, store: InMemoryTrustStore(), now: now)
+        check(h.policy.profile == .managed && h.policy.offlineGraceDays == 60, "T3: the home tenant keeps the device MDM relaxations")
+        let (u, ou) = TenantPolicySource.load(forTenant: nil, homeTenant: tA, prefs: mdm, directory: nil, store: InMemoryTrustStore(), now: now)
+        check(u.policy == expect && ou == "default", "T3: no tenant → strict default")
+    }
+
+    // Home tenant pinned: same result as the legacy loader on identical inputs (file pair, managed-prefs document,
+    // forced MDM relax, no document), and the legacy anti-rollback counter is shared (no migration).
+    do {
+        let (lj, ls) = doc(keyLegacy, tenant: tA, version: 5) { $0.allowCopyOut = false; $0.cacheWindowMaxDays = 30 }
+        let legacyPin: [String: Any] = [TenantPolicySource.pinnedKeysKey: [pin(keyLegacy)], TenantPolicySource.tenantKey: tA]
+        let forcedKeys: Set<String> = [TenantPolicySource.pinnedKeysKey, TenantPolicySource.tenantKey]
+        var mdmVals = legacyPin; mdmVals["profile"] = "managed"; mdmVals["offlineGraceDays"] = 30
+        var docVals = legacyPin
+        docVals[TenantPolicySource.documentKey] = String(decoding: lj, as: UTF8.self)
+        docVals[TenantPolicySource.signatureKey] = ls.base64EncodedString()
+        let fileDir = tmp()
+        try? lj.write(to: fileDir.appending(path: TenantPolicySource.fileName))
+        try? ls.write(to: fileDir.appending(path: TenantPolicySource.signatureFileName))
+        let cases: [(String, ManagedPreferencesReading, URL?)] = [
+            ("file pair", StaticManagedPreferences(values: legacyPin, forced: forcedKeys), fileDir),
+            ("managed-prefs document", StaticManagedPreferences(values: docVals, forced: forcedKeys), nil),
+            ("forced MDM relax", StaticManagedPreferences(values: mdmVals, forced: forcedKeys.union(["profile", "offlineGraceDays"])), fileDir),
+            ("no document", StaticManagedPreferences(), tmp()),
+        ]
+        for (name, prefs, dir) in cases {
+            let (old, oo) = TenantPolicySource.load(prefs: prefs, directory: dir, store: InMemoryTrustStore(), now: now)
+            let (new, on) = TenantPolicySource.load(forTenant: tA.uppercased(), homeTenant: tA, prefs: prefs, directory: dir,
+                                                    store: InMemoryTrustStore(), now: now)
+            check(old.policy == new.policy && oo == on && old.sources == new.sources, "T3: home tenant = legacy loader (\(name))")
+        }
+        // Shared counter: v5 via the legacy API, then v4 via forTenant: home → rollback.
+        let st = InMemoryTrustStore()
+        _ = TenantPolicySource.load(prefs: StaticManagedPreferences(values: docVals, forced: forcedKeys), directory: nil, store: st, now: now)
+        let (lj4, ls4) = doc(keyLegacy, tenant: tA, version: 4) { $0.allowCopyOut = false }
+        var v4 = legacyPin
+        v4[TenantPolicySource.documentKey] = String(decoding: lj4, as: UTF8.self); v4[TenantPolicySource.signatureKey] = ls4.base64EncodedString()
+        let (r4, _) = TenantPolicySource.load(forTenant: tA, homeTenant: tA, prefs: StaticManagedPreferences(values: v4, forced: forcedKeys),
+                                              directory: nil, store: st, now: now)
+        check(!applied(r4) && r4.sources.contains { $0.notes.contains("rejected:rollback:4<5") },
+              "T3: home tenant shares the legacy anti-rollback counter (no migration)")
+        // The legacy document doesn't apply to another tenant.
+        let (other, _) = TenantPolicySource.load(forTenant: tB, homeTenant: tA, prefs: StaticManagedPreferences(values: docVals, forced: forcedKeys),
+                                                 directory: fileDir, store: InMemoryTrustStore(), now: now)
+        check(other.policy == strict && !applied(other), "T3: the legacy single document never applies to another tenant")
+        // A keyed home document can use the legacy pinned key; rejected keyed home doc → defaults + prefs.
+        let hk = tmp()
+        write(doc(keyLegacy, tenant: tA, version: 6) { $0.allowPrint = false }, tenant: tA, to: hk)
+        let (hkl, hko) = TenantPolicySource.load(forTenant: tA, homeTenant: tA, prefs: StaticManagedPreferences(values: legacyPin, forced: forcedKeys),
+                                                 directory: hk, store: InMemoryTrustStore(), now: now)
+        check(applied(hkl) && hko == "tenant:file" && !hkl.policy.allowPrint, "T3: the home tenant's keyed file verifies with the legacy key")
+        write(doc(keyB, tenant: tA, version: 6) { $0.allowPrint = false }, tenant: tA, to: hk)
+        let (hbad, _) = TenantPolicySource.load(forTenant: tA, homeTenant: tA, prefs: StaticManagedPreferences(values: legacyPin, forced: forcedKeys),
+                                                directory: hk, store: InMemoryTrustStore(), now: now)
+        check(!applied(hbad) && hbad.policy == strict, "T3: a rejected keyed home document → defaults (not the legacy document)")
+        for d in [fileDir, hk] { try? FileManager.default.removeItem(at: d) }
+    }
+
+    // Home-tenant resolution: forced → persisted → earliest account → opening session; persisted once.
+    do {
+        check(TenantPolicySource.resolveHomeTenant(forcedTenant: "{\(tA.uppercased())}", persisted: tB, accountTenantsByAge: [tB], opening: tB) == tA,
+              "T3 home: a forced tenantPolicyTenantId wins")
+        check(TenantPolicySource.resolveHomeTenant(forcedTenant: nil, persisted: tA, accountTenantsByAge: [tB], opening: tB) == tA,
+              "T3 home: the persisted home tenant wins over the registry")
+        check(TenantPolicySource.resolveHomeTenant(forcedTenant: nil, persisted: nil, accountTenantsByAge: [nil, tA, tB], opening: tB) == tA,
+              "T3 home: the earliest-added account's tenant")
+        check(TenantPolicySource.resolveHomeTenant(forcedTenant: "", persisted: nil, accountTenantsByAge: [], opening: tA) == tA,
+              "T3 home: existing install, registry not readable yet → the opening (only) account")
+        let st = InMemoryTrustStore()
+        let first = TenantPolicySource.homeTenant(prefs: StaticManagedPreferences(), store: st, accountTenantsByAge: [], opening: tA)
+        let later = TenantPolicySource.homeTenant(prefs: StaticManagedPreferences(), store: st, accountTenantsByAge: [tB], opening: tB)
+        check(first == tA && later == tA, "T3 home: resolved once and persisted (adding tenant B later doesn't move it)")
+        let forcedSt = InMemoryTrustStore()
+        _ = TenantPolicySource.homeTenant(prefs: StaticManagedPreferences(values: [TenantPolicySource.tenantKey: tB], forced: [TenantPolicySource.tenantKey]),
+                                          store: forcedSt, accountTenantsByAge: [], opening: tA)
+        check(forcedSt.data(forKey: TenantPolicySource.homeTenantStoreKey) == nil, "T3 home: a forced tenant isn't persisted")
+    }
+
+    // TenantPolicies lookup + window-level merge (A4) strictest-wins; row-level and AI never merged (A1/A3/A5).
+    do {
+        var loose = strict; loose.aiAccess = .followLabels
+        var tight = strict; tight.allowScreenCapture = false; tight.allowCopyOut = false; tight.aiAccess = .off
+        var homeDev = strict; homeDev.allowPrint = false
+        var pols = TenantPolicies(device: homeDev, homeTenant: tA)
+        check(pols.policy(forTenant: tA) == homeDev, "T3: home tenant not loaded yet → the device policy")
+        check(pols.policy(forTenant: tB) == strict && pols.policy(forTenant: nil) == strict, "T3: other tenant not loaded → strict default")
+        pols.set(TenantPolicyLoad(tenantId: tA.uppercased(), loaded: LoadedPolicy(policy: loose, sources: []), origin: "none"))
+        pols.set(TenantPolicyLoad(tenantId: tB, loaded: LoadedPolicy(policy: tight, sources: []), origin: "tenant:file"))
+        check(pols.policy(forTenant: tA) == loose && pols.policy(forTenant: "{\(tB.uppercased())}") == tight, "T3: policies keyed by tenant")
+
+        let w = pols.windowControls(openTenants: [tA, tB])
+        check(w == WindowTrustControls(allowScreenCapture: false, allowCopyOut: false), "T3/T4: window capture + copy-out strictest across open sessions")
+        check(pols.windowControls(openTenants: [tA]) == WindowTrustControls(loose), "T3: one open session → its own controls")
+        check(pols.windowControls(openTenants: []) == WindowTrustControls(homeDev), "T3: no session → device policy")
+        var capOnly = strict; capOnly.allowScreenCapture = false
+        check(WindowTrustControls.strictest([capOnly, loose], fallback: strict) == WindowTrustControls(allowScreenCapture: false, allowCopyOut: true),
+              "T3: capture and copy-out merge independently")
+
+        let idA = "oid-1.\(tA)", idB = "oid-2.\(tB)"
+        let acct = pols.accountPolicies(tenantOf: [idA: tA, idB: tB])
+        check(acct.aiAccess(for: idA) == .followLabels && acct.aiAccess(for: idB) == .off,
+              "T3/T4: AI tier stays per account although the window merge is strict")
+        check(!acct.rowShielded(account: idA) && acct.rowShielded(account: idB),
+              "T3/T4: row shielding stays per account (A's rows not shielded by B)")
+        check(acct.policy(for: idA) == loose && acct.policy(for: "unknown") == strict, "T3: account → own tenant policy; unknown → strict")
+    }
+}

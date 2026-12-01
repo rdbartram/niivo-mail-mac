@@ -152,8 +152,18 @@ labels with the shim, which is correct while only one session is open; give it a
 - The sidebar is an account switcher, not groups with their folders. The open account's folders follow underneath.
 - At launch the app opens the account that was open last, not the "Default" one. Default only decides which
   account the app moves to after a removal.
-- The trust policy is device-wide today (managed preferences and built-in defaults; there's no tenant-hosted policy
-  yet), so every account gets the same values. `AccountPolicies` is where per-tenant policies go once they load.
+- **Trust policy per tenant (0.3 step 3, owner decision 2026-12-01).** One signed document per tenant, same format as
+  the single device document, keyed by tenant id: managed prefs `tenantPolicyDocuments` = { "<tid>": { "document",
+  "signature" } } or the file pair `trust-policy.<tid>.json` + `.sig` next to config.json. Keys only from a **forced**
+  `tenantPolicyPinnedKeysByTenant` = { "<tid>": ["keyId:base64"] }; a keyed document must name its tenant
+  (`wrongTenant` otherwise); anti-rollback per tenant (`trust.policy.maxVersion.<tid>`). The **home tenant** (forced
+  `tenantPolicyTenantId`, else the persisted one, else the earliest-added account's, else the first account opened;
+  persisted in the trust state store) keeps the legacy single document and its anti-rollback counter unchanged: no
+  migration. **Behaviour change:** an account of any other tenant without its own document now gets the shipped strict
+  default (`byodDefault`), and the device's forced MDM keys only tighten it (they no longer relax it or switch it to
+  the managed profile). A rejected document falls back to the defaults, never to something looser. The focused
+  session's tenant policy drives the UI; enforcement uses each account's own tenant policy; window capture and
+  window-level copy-out are strictest across the open sessions (A4); the app lock stays global (device document).
 - `config.json` shared and delegated mailboxes belong to the configured tenant's account only.
 - People, Tasks and Presence are reconfigured (their caches cleared) when the account changes. The label policy
   settings (`PurviewPolicy`) are reset, and the label engine is emptied until the new tenant's tree loads.

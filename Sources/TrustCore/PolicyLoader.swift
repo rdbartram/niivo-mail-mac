@@ -134,6 +134,7 @@ public struct PolicySourceReport: Sendable, Equatable {
 public struct LoadedPolicy: Sendable {
     public var policy: TrustPolicy
     public var sources: [PolicySourceReport]
+    public init(policy: TrustPolicy, sources: [PolicySourceReport]) { self.policy = policy; self.sources = sources }
 }
 
 public struct PolicyLoader: Sendable {
