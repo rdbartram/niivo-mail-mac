@@ -163,7 +163,7 @@ struct ConversationCard: View {
     @ViewBuilder private func expanded(_ st: ReaderState?, _ p: ContentPolicy) -> some View {
         let m = message
         let mail = app.mail
-        let allowCopy = p.allowCopy && app.trust.effectivePolicy.allowCopyOut
+        let allowCopy = p.allowCopy && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut
         VStack(alignment: .leading, spacing: 0) {
             if let h = p.headerMarking {
                 HeaderMarking(text: h, color: p.label.map { Color(hex: $0.hexColor, fallback: .red) }).padding(.horizontal, 18).padding(.top, 8)
@@ -262,8 +262,8 @@ struct ConversationBody: View {
                 }
                 MailWebView(html: MailHTML.document(html + Self.sentinel, noSelect: !allowCopy, dark: colorScheme == .dark, brand: app.theme.brand),
                             allowRemote: mail.remoteAllowed(for: reader), allowCopy: allowCopy,
-                            allowPrint: p.allowPrint && app.trust.effectivePolicy.allowPrint,
-                            allowExport: p.allowExport && app.trust.effectivePolicy.allowCopyOut,
+                            allowPrint: p.allowPrint && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowPrint,
+                            allowExport: p.allowExport && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut,
                             onKey: { e in MailKeys.handle(e, mail: mail) },
                             onPrint: { ReaderPrint.print(reader, app: app) },
                             onHeight: { h in hub.heights[id] = h })

@@ -219,9 +219,10 @@ private func s2Body(_ path: String, _ signature: String) -> String {
               && !purview.contains("var accountTenant: String?\n"),
               "app: PurviewPolicy.accountTenant is the focused session's, never stored")
         let sw = s2Body("CompliantCalendar/AppModel.swift", "func switchAccount(")
-        let endAt = sw.range(of: "sessions.endAll(reason: .switchAccount)")?.lowerBound, authAt = sw.range(of: "try Auth(config:")?.lowerBound
-        check(endAt != nil && authAt != nil && endAt! < authAt! && sw.contains("await goLive(session, config: config)"),
-              "app: switchAccount ends A's session before B's Auth exists and re-runs goLive for B")
+        let relAt = sw.range(of: "await releaseFocusedUI(.switchAccount)")?.lowerBound, authAt = sw.range(of: "try Auth(config:")?.lowerBound
+        check(relAt != nil && authAt != nil && relAt! < authAt! && sw.contains("await goLive(session, config: config)")
+              && sw.contains("if sessions.isOpen(id) { await focusAccount(id); return }"),
+              "app (step 3): switchAccount releases A's UI before B's Auth exists, focuses an open session, else opens B and runs goLive")
         check(s2Source("CompliantCalendar/AccountSession.swift").contains("auth.claims = st.claims"),
               "app: the session's episode is the one its Auth applies to token requests")
     }
@@ -288,13 +289,13 @@ private func s2Body(_ path: String, _ signature: String) -> String {
               && drop.contains("KnowledgeHub.shared.reset()") && !drop.contains("default:"),
               "AppModel.dropSessionContent maps every step to its hub reset (no default case)")
         for (fn, trig) in [("func suspendForLock(", ".lock"), ("func signOut(", ".signOut"),
-                           ("func tearDownSessionForWipe(", ".wipe"), ("func switchAccount(", ".switchAccount")] {
+                           ("func tearDownSessionForWipe(", ".wipe")] {
             check(s2Body(app, fn).contains("dropSessionContent(\(trig))"), "\(fn)…) runs the session teardown (\(trig))")
         }
         check(s2Body(app, "func signOut(").contains("sessions.end(") && s2Body(app, "func tearDownSessionForWipe(").contains("sessions.end(")
-              && s2Body(app, "func switchAccount(").contains("sessions.endAll(reason: .switchAccount)")
-              && s2Body(app, "func suspendForLock(").contains("session?.suspend()"),
-              "sign-out / wipe / switch end the session in the hub; lock suspends it")
+              && s2Body("CompliantCalendar/AccountSessionsLive.swift", "    func releaseFocusedUI(").contains("dropSessionContent(trigger)")
+              && s2Body(app, "func suspendForLock(").contains("sessions.suspendAll()"),
+              "sign-out / wipe end the session in the hub; a focus change drops the UI teardown; lock suspends every session")
         // A context-panel load that finishes after the lock is dropped, never cached or shown.
         let loads = ContextPanelLoads()
         let late = ContextPanelLoaded(recipients: [], people: [], promises: [], promiseSources: [:])
@@ -657,8 +658,9 @@ private struct HubStubService: Equatable { let tenant: String; let scope: LabelS
               && s2Body("CompliantCalendar/MailModel.swift", "func detachSession(").contains("sessionlessSync = nil; sessionlessStore = nil")
               && s2Body("CompliantCalendar/MailModel.swift", "func startLive(").components(separatedBy: "guard stillAttached(session)").count >= 4,
               "MailModel: the session is observed and detached explicitly; startLive re-checks it after every await")
-        check(mail.contains("guard let self, self.session === owner else { return }"),
-              "MailModel: a sync event of the previous session's engine is dropped")
+        check(mail.contains("Task { @MainActor in owner?.deliverMail(change) }")
+              && s2Body("CompliantCalendar/MailModel.swift", "func deliver(").contains("guard session === from, from.state.ended == nil else { return }"),
+              "MailModel (step 3): a live engine reports through its session; an event of another session never lands here")
         check(start.contains("guard bindSessionHubs() != nil else { return }"), "app: Mail starts only with its session's hubs bound")
     }
 }

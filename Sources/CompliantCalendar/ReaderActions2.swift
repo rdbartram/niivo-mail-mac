@@ -459,7 +459,7 @@ struct ReaderMoreItems: View {
     @Environment(AppModel.self) private var app
     var reader: ReaderState
     var body: some View {
-        let p = reader.policy, trust = app.trust.effectivePolicy
+        let p = reader.policy, trust = app.trust.effectivePolicy(forAccount: reader.accountId)
         let printWhy = ReaderGates.print(p, devicePrint: trust.allowPrint)
         let sourceWhy = ReaderGates.source(p)
         let inJunk = ReaderJunk.junkFolder(app, reader.mailbox).map { $0.id == reader.header.folderId } ?? false

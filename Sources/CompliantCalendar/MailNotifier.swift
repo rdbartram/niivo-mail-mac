@@ -3,23 +3,47 @@ import AppKit
 import UserNotifications
 import CalendarCore
 import MailCore
+import AccountSessions
 
 /// Desktop notifications for new mail (opt-in) and the Dock badge. Fed by MailModel's sync changes; text always comes
 /// from `MailNotificationText` (policy first), bursts become one summary, the initial sync and backfill never notify
-/// (`MailArrivalTracker`). Only the message id goes into the notification payload. Clicks arrive via AlertCenter
-/// (the one UNUserNotificationCenter delegate).
+/// (`MailArrivalTracker`). Only the account and message id go into the notification payload. Clicks arrive via
+/// AlertCenter (the one UNUserNotificationCenter delegate).
+///
+/// MULTI-ACCOUNT-PLAN step 3: one notifier per account session (`AccountSession.notifier`), fed by that account's mail
+/// engine whether or not it has focus; every notification carries its account (identifier, payload, subtitle) and is
+/// redacted by that account's own label engine and policy (A3). Counts are summed across accounts (`MailBadge`).
+/// `shared` is the focused session's (fixtures / no session: a sessionless one).
 @MainActor @Observable
 final class MailNotifier {
-    static let shared = MailNotifier()
+    static let sessionless = MailNotifier(accountId: nil)
+    /// The focused session's notifier (the Settings section and VIP lookup act on it).
+    static var shared: MailNotifier { AppLifecycle.shared.model?.session?.notifier ?? sessionless }
 
+    /// What a notifier reads of its account: the focused MailModel, or a headless session.
+    struct Source {
+        var store: MailStore
+        var settings: MailSettings
+        var mailboxes: [String]
+        var sync: MailSync?
+        var policy: (MailMessage, String) -> ContentPolicy
+        /// TODAY-HOOK: the triage engine (focused MailModel only; a background account notifies without it).
+        weak var mail: MailModel?
+    }
+
+    let accountId: String?
     @ObservationIgnored private var tracker = MailArrivalTracker()
     @ObservationIgnored private var armed = false
     @ObservationIgnored private var recentSingles: [Date] = []
     @ObservationIgnored private var posted: [String] = []
     @ObservationIgnored private var badgeTask: Task<Void, Never>?
-    @ObservationIgnored private weak var mail: MailModel?
-    /// LIFECYCLE-HOOK: unread Inbox count (Dock badge + menu bar), observable for the menu bar label.
+    @ObservationIgnored private var source: Source?
+    /// LIFECYCLE-HOOK: this account's unread Inbox count (summed into `MailBadge` for the Dock + menu bar).
     private(set) var unreadCount = 0
+    /// Account name shown as the notification subtitle once more than one account is signed in (installed by AppModel).
+    @ObservationIgnored var accountTitle: (() -> String?)?
+
+    init(accountId: String?) { self.accountId = accountId }
     /// LIFECYCLE-HOOK: the organisation feature's VIP list (VIPStore conforms to `MailVIPLookup`). nil -> the
     /// "VIPs only" filter is off and its switch is hidden.
     @ObservationIgnored var vipLookup: MailVIPLookup?
@@ -41,20 +65,33 @@ final class MailNotifier {
     }
 
     func settings(_ mail: MailModel) -> MailNotificationSettings { mail.settings.notifications ?? MailNotificationSettings() }
+    private func settings(_ src: Source) -> MailNotificationSettings { src.settings.notifications ?? MailNotificationSettings() }
+
+    static func source(_ mail: MailModel) -> Source? {
+        guard let store = mail.store else { return nil }
+        return Source(store: store, settings: mail.settings, mailboxes: mail.mailboxes, sync: mail.sync,
+                      policy: { [engine = mail.compliance] m, mb in MailContentPolicy.policy(for: m, mailbox: mb, engine: engine) }, mail: mail)
+    }
 
     /// End of MailModel.afterOpen: the first pass is done, so everything now in the store is "seen".
-    func arm(_ mail: MailModel) {
-        self.mail = mail
+    func arm(_ mail: MailModel) { if let s = Self.source(mail) { arm(s) } }
+
+    /// The first pass of this account is done (focused MailModel or headless open): everything in the store is "seen".
+    /// Re-arming on a focus change keeps the watermark (no flood, nothing lost).
+    func arm(_ src: Source) {
+        let wasArmed = armed
+        source = src
         AttachmentController.shared.start()   // sweeps leftover temp files from a previous run
-        guard let store = mail.store else { return }
+        let store = src.store
+        guard !wasArmed else { updateBadge(); return }
         tracker = MailArrivalTracker()
         let now = Date()
-        for mb in mail.mailboxes {
+        for mb in src.mailboxes {
             guard let inbox = try? store.folder(wellKnown: .inbox, mailbox: mb) else { continue }   // seeded on first sighting
             tracker.seed(mailbox: mb, newest: (try? store.messages(folderId: inbox.id, limit: 1))?.first?.received, now: now)
         }
         // LIFECYCLE-HOOK: extra notifying folders keep their own watermark (key "mailbox<US>folder").
-        for fid in settings(mail).folderIds {
+        for fid in settings(src).folderIds {
             guard let f = (try? store.folder(id: fid)) ?? nil else { continue }
             tracker.seed(mailbox: Self.folderKey(f.mailbox, fid), newest: (try? store.messages(folderId: fid, limit: 1))?.first?.received, now: now)
         }
@@ -64,10 +101,15 @@ final class MailNotifier {
     }
 
     func handle(_ change: MailChange, mail: MailModel) {
-        self.mail = mail
+        guard let s = Self.source(mail) else { return }
+        handle(change, source: s)
+    }
+
+    func handle(_ change: MailChange, source src: Source) {
+        source = src
         switch change {
         case .messages(let ids):
-            if armed { evaluate(ids, mail: mail) }
+            if armed { evaluate(ids, src: src) }
             scheduleBadge()
         case .folders: scheduleBadge()
         default: break
@@ -77,11 +119,12 @@ final class MailNotifier {
     /// Lock / wipe / sign-out: forget everything, clear the badge and the notifications we posted.
     func reset() {
         armed = false
+        source = nil
         tracker = MailArrivalTracker()
         recentSingles = []
-        badgeTask?.cancel()
-        NSApp?.dockTile.badgeLabel = nil
+        badgeTask?.cancel(); badgeTask = nil
         unreadCount = 0
+        MailBadge.shared.set(accountId, count: 0, dock: false)
         if Self.systemEnabled, !posted.isEmpty {
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: posted)
         }
@@ -90,13 +133,14 @@ final class MailNotifier {
 
     /// Settings changed: re-seed (no flood of what arrived while it was off), ask for permission, refresh the badge.
     func settingsChanged(_ s: MailNotificationSettings) {
-        guard let mail else { return }
+        guard var src = source else { return }
+        src.settings.notifications = s
         if s.enabled, Self.systemEnabled {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { ok, _ in
                 FileHandle.standardError.write(Data("[MailNotify] authorisation: \(ok)\n".utf8))
             }
         }
-        if armed { arm(mail) }
+        if armed { armed = false; arm(src) }
         updateBadge(s)
     }
 
@@ -104,9 +148,10 @@ final class MailNotifier {
 
     static func folderKey(_ mailbox: String, _ folderId: String) -> String { "\(mailbox)\u{1F}\(folderId)" }
 
-    private func evaluate(_ ids: [String], mail: MailModel) {
-        let s = settings(mail)
-        guard s.enabled, let store = mail.store else { return }
+    private func evaluate(_ ids: [String], src: Source) {
+        let s = settings(src)
+        guard s.enabled else { return }
+        let store = src.store
         var inbox: [String: Bool] = [:]
         // Tracker key: the mailbox for its Inbox, "mailbox<US>folder" for an extra folder (own watermark).
         var cands: [(message: MailMessage, mailbox: String)] = []
@@ -131,7 +176,7 @@ final class MailNotifier {
         }
         guard !new.isEmpty, Self.systemEnabled else { return }
         // TODAY-HOOK: calm notifications. The triage engine is refreshed first, so the new conversation has a state.
-        if s.needsYouOnly, mail.ai.usesConversationTriage, let engine = mail.ai.inbox.engine {
+        if s.needsYouOnly, let mail = src.mail, mail.ai.usesConversationTriage, let engine = mail.ai.inbox.engine {
             let vip = vipLookup
             Task { @MainActor [weak self, weak mail] in
                 let cids = new.map(\.message.conversationId)
@@ -147,24 +192,32 @@ final class MailNotifier {
                     }
                     return out
                 }.value
-                guard let self, let mail else { return }
+                guard let self, mail != nil else { return }
                 let keep = new.filter { c in
                     let fromVIP = vip.map { v in [c.message.from?.address, c.message.sender?.address].compactMap { $0?.lowercased() }.contains { v.contains($0) } } ?? false
                     return TodayNotificationFilter.allows(decision: ds[c.message.conversationId], fromVIP: fromVIP, triageActive: true)
                 }
                 FileHandle.standardError.write(Data("[MailNotify] needsYouOnly arrivals=\(new.count) kept=\(keep.count)\n".utf8))
-                if !keep.isEmpty { self.post(keep, mail: mail) }
+                if !keep.isEmpty { self.post(keep, src: src) }
             }
             return
         }
-        post(new, mail: mail)
+        post(new, src: src)
     }
 
-    private func post(_ new: [(message: MailMessage, mailbox: String)], mail: MailModel) {
+    /// This account's session is locked (app lock, or its own session lock): nothing from the message.
+    private var locked: Bool {
+        guard let m = AppLifecycle.shared.model else { return false }
+        return m.trust.isLocked || m.trust.isWiped || m.sessions.lockReason(accountId) != nil
+            || (accountId == nil && m.trust.hidesContent)
+    }
+
+    private func post(_ new: [(message: MailMessage, mailbox: String)], src: Source) {
         let now = Date()
         recentSingles.removeAll { now.timeIntervalSince($0) >= MailNotificationPlanner.window }
         let title: (String) -> String? = { $0 == "me" ? nil : MailboxDisplay.title($0) }
-        let s = settings(mail)   // PLATFORM02-HOOK: sounds
+        let s = settings(src)   // PLATFORM02-HOOK: sounds
+        let account = accountId
         let vip = vipLookup
         let isVIP: (MailMessage) -> Bool = { m in
             vip.map { v in [m.from?.address, m.sender?.address].compactMap { $0?.lowercased() }.contains { v.contains($0) } } ?? false
@@ -174,37 +227,43 @@ final class MailNotifier {
         case .singles:
             let items = new.sorted { $0.message.received < $1.message.received }
             recentSingles.append(contentsOf: items.map { _ in now })
-            let sync = mail.sync
+            let sync = src.sync, policy = src.policy
             // LIFECYCLE-HOOK: locked -> nothing from the message, no body fetch, no actions.
-            if AppLifecycle.shared.model?.trust.hidesContent ?? false {
+            if locked {
                 for (m, mb) in items {
-                    deliver(MailNotificationText.locked(mailboxTitle: title(mb)), id: "mail:\(m.id)", info: ["mailMessageId": m.id],
+                    deliver(MailNotificationText.locked(mailboxTitle: title(mb)),
+                            id: AccountNotificationPayload.identifier(account: account, messageId: m.id),
+                            info: AccountNotificationPayload.info(account: account, messageId: m.id),
                             sound: MailNotificationSounds.sound(settings: s, folderId: m.folderId, fromVIP: false, context: .locked))
                 }
                 return
             }
-            Task { @MainActor [weak self, weak mail] in
+            Task { @MainActor [weak self] in
                 for (m, mb) in items {
-                    guard let self, let mail else { return }
+                    guard let self, !self.locked, self.source != nil else { return }
                     var h = m
                     var confirmed = false
                     // Re-read label + private flag from the full message (as the reader does) before any detail shows;
                     // labelled-looking headers skip the call, they are generic anyway.
-                    if !MailNotificationText.isRestricted(m, policy: mail.policy(for: m, mailbox: mb)),
+                    if !MailNotificationText.isRestricted(m, policy: policy(m, mb)),
                        let full = try? await sync?.fetchBody(id: m.id) {
                         h.adoptLabel(of: full); h.isPrivate = full.isPrivate
                         confirmed = true
                     }
-                    let t = MailNotificationText.compose(h, policy: mail.policy(for: h, mailbox: mb), mailboxTitle: title(mb), confirmed: confirmed)
+                    let t = MailNotificationText.compose(h, policy: policy(h, mb), mailboxTitle: title(mb), confirmed: confirmed)
                     let snd = MailNotificationSounds.sound(settings: s, folderId: m.folderId, fromVIP: !t.restricted && isVIP(h),
                                                            context: t.restricted ? .restricted : .single)
-                    self.deliver(t, id: "mail:\(m.id)", info: ["mailMessageId": m.id], category: Self.messageCategory, sound: snd)
+                    self.deliver(t, id: AccountNotificationPayload.identifier(account: account, messageId: m.id),
+                                 info: AccountNotificationPayload.info(account: account, messageId: m.id),
+                                 category: Self.messageCategory, sound: snd)
                 }
             }
         case .summary(let n):
             let t = MailNotificationText.summary(count: n, mailboxTitles: new.compactMap { title($0.mailbox) })
-            let folder = new.first.flatMap { try? mail.store?.folder(wellKnown: .inbox, mailbox: $0.mailbox) }??.id
-            deliver(t, id: "mail-summary:\(UUID().uuidString)", info: folder.map { ["mailFolderId": $0] } ?? [:],
+            let folder = new.first.flatMap { try? src.store.folder(wellKnown: .inbox, mailbox: $0.mailbox) }?.id
+            var info = folder.map { ["mailFolderId": $0] } ?? [:]
+            if let account { info[AccountNotificationPayload.accountKey] = account }
+            deliver(t, id: "mail-summary:\(UUID().uuidString)", info: info,
                     sound: MailNotificationSounds.summarySound(settings: s, folderIds: new.map(\.message.folderId)))
         }
     }
@@ -214,7 +273,10 @@ final class MailNotifier {
         let c = UNMutableNotificationContent()
         if let category { c.categoryIdentifier = category }   // LIFECYCLE-HOOK: singles only; summaries have no actions
         c.title = t.title
-        if !t.subtitle.isEmpty { c.subtitle = t.subtitle }
+        // Step 3: the account name as subtitle (plan §3 "Colour"), once more than one account is signed in.
+        let acct = accountTitle?()
+        let sub = [acct, t.subtitle.isEmpty ? nil : t.subtitle].compactMap { $0 }.joined(separator: " · ")
+        if !sub.isEmpty { c.subtitle = sub }
         c.body = t.body
         // PLATFORM02-HOOK: only through the notification itself, so Focus decides (no own playback, no time-sensitive level).
         switch sound {
@@ -223,7 +285,7 @@ final class MailNotifier {
         default: c.sound = sound.systemName.map { UNNotificationSound(named: UNNotificationSoundName($0)) } ?? .default
         }
         c.userInfo = info
-        c.threadIdentifier = t.restricted ? "mail-restricted" : "mail"
+        c.threadIdentifier = (t.restricted ? "mail-restricted" : "mail") + (accountId.map { "." + AccountStoreNaming.safeName($0) } ?? "")
         posted.append(id)
         if posted.count > 200 { posted.removeFirst(posted.count - 200) }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil)) { err in
@@ -232,8 +294,10 @@ final class MailNotifier {
     }
 
     /// Click on a mail notification (from AlertCenter).
-    func open(messageId: String?, folderId: String?, app: AppModel?) {
+    static func open(messageId: String?, folderId: String?, account: String?, app: AppModel?) async {
         guard let app else { return }
+        // Step 3: a notification of a non-focused account focuses that account first (its own session, its policy).
+        if let account, account != app.session?.accountId, app.sessions.isOpen(account) { await app.focusAccount(account) }
         // LIFECYCLE-HOOK: ensureMainWindow recreates the main window when it was closed (menu bar mode).
         if let messageId { app.openMailMessage(messageId, raise: false); AppLifecycle.shared.ensureMainWindow(); return }
         if let folderId {
@@ -244,8 +308,27 @@ final class MailNotifier {
     }
 
     /// LIFECYCLE-HOOK: a notification action (from AlertCenter). Nothing while locked / wiped.
-    func perform(action: String, messageId: String, app: AppModel?) {
-        guard let app, !app.trust.hidesContent else { return }
+    static func perform(action: String, messageId: String, account: String?, app: AppModel?) async {
+        guard let app, !app.trust.isLocked, !app.trust.isWiped, app.sessions.lockReason(account) == nil else { return }
+        // Step 3: Archive / Mark as Read on a non-focused account act in that account's own engine; Reply focuses it.
+        if let account, account != app.session?.accountId, let s = app.sessions.session(account) {
+            if action == "mail.reply" { await app.focusAccount(account) }
+            else {
+                guard let store = s.mailStore, let sync = s.mailSync,
+                      let m = try? store.message(id: messageId, includeBody: false) else { return }
+                switch action {
+                case "mail.archive":
+                    let mb = store.mailbox(forFolder: m.folderId)
+                    guard let arch = try? store.folder(wellKnown: .archive, mailbox: mb), arch.id != m.folderId else { return }
+                    try? await sync.perform(.move(toFolderId: arch.id), on: messageId)
+                case "mail.markRead":
+                    if !m.isRead { try? await sync.perform(.markRead(true), on: messageId) }
+                default: break
+                }
+                s.notifier.scheduleBadge()
+                return
+            }
+        }
         let mail = app.mail
         guard mail.started, let store = mail.store, let m = try? store.message(id: messageId, includeBody: false) else {
             if action == "mail.reply" { AppLifecycle.shared.ensureMainWindow() }
@@ -265,12 +348,12 @@ final class MailNotifier {
             else { mail.toast(MailToast(text: L("Close the open message to reply"), symbol: "arrowshape.turn.up.left")) }
         default: break
         }
-        scheduleBadge()
+        MailNotifier.shared.scheduleBadge()
     }
 
     // MARK: Dock badge
 
-    private func scheduleBadge() {
+    func scheduleBadge() {
         guard badgeTask == nil else { return }
         badgeTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
@@ -280,16 +363,35 @@ final class MailNotifier {
     }
 
     private func updateBadge(_ override: MailNotificationSettings? = nil) {
-        guard let mail, let store = mail.store else { NSApp?.dockTile.badgeLabel = nil; unreadCount = 0; return }
-        let s = override ?? settings(mail)
-        guard s.dockBadge || s.menuBarCount else { NSApp?.dockTile.badgeLabel = nil; unreadCount = 0; return }
+        guard let src = source else { unreadCount = 0; MailBadge.shared.set(accountId, count: 0, dock: false); return }
+        let s = override ?? settings(src)
+        guard s.dockBadge || s.menuBarCount else { unreadCount = 0; MailBadge.shared.set(accountId, count: 0, dock: false); return }
         var n = 0
         for mb in s.mailboxes {
-            if let f = try? store.folder(wellKnown: .inbox, mailbox: mb) { n += (try? store.unreadCount(folderId: f.id)) ?? 0 }
+            if let f = try? src.store.folder(wellKnown: .inbox, mailbox: mb) { n += (try? src.store.unreadCount(folderId: f.id)) ?? 0 }
         }
-        if unreadCount != n { unreadCount = n }   // LIFECYCLE-HOOK: menu bar count
-        NSApp?.dockTile.badgeLabel = s.dockBadge && n > 0 ? (n > 9_999 ? "9999+" : "\(n)") : nil
+        if unreadCount != n { unreadCount = n }
+        MailBadge.shared.set(accountId, count: n, dock: s.dockBadge)   // LIFECYCLE-HOOK: summed across accounts
     }
+}
+
+/// Dock badge + menu-bar count across every signed-in account (plan §4: counts summed, `AccountBadge.total`).
+@MainActor @Observable
+final class MailBadge {
+    static let shared = MailBadge()
+    private(set) var counts: [String: Int] = [:]
+    @ObservationIgnored private var dock: [String: Bool] = [:]
+    var total: Int { AccountBadge.total(counts) }
+
+    func set(_ account: String?, count: Int, dock d: Bool) {
+        let k = account ?? "sessionless"
+        if counts[k] != count { counts[k] = count }
+        dock[k] = d
+        let n = AccountBadge.total(counts.filter { dock[$0.key] == true })
+        NSApp?.dockTile.badgeLabel = n > 0 ? (n > 9_999 ? "9999+" : "\(n)") : nil
+    }
+    /// An account's session ended: its count leaves the sum.
+    func drop(_ account: String) { counts[account] = nil; dock[account] = nil; set(nil, count: counts["sessionless"] ?? 0, dock: dock["sessionless"] ?? false) }
 }
 
 /// Mail Settings → Notifications.

@@ -79,8 +79,14 @@ extension AppModel {
         trust.sessionTenants = { [weak self] in
             guard let self else { return (nil, []) }
             let focused: String?? = self.sessions.focused.map { $0.state.tenantId }
-            return (focused, self.sessions.sessions.map { $0.state.tenantId })
+            // A4: the accounts visible in a window — the focused one plus any standalone reader / composer window's.
+            let visible = VisibleAccounts.of(focused: self.sessions.focusedId,
+                                             windows: MessageWindows.shared.readers.values.map(\.accountId)
+                                                 + self.mail.windowComposers.map(\.accountId))
+            return (focused, visible.filter { self.sessions.isOpen($0) }.map { Account.tenant(fromHomeAccountId: $0) })
         }
+        trust.sessionLockOf = { [weak self] id in self?.sessions.lockReason(id) }
+        trust.focusedAccount = { [weak self] in self?.sessions.focusedId }
         trust.accountTenantsByAge = { [weak self] in
             (self?.accounts.accounts ?? []).sorted { $0.addedAt < $1.addedAt }.map(\.tenantId)
         }
@@ -91,9 +97,10 @@ extension AppModel {
         switch ev {
         case .success(let a):
             trust.enforcer.recordSuccess(account: a, tenantId: tenant, clientId: sessionClientId)
-            // Successes arrive with every Graph request: only re-evaluate when something is pending, or once a minute.
-            let due = lastEnforced.map { Date().timeIntervalSince($0) > 60 } ?? true
-            if trust.sessionLock != nil || due { enforce(account: a) }
+            // Successes arrive with every Graph request: only re-evaluate when something is pending, or once a minute
+            // (per account: one account's traffic doesn't postpone another's evaluation).
+            let due = lastEnforcedByAccount[a].map { Date().timeIntervalSince($0) > 60 } ?? true
+            if sessions.lockReason(a) != nil || due { enforce(account: a) }
         case .failure(let a, let error, let path):
             let c = trust.enforcer.recordFailure(AuthFailure(msal: error), path: path, account: a, tenantId: tenant,
                                                  clientId: sessionClientId)
@@ -108,40 +115,48 @@ extension AppModel {
     /// applies when they become active).
     func enforce(account a: String) {
         guard enforcing else { return }
-        lastEnforced = Date()
+        lastEnforced = Date(); lastEnforcedByAccount[a] = Date()
         // Step 3: the account's own tenant policy (A1), not the focused one.
         let (_, action) = trust.enforcer.evaluate(account: a, policy: trust.loadedPolicy(forAccount: a),
                                                   tombstoned: trust.wipeLayout.isTombstoned(account: a))
-        let active = a == auth?.account?.homeAccountId?.identifier
+        // Step 3: every open session is "active" (focused or not): its lock / prompt applies to it alone.
+        let active = sessions.isOpen(a) || (a == auth?.account?.homeAccountId?.identifier && session == nil)
         // AccountSessions `SessionEffect`: the one mapping the self-test also runs against the real enforcer.
         switch SessionEffect.of(action, account: a, active: active, known: trust.enforcer.knownAccounts) {
         case .wipe(let ids, let reason):
             for id in ids { wipeAccount(id, reason: reason) }   // an open session of `id` ends (.wipe) in the teardown
         case .lock(let reason):
-            enterSessionLock(reason)
+            enterSessionLock(a, reason)
         case .prompt:
-            leaveSessionLock(); AppLifecycle.shared.sessionNeedsInteraction()
+            leaveSessionLock(a); sessions.session(a)?.lifecycle.sessionNeedsInteraction()
         case .unlock:
-            leaveSessionLock()
+            leaveSessionLock(a)
         case .none:
             break
         }
     }
 
-    private func enterSessionLock(_ reason: String) {
-        guard trust.sessionLock != reason else { return }
+    /// Step 3: one account's session locks. The focused one hides the UI (as before); a background one is suspended
+    /// (stores, engines, loop and decrypted rights go). Every other session keeps running.
+    private func enterSessionLock(_ a: String, _ reason: String) {
+        guard sessions.isOpen(a), sessions.lockReason(a) != reason else { return }
+        let focused = a == sessions.focusedId
         let wasHidden = trust.hidesContent
-        trust.sessionLock = reason
-        FileHandle.standardError.write(Data("[Trust] session locked: \(reason)\n".utf8))
-        if !wasHidden { suspendForLock() }
-        trust.keyring?.lock()   // keys leave memory; reopening needs user presence again
+        sessions.lock(a, reason: reason)   // suspends that session
+        FileHandle.standardError.write(Data("[Trust] session locked (\(focused ? "focused" : "background")): \(reason)\n".utf8))
+        if focused, !wasHidden { suspendFocusedForSessionLock() }
+        // Keys leave memory only when no other session runs on them (other accounts' stores stay open).
+        if !sessions.openIds.contains(where: { sessions.lockReason($0) == nil }) { trust.keyring?.lock() }
     }
 
-    private func leaveSessionLock() {
-        guard trust.sessionLock != nil else { return }
-        trust.sessionLock = nil
+    private func leaveSessionLock(_ a: String) {
+        guard sessions.unlock(a) else { return }
         FileHandle.standardError.write(Data("[Trust] session unlocked\n".utf8))
-        if !trust.hidesContent { Task { await self.resumeAfterUnlock() } }
+        if a == sessions.focusedId {
+            if !trust.hidesContent { Task { await self.resumeAfterUnlock() } }
+        } else if let s = sessions.session(a) {
+            Task { await self.openHeadless(s) }
+        }
     }
 
     // MARK: Probes
@@ -170,23 +185,30 @@ extension AppModel {
         lastInactiveProbe = Date()
         let config = AppConfig.load()
         let active = auth.account?.homeAccountId?.identifier
-        let others = auth.cachedAccounts().compactMap { $0.homeAccountId?.identifier }.filter { $0 != active }
+        // Step 3: accounts with an open session report through it (no second Auth for them).
+        let others = auth.cachedAccounts().compactMap { $0.homeAccountId?.identifier }
+            .filter { $0 != active && !sessions.isOpen($0) }
         for id in others {
             guard let other = try? Auth(config: config, accountId: id), other.account != nil else { continue }
             wireSession(other)
             await probe(other)
         }
-        for id in Set(trust.enforcer.knownAccounts + others) where id != active { enforce(account: id) }
+        for id in Set(trust.enforcer.knownAccounts + others) where id != active && !sessions.isOpen(id) { enforce(account: id) }
     }
 
     /// TrustModel's 60 s tick: second-strike / reconnect probe while session-locked, wipe-group cadence, grace.
     func enforcementTick() async {
-        guard mode == .live, let auth, let a = auth.account?.homeAccountId?.identifier, !enforcementTickInFlight else { return }
+        guard mode == .live, !enforcementTickInFlight else { return }
         enforcementTickInFlight = true
         defer { enforcementTickInFlight = false }
-        if let l = trust.sessionLock, l != "wipedAwaitingSignIn" { await probe(auth) }
-        if trust.enforcer.isWipeGroupCheckDue(account: a, policy: trust.loadedPolicy(forAccount: a)) { _ = await checkWipeGroup(auth) }
-        enforce(account: a)
+        // Step 3: every open session (each with its own Auth and its own tenant policy), focused first.
+        let open = sessions.sessions.sorted { a, _ in a === session }
+        for s in open where s.state.ended == nil {
+            let a = s.accountId, auth = s.auth
+            if let l = sessions.lockReason(a), l != "wipedAwaitingSignIn" { await probe(auth) }
+            if trust.enforcer.isWipeGroupCheckDue(account: a, policy: trust.loadedPolicy(forAccount: a)) { _ = await checkWipeGroup(auth) }
+            enforce(account: a)
+        }
         if lastInactiveProbe.map({ Date().timeIntervalSince($0) > 6 * 3600 }) ?? true { await probeInactiveAccounts() }
     }
 
@@ -290,7 +312,10 @@ extension AppModel {
         guard !wipingAccounts.contains(id) else { return }
         wipingAccounts.insert(id)
         defer { wipingAccounts.remove(id) }
-        let isActive = id == auth?.account?.homeAccountId?.identifier || (id == Auth.activeAccountId && auth?.account == nil)
+        // Step 3: "active" = the focused account. A background open session ends on its own (the others keep running).
+        let isActive = id == sessions.focusedId || (session == nil && (id == auth?.account?.homeAccountId?.identifier
+                                                                       || (id == Auth.activeAccountId && auth?.account == nil)))
+        if !isActive, sessions.isOpen(id) { endBackgroundSession(id, reason: .wipe) }
         let title = accounts.registry.account(id)?.title ?? (isActive ? auth?.username : nil)
         FileHandle.standardError.write(Data("[Trust] wipe (\(isActive ? "active" : "inactive") account): \(reason)\n".utf8))
         if isActive { tearDownSessionForWipe() }
@@ -305,7 +330,8 @@ extension AppModel {
         accounts.forget(id)   // registry entry; if the registry is still sealed, `load` drops it later
         if isActive {
             finishWipedSession()
-            let next = accounts.accounts.first { $0.id != id && !trust.wipeLayout.isTombstoned(account: $0.id) }
+            let next = session.flatMap { accounts.registry.account($0.accountId) }
+                ?? accounts.accounts.first { $0.id != id && !trust.wipeLayout.isTombstoned(account: $0.id) }
             trust.showWipe(.init(reason: reason, at: Date(), account: title, nextAccountId: next?.id, nextAccountTitle: next?.title))
         } else if mail.started {
             mail.toast(MailToast(text: L("Your organisation removed %@'s data from this Mac", title ?? L("another account")), symbol: "trash.slash"))

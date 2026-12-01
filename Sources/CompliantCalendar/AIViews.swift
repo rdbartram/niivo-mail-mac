@@ -283,7 +283,7 @@ struct AIAnswerView: View {
             } else { Label(ai.answer?.question ?? "", systemImage: "sparkles").font(.headline) }
             if let e = ai.answer?.error { Text(e).foregroundStyle(.secondary) }
             else if let t = ai.answer?.text {
-                ScrollView { Text(t).modifier(Selectable(enabled: app.trust.effectivePolicy.allowCopyOut)).frame(maxWidth: .infinity, alignment: .leading) }
+                ScrollView { Text(t).modifier(Selectable(enabled: app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut)).frame(maxWidth: .infinity, alignment: .leading) }
                 if let srcs = ai.answer?.sources, !srcs.isEmpty {
                     HStack { Text(L("Sources:")).font(.caption); ForEach(srcs, id: \.self) { s in Button("[\(s.index)]") { ai.jump(to: s) }.buttonStyle(.link) } }
                 }

@@ -194,7 +194,7 @@ private struct UI02ThumbStrip: View {
     private var taskKey: String {
         let m = row.message, p = row.policy
         return [m.id, m.labelId ?? "-", "\(m.isPrivate)", "\(p.redactDetails)", "\(p.bodyIsProtected)", "\(p.allowCopy)",
-                "\(app.trust.effectivePolicy.allowAttachmentsDownload)", "\(ListThumbnailStore.shared.generation)"].joined(separator: "|")
+                "\(app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowAttachmentsDownload)", "\(ListThumbnailStore.shared.generation)"].joined(separator: "|")
     }
 
     var body: some View {

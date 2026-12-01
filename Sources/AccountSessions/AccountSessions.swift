@@ -200,18 +200,20 @@ public enum SessionSyncPlan {
 @MainActor
 public final class StaggeredOpener {
     private var generation = 0
+    private var runSeq = 0
     public private(set) var running = false
     public init() {}
 
     public func cancel() { generation += 1 }
 
-    /// Runs `open` for every id in order, each awaited before the next. Returns the ids that opened.
+    /// Runs `open` for every id in order, each awaited before the next. Returns the ids that opened. A new run
+    /// supersedes one still in progress (that one stops before its next open).
     @discardableResult
     public func run(_ order: [String], open: (String) async -> Bool) async -> [String] {
-        generation += 1
-        let g = generation
+        generation += 1; runSeq += 1
+        let g = generation, seq = runSeq
         running = true
-        defer { if g == generation { running = false } }
+        defer { if seq == runSeq { running = false } }
         var opened: [String] = []
         for id in order {
             guard g == generation else { break }
@@ -382,4 +384,51 @@ extension SessionHub {
         if let cur = binder.current, cur.accountId == s.state.accountId { return cur }
         return binder.rebind(accountId: s.state.accountId, make: make)
     }
+}
+
+// MARK: - Step 3: per-account items, notifications, window sharing
+
+/// Per-item trust policy (A1/A2): an item (row, reader, draft, event) uses the policy of the account that owns it,
+/// never the focused account's when they differ. Posture `.restrict` applies on top. `account` nil = an item without
+/// an owner (fixtures, the DEV token path): the focused account's, else `fallback` (the device document).
+public enum ItemPolicy {
+    public static func effective(forAccount account: String?, focused: String?, policies: TenantPolicies,
+                                 fallback: TrustPolicy, restrictForPosture: Bool) -> TrustPolicy {
+        let p: TrustPolicy
+        if let id = account ?? focused { p = policies.policy(forTenant: Account.tenant(fromHomeAccountId: id)) } else { p = fallback }
+        return restrictForPosture ? p.restrictedForPosture() : p
+    }
+}
+
+/// A4: the accounts whose content a window shows. The main window shows the focused account; a standalone reader or
+/// composer window shows its own account. Order: focused first, no duplicates, no unknown owner.
+public enum VisibleAccounts {
+    public static func of(focused: String?, windows: [String?]) -> [String] {
+        var out: [String] = []
+        for id in [focused] + windows { if let id, !out.contains(id) { out.append(id) } }
+        return out
+    }
+}
+
+/// New-mail notifications carry their account (plan §4 "Notifications: keyed by account"): the identifier and the
+/// payload, so a click or an action opens / acts in that account's session, never the focused one's.
+public enum AccountNotificationPayload {
+    public static let messageKey = "mailMessageId"
+    public static let accountKey = "mailAccountId"
+    public static func identifier(account: String?, messageId: String) -> String {
+        account.map { "mail:\(AccountStoreNaming.safeName($0)):\(messageId)" } ?? "mail:\(messageId)"
+    }
+    public static func info(account: String?, messageId: String) -> [String: String] {
+        var d = [messageKey: messageId]
+        if let account { d[accountKey] = account }
+        return d
+    }
+    public static func account(from info: [AnyHashable: Any]) -> String? { info[accountKey] as? String }
+    /// Prefix of every identifier one account posted (its notifications go when that account's session ends).
+    public static func prefix(account: String) -> String { "mail:\(AccountStoreNaming.safeName(account)):" }
+}
+
+/// Dock badge / menu-bar count across accounts: the sum of each account's unread Inbox count (plan §4).
+public enum AccountBadge {
+    public static func total(_ counts: [String: Int]) -> Int { counts.values.reduce(0) { $0 + max(0, $1) } }
 }

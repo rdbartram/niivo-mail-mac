@@ -53,7 +53,7 @@ final class VoiceLearnModel {
 
     func gate(_ mail: MailModel) -> AIGatePolicy? {
         guard let app = mail.ai.app, !app.trust.hidesContent, mail.started else { return nil }
-        let t = app.trust.effectivePolicy
+        let t = app.trust.effectivePolicy(forAccount: app.focusedAccountId)
         let allowed = t.allowedAIProviders.map { Set($0.compactMap(AIProviderID.init(rawValue:))) }
         return AIGatePolicy(engine: mail.compliance, cloudAccess: AIOrgAccess(trustRawValue: t.aiAccess.rawValue),
                             onDeviceAccess: AIOrgAccess(trustRawValue: t.effectiveOnDeviceAIAccess.rawValue),
@@ -272,7 +272,7 @@ final class VoiceLearnModel {
         guard let store = mail.store, let app = mail.ai.app, !app.trust.hidesContent else {
             importStatus = L("Sign in first: niivo needs your Sent Items."); return
         }
-        guard app.trust.effectivePolicy.allowOfflineBodies else {
+        guard app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowOfflineBodies else {
             importStatus = L("Your organisation's policy keeps mail bodies off this Mac, so a signature can't be learnt."); return
         }
         guard let sent = try? store.folder(wellKnown: .sentitems, mailbox: "me") else { importStatus = L("No Sent Items folder yet."); return }

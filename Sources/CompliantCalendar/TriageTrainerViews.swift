@@ -333,7 +333,7 @@ struct TriageTrainerMessage: View {
     }
 
     @ViewBuilder private func expanded(_ p: ContentPolicy) -> some View {
-        let allowCopy = p.allowCopy && app.trust.effectivePolicy.allowCopyOut
+        let allowCopy = p.allowCopy && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut
         VStack(alignment: .leading, spacing: 0) {
             if let h = p.headerMarking {
                 HeaderMarking(text: h, color: p.label.map { Color(hex: $0.hexColor, fallback: .red) }).padding(.horizontal, 14).padding(.top, 6)

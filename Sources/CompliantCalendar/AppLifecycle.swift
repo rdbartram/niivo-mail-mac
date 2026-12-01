@@ -264,8 +264,9 @@ final class AppLifecycle {
     var menuBarUnread: Int? {
         guard let model, !model.trust.hidesContent, model.mail.started else { return nil }
         let s = MailNotifier.shared.settings(model.mail)
-        guard s.menuBarCount, MailNotifier.shared.unreadCount > 0 else { return nil }
-        return MailNotifier.shared.unreadCount
+        let n = MailBadge.shared.total   // step 3: every signed-in account's unread Inbox count, summed
+        guard s.menuBarCount, n > 0 else { return nil }
+        return n
     }
 }
 
@@ -456,7 +457,7 @@ struct MenuBarMailSection: View {
                 HStack {
                     Text(L("Mail")).font(.headline)
                     Spacer()
-                    let n = MailNotifier.shared.unreadCount
+                    let n = MailBadge.shared.total
                     Text(n == 0 ? L("No unread mail") : L("%lld unread", n)).font(.caption).foregroundStyle(.secondary)
                     Button(L("Open Mail")) { app.section = .mail; AppLifecycle.shared.ensureMainWindow() }
                         .buttonStyle(.borderless).controlSize(.small)

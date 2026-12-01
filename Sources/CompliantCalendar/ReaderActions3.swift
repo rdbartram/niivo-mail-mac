@@ -133,7 +133,7 @@ final class ReaderPrint: NSObject, WKNavigationDelegate {
 
     static func print(_ r: ReaderState, app: AppModel) {
         let p = r.policy
-        if let why = ReaderGates.print(p, devicePrint: app.trust.effectivePolicy.allowPrint) {
+        if let why = ReaderGates.print(p, devicePrint: app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowPrint) {
             app.mail.toast(MailToast(text: why, symbol: "printer", isError: true)); NSSound.beep(); return
         }
         guard let rendered = app.mail.rendered(r) else { NSSound.beep(); return }
@@ -176,7 +176,7 @@ enum ReaderSource {
         guard ReaderGates.source(r.policy) == nil, let svc = app.mail.sync?.readerService else { NSSound.beep(); return }
         x.sourceReader = r; x.sourceTitle = r.header.subject
         x.sourceHeaders = []; x.sourceText = ""; x.sourceError = nil; x.sourceLoading = true
-        x.sourceAllowCopy = r.policy.allowCopy && app.trust.effectivePolicy.allowCopyOut
+        x.sourceAllowCopy = r.policy.allowCopy && app.trust.effectivePolicy(forAccount: r.accountId).allowCopyOut
         x.showSource = true
         let id = r.header.id, mb = r.mailbox
         Task { @MainActor in
@@ -197,7 +197,7 @@ enum ReaderSource {
     }
 
     static func saveEML(_ r: ReaderState, app: AppModel) {
-        guard ReaderGates.saveEML(r.policy, deviceCopyOut: app.trust.effectivePolicy.allowCopyOut) == nil,
+        guard ReaderGates.saveEML(r.policy, deviceCopyOut: app.trust.effectivePolicy(forAccount: r.accountId).allowCopyOut) == nil,
               let svc = app.mail.sync?.readerService else { NSSound.beep(); return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "eml") ?? .data]

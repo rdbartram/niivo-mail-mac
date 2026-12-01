@@ -125,6 +125,9 @@ public struct AccountRegistry: Codable, Sendable, Equatable {
     public private(set) var accounts: [Account]
     public private(set) var defaultAccountId: String?
     public var version: Int = 1
+    /// MULTI-ACCOUNT-PLAN step 3: the account that had focus last (launch focus = lastFocusedId ?? default). Optional,
+    /// so a registry sealed before 0.3 step 3 decodes unchanged.
+    public private(set) var lastFocusedId: String?
 
     public init(accounts: [Account] = [], defaultAccountId: String? = nil) {
         self.accounts = accounts
@@ -157,6 +160,7 @@ public struct AccountRegistry: Codable, Sendable, Equatable {
         guard let i = accounts.firstIndex(where: { $0.id == id }) else { return nil }
         let removed = accounts.remove(at: i)
         if defaultAccountId == id { defaultAccountId = accounts.first?.id }
+        if lastFocusedId == id { lastFocusedId = nil }
         return removed
     }
 
@@ -171,6 +175,14 @@ public struct AccountRegistry: Codable, Sendable, Equatable {
         guard let i = accounts.firstIndex(where: { $0.id == id }) else { return }
         accounts[i].colour = c
     }
+
+    /// Step 3: remember the focused account (only a registered one).
+    public mutating func noteFocused(_ id: String) {
+        if accounts.contains(where: { $0.id == id }) { lastFocusedId = id }
+    }
+
+    /// Launch focus: the last focused account, else the default.
+    public var launchFocusId: String? { account(lastFocusedId)?.id ?? defaultAccount?.id }
 
     public mutating func makeDefault(_ id: String) {
         if accounts.contains(where: { $0.id == id }) { defaultAccountId = id }

@@ -15,7 +15,7 @@ import MailCore
         AttachmentController.shared.closeAll()
         AttachmentPreviewStore.shared.clear()   // PREVIEW-HOOK
         ListThumbnailStore.shared.clear()   // UI02: list attachment thumbnails (memory only)
-        MailNotifier.shared.reset()
+        MailNotifier.sessionless.reset()   // step 3: an account's notifier goes with its session (suspend / end), not with focus
         ReaderTools.shared.clear()   // READER2-HOOK: invites, headers, source text (ReaderActions2.swift)
         EMLViewer.closeAll(); ReadReceiptModel.shared.clear()   // READER02-HOOK
     }
@@ -263,14 +263,14 @@ final class AttachmentController: NSObject, NSWindowDelegate {
     }
 
     static func device(_ app: AppModel) -> AttachmentDeviceRules {
-        let t = app.trust.effectivePolicy
+        let t = app.trust.effectivePolicy(forAccount: app.focusedAccountId)
         return AttachmentDeviceRules(allowDownload: t.allowAttachmentsDownload, allowCopyOut: t.allowCopyOut,
                                      allowPrint: t.allowPrint, approvedOpenIn: t.approvedOpenInBundleIds)
     }
 
     /// Approved apps that are installed: (bundle id, name, app URL).
     static func approvedApps(_ app: AppModel) -> [(id: String, name: String, url: URL)] {
-        app.trust.effectivePolicy.approvedOpenInBundleIds.compactMap { id in
+        app.trust.effectivePolicy(forAccount: app.focusedAccountId).approvedOpenInBundleIds.compactMap { id in
             guard let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
             return (id, FileManager.default.displayName(atPath: u.path).replacingOccurrences(of: ".app", with: ""), u)
         }
@@ -328,7 +328,7 @@ final class AttachmentController: NSObject, NSWindowDelegate {
                                 styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: false)
                 w.title = AttachmentFiles.safeName(a.name)
                 w.isReleasedWhenClosed = false
-                if r.policy.preventScreenCapture || !app.trust.effectivePolicy.allowScreenCapture { w.sharingType = .none }
+                if r.policy.preventScreenCapture || !app.trust.effectivePolicy(forAccount: r.accountId).allowScreenCapture { w.sharingType = .none }
                 guard let ql = QLPreviewView(frame: w.contentView?.bounds ?? .zero, style: .normal) else { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()); return }
                 ql.autoresizingMask = [.width, .height]
                 ql.previewItem = url as NSURL

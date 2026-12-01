@@ -2,11 +2,13 @@ import Foundation
 import AccountSessions
 import CalendarCore
 import MailCore
+import TrustCore
 
 // MULTI-ACCOUNT-PLAN step 2: one signed-in account's live session. Owns the account's Auth, its session state (label
 // scope, claims episode, Purview tenant), the auth reporting, the per-account lifecycle (sign-in-again state) and the
-// live-path references (calendar service / store / sync engine, mail store / sync). Still one live session at a time
-// (`AppModel.sessions`); AppModel and MailModel stay the focused account's UI models and read these through.
+// live-path references (calendar service / store / sync engine, mail store / sync, label engine, notifier).
+// Step 3: several sessions run at once (`AppModel.sessions`); AppModel and MailModel are the focused account's UI models
+// and read these through; the others run headless (AccountSessionsLive.swift).
 // Singleton buckets: AccountSessions/AccountSessions.swift.
 
 @MainActor @Observable
@@ -22,12 +24,35 @@ final class AccountSession: HubSession {
     var purviewTenant: String? { state.purviewTenant }
     var claims: ClaimsEpisode { state.claims }
 
-    // Live path. Calendar: set by AppModel (goLive / open); mail: by MailModel while attached.
+    // Step 3 (concurrent sessions): what this account's engines touch while it runs, focused or not, is its own.
+    /// Per-item licence rights of this account (MIP decrypt), read by this account's label engine only.
+    let rights = LicenceRightsStore()
+    /// This account's label engine (its tenant's label tree, filled by its own calendar sync). Never shared.
+    let compliance: CachedLabelPolicyEngine
+    /// New-mail notifications and the unread count of this account (tagged with its id).
+    let notifier: MailNotifier
+
+    // Live path. Calendar: set by AppModel (goLive / open / headless open); mail: by MailModel while attached, or by
+    // the headless open (AccountSessionsLive.swift) while not focused.
     var calendarService: (any CalendarService)?
     var calendarStore: LocalStore?
     var calendarSync: SyncEngine?
     var mailStore: MailStore?
     var mailSync: MailSync?
+    /// What MailModel needs to adopt a running mail engine on focus (no second store, no resync).
+    var mailService: GraphMailService?
+    var mailThrottle: ThrottleMonitor?
+    var mailMe: EmailAddress?
+    var mailConfigured: [String] = []
+    var mailMailboxes: [String] = ["me"]
+    var mailStatus = MailSyncStatus()
+    var mailSettings: MailSettings?
+    /// Background loop (delta, snooze wake-ups, outbox flush) while this session isn't the focused one.
+    @ObservationIgnored var backgroundLoop: Task<Void, Never>?
+    /// Where this session's mail events go (`SessionHub.route`, installed by AppModel).
+    @ObservationIgnored var route: (() -> SessionRoute)?
+    /// Background mail event (not focused): installed by AppModel (notifier, sign-in state, send failures).
+    @ObservationIgnored var onBackgroundMail: ((MailChange) -> Void)?
 
     /// Installed by `SessionHub.open`. Auth reports through `onSession`: mail-token results go to this account's
     /// lifecycle, every other result to the hub (→ the session enforcer).
@@ -52,6 +77,8 @@ final class AccountSession: HubSession {
         self.auth = auth
         state = st
         self.lifecycle = lifecycle
+        compliance = CachedLabelPolicyEngine(itemRights: rights)
+        notifier = MailNotifier(accountId: id)
         auth.claims = st.claims
         // LIFECYCLE-HOOK: this account's claims episode re-authenticates silently with this account's Auth; a failure
         // surfaces on this account's mail status. Silent only; the prompt comes from "Sign in again".
@@ -63,15 +90,35 @@ final class AccountSession: HubSession {
             unresolved: { [weak lifecycle] claims in Task { @MainActor in await lifecycle?.claimsUnresolved(claims) } })
     }
 
+    /// Every mail event of this account's engine, focused or not: the focused MailModel when it shows this session,
+    /// this session's background handler otherwise; dropped once the session ended or while it is locked.
+    func deliverMail(_ change: MailChange) {
+        if case .status(let s) = change { mailStatus = s }
+        switch route?() ?? .dropped {
+        case .focused: lifecycle.mail?.deliver(change, from: self)
+        case .background: onBackgroundMail?(change)
+        case .dropped: break
+        }
+    }
+
+    var isHeadlessLive: Bool { mailSync != nil && lifecycle.mail == nil }
+
+    /// Lock (app lock or this account's session lock): stores, engines, decrypted rights go; the session stays open.
     func suspend() {
+        backgroundLoop?.cancel(); backgroundLoop = nil
         calendarSync = nil; calendarStore = nil
-        mailSync = nil; mailStore = nil
+        mailSync = nil; mailStore = nil; mailService = nil; mailThrottle = nil
+        rights.removeAll()
+        notifier.reset()
     }
 
     func end(_ reason: SessionEndReason) {
         suspend()
         calendarService = nil
+        mailMe = nil
+        compliance.update(labels: [], synced: false)
         lifecycle.reset()
+        route = nil; onBackgroundMail = nil
     }
 }
 
