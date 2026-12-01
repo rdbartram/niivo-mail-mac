@@ -181,7 +181,7 @@ public struct MailSettings: Codable, Sendable, Hashable {
     public var internalDomains: Set<String> = []
     /// New-mail notifications + Dock badge (nil = never configured = off). Optional so older payloads still decode.
     public var notifications: MailNotificationSettings?
-    /// Senders whose remote images always load (lower-cased addresses). Never honoured for labelled mail.
+    /// Senders whose remote images always load (lower-cased addresses). Honoured only where `RemoteImageRule` allows (never protected mail).
     public var remoteImageSenders: [String]?
     /// Additional mailboxes (shared / delegated / other user) the user added with "Add mailbox…", in sidebar order.
     /// Optional (like the next three) so settings sealed before these existed still decode — a missing key on a

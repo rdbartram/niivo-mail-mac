@@ -328,7 +328,7 @@ final class MailModel {
     // MARK: Reader, composer, UI flags
 
     private(set) var reader: ReaderState?
-    /// Messages whose remote images the user allowed this session (never honoured for labelled mail).
+    /// Messages whose remote images the user allowed this session (honoured only where `RemoteImageRule` allows).
     private(set) var imagesAllowed: Set<String> = []
     /// Step 3: every composer this model presents belongs to the attached session's account (its policy, A2).
     var composer: ComposerState? { didSet { if let c = composer { adoptAccount(c) } } }
@@ -1092,9 +1092,11 @@ final class MailModel {
         reader?.policy = reprotected(r)
     }
 
-    /// Remote content only for unlabelled mail, only after the user asked, only for this message.
+    /// Remote content only after the user asked (this message or an allow-listed sender) and only where
+    /// `RemoteImageRule` allows: not protected, not an unknown label, not redacted.
     func remoteAllowed(for r: ReaderState) -> Bool {
-        (imagesAllowed.contains(r.header.id) || senderImagesAllowed(r)) && r.policy.labelState == .unlabeled
+        RemoteImageRule.mayLoad(r.policy, userAllowedMessage: imagesAllowed.contains(r.header.id),
+                                senderAllowListed: senderImagesAllowed(r))
     }
 
     func allowImages() {
@@ -1104,8 +1106,8 @@ final class MailModel {
 
     /// THREAD-HOOK: per message (conversation cards); same rule as the reader's.
     func allowImages(for r: ReaderState) {
-        guard r.policy.labelState == .unlabeled else {
-            toast(MailToast(text: L("Remote images stay blocked for labelled mail"), symbol: "photo.badge.exclamationmark"))
+        if let b = RemoteImageRule.block(r.policy) {
+            toast(MailToast(text: remoteImagesBlockedText(b), symbol: "photo.badge.exclamationmark"))
             return
         }
         imagesAllowed.insert(r.header.id)

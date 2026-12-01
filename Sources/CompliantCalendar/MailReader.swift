@@ -209,7 +209,7 @@ struct ReaderActions: View {
                     }
                 }
                 .disabled(m.from == nil || reader.mailbox != "me")
-                Button(L("Load Remote Images")) { mail.allowImages(for: reader) }.disabled(reader.policy.labelState != .unlabeled)   // THREAD-HOOK: per message
+                Button(L("Load Remote Images")) { mail.allowImages(for: reader) }.disabled(!RemoteImageRule.allows(reader.policy))   // THREAD-HOOK: per message
                 Toggle(L("Always Load Remote Images From This Sender"), isOn: Binding(   // READER-HOOK
                     get: { mail.senderImagesAllowed(reader) }, set: { mail.setAlwaysLoadImages($0, for: reader) }))
                     .disabled(!mail.canAlwaysLoadImages(reader))
@@ -328,7 +328,7 @@ struct ReaderBody: View {
                 let id = reader.header.id
                 let original = ReaderColours.shared.showsOriginal(id)
                 VStack(spacing: 0) {
-                    if r.blocked > 0 && !mail.remoteAllowed(for: reader) { RemoteBar(count: r.blocked, labelled: p.labelState != .unlabeled, reader: reader) }
+                    if r.blocked > 0 && !mail.remoteAllowed(for: reader) { RemoteBar(count: r.blocked, block: RemoteImageRule.block(p), reader: reader) }
                     if scheme == .dark && (original || ReaderAppearance.setsOwnColours(html)) { OriginalColoursBar(messageId: id, original: original) }
                     MailWebView(html: MailHTML.document(html, noSelect: !allowCopy, original: original, dark: scheme == .dark, brand: app.theme.brand),
                                 allowRemote: mail.remoteAllowed(for: reader), allowCopy: allowCopy,
@@ -408,18 +408,19 @@ struct OriginalColoursBar: View {
 struct RemoteBar: View {
     @Environment(AppModel.self) private var app
     var count: Int
-    var labelled: Bool
+    /// Why the rule keeps them blocked even on request (nil → the user may load them).
+    var block: RemoteImageRule.Block?
     var reader: ReaderState?
     var body: some View {
         HStack(spacing: 8) {
             NSymbol("photo.badge.exclamationmark").foregroundStyle(.secondary)
             Text(L("%lld remote images blocked", count))
-            if labelled { Text(L("· stays blocked for labelled mail")).foregroundStyle(.secondary) }
+            if let b = block { Text(MailModel.remoteImagesBlockedSuffix(b)).foregroundStyle(.secondary) }
             Spacer()
-            if !labelled { Button(L("Load Images")) { if let r = reader { app.mail.allowImages(for: r) } else { app.mail.allowImages() } }.help(L("This message only (⇧I)")) }   // THREAD-HOOK: per message
-            if !labelled, let r = reader, app.mail.canAlwaysLoadImages(r) {
+            if block == nil { Button(L("Load Images")) { if let r = reader { app.mail.allowImages(for: r) } else { app.mail.allowImages() } }.help(L("This message only (⇧I)")) }   // THREAD-HOOK: per message
+            if block == nil, let r = reader, app.mail.canAlwaysLoadImages(r) {
                 Button(L("Always From This Sender")) { app.mail.setAlwaysLoadImages(true, for: r) }
-                    .help(L("Remote images from %@ always load (never for labelled mail)", r.header.from?.address ?? L("this sender")))
+                    .help(L("Remote images from %@ always load (never for protected mail)", r.header.from?.address ?? L("this sender")))
             }
         }
         .font(.caption).padding(.horizontal, 18).padding(.vertical, 6)

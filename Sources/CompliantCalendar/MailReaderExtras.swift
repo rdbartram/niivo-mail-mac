@@ -168,20 +168,38 @@ struct SMIMEBadge: View {
 // MARK: - Remote images per sender + reveal
 
 extension MailModel {
-    /// "Always load remote images from this sender": unlabelled mail only, persisted (sealed) in the mail settings.
+    /// "Always load remote images from this sender": wherever `RemoteImageRule` allows, persisted (sealed) in the mail settings.
     func senderImagesAllowed(_ r: ReaderState) -> Bool {
-        guard r.policy.labelState == .unlabeled, let a = r.header.from?.address.lowercased(), !a.isEmpty else { return false }
+        guard RemoteImageRule.allows(r.policy), let a = r.header.from?.address.lowercased(), !a.isEmpty else { return false }
         return settings.remoteImageSenders?.contains(a) == true
     }
 
+    /// Toast when the user asks for remote images the rule keeps blocked; says why.
+    func remoteImagesBlockedText(_ b: RemoteImageRule.Block) -> String {
+        switch b {
+        case .protected: L("Remote images stay blocked for protected mail")
+        case .unknownLabel: L("Remote images stay blocked for mail with an unknown label")
+        case .redacted: L("Remote images stay blocked for restricted mail")
+        }
+    }
+
+    /// Short suffix for the remote-images bar.
+    static func remoteImagesBlockedSuffix(_ b: RemoteImageRule.Block) -> String {
+        switch b {
+        case .protected: L("· stays blocked for protected mail")
+        case .unknownLabel: L("· stays blocked for mail with an unknown label")
+        case .redacted: L("· stays blocked for restricted mail")
+        }
+    }
+
     func canAlwaysLoadImages(_ r: ReaderState) -> Bool {
-        r.policy.labelState == .unlabeled && !r.policy.redactDetails && !(r.header.from?.address ?? "").isEmpty
+        RemoteImageRule.allows(r.policy) && !(r.header.from?.address ?? "").isEmpty
     }
 
     func setAlwaysLoadImages(_ on: Bool, for r: ReaderState) {
         guard let a = r.header.from?.address.lowercased(), !a.isEmpty else { return }
-        guard !on || r.policy.labelState == .unlabeled else {
-            toast(MailToast(text: L("Remote images stay blocked for labelled mail"), symbol: "photo.badge.exclamationmark"))
+        if on, let b = RemoteImageRule.block(r.policy) {
+            toast(MailToast(text: remoteImagesBlockedText(b), symbol: "photo.badge.exclamationmark"))
             return
         }
         Task {

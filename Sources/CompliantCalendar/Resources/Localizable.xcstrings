@@ -42491,24 +42491,24 @@
         }
       }
     },
-    "Remote images from %@ always load (never for labelled mail)": {
+    "Remote images from %@ always load (never for protected mail)": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Externe Bilder von %@ werden immer geladen (nie bei Mails mit Vertraulichkeitsbezeichnung)"
+            "value": "Externe Bilder von %@ werden immer geladen (nie bei geschützten Nachrichten)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les images distantes de %@ sont toujours chargées (jamais pour les messages étiquetés)"
+            "value": "Les images distantes de %@ se chargent toujours (jamais pour les messages protégés)"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le immagini remote di %@ vengono sempre caricate (mai per i messaggi con etichetta)"
+            "value": "Le immagini remote da %@ vengono sempre caricate (mai per i messaggi protetti)"
           }
         }
       }
@@ -42557,24 +42557,68 @@
         }
       }
     },
-    "Remote images stay blocked for labelled mail": {
+    "Remote images stay blocked for mail with an unknown label": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Externe Bilder bleiben bei Nachrichten mit Vertraulichkeitsbezeichnung blockiert"
+            "value": "Externe Bilder bleiben bei Nachrichten mit unbekannter Vertraulichkeitsbezeichnung blockiert"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les images distantes restent bloquées pour les messages étiquetés"
+            "value": "Les images distantes restent bloquées pour les messages avec une étiquette inconnue"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le immagini remote restano bloccate per i messaggi etichettati"
+            "value": "Le immagini remote restano bloccate per i messaggi con un’etichetta sconosciuta"
+          }
+        }
+      }
+    },
+    "Remote images stay blocked for protected mail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Externe Bilder bleiben bei geschützten Nachrichten blockiert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les images distantes restent bloquées pour les messages protégés"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le immagini remote restano bloccate per i messaggi protetti"
+          }
+        }
+      }
+    },
+    "Remote images stay blocked for restricted mail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Externe Bilder bleiben bei eingeschränkten Nachrichten blockiert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les images distantes restent bloquées pour les messages restreints"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le immagini remote restano bloccate per i messaggi con restrizioni"
           }
         }
       }
@@ -63797,24 +63841,68 @@
         }
       }
     },
-    "· stays blocked for labelled mail": {
+    "· stays blocked for mail with an unknown label": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "· bleibt bei Nachrichten mit Vertraulichkeitsbezeichnung blockiert"
+            "value": "· bleibt bei unbekannter Vertraulichkeitsbezeichnung blockiert"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "· reste bloqué pour les messages étiquetés"
+            "value": "· reste bloqué pour les messages avec une étiquette inconnue"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "· resta bloccato per i messaggi etichettati"
+            "value": "· resta bloccato per i messaggi con un’etichetta sconosciuta"
+          }
+        }
+      }
+    },
+    "· stays blocked for protected mail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· bleibt bei geschützten Nachrichten blockiert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· reste bloqué pour les messages protégés"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· resta bloccato per i messaggi protetti"
+          }
+        }
+      }
+    },
+    "· stays blocked for restricted mail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· bleibt bei eingeschränkten Nachrichten blockiert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· reste bloqué pour les messages restreints"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· resta bloccato per i messaggi con restrizioni"
           }
         }
       }
