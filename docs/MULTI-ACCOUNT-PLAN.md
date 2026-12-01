@@ -274,8 +274,8 @@ focused account until step 1 removes its readers.
    trust policy, per region; rows of an account that blocks capture are shielded per row); private-redacted, protected
    or unknown-label bodies show "Open in Its Account" instead of decrypting; keys: ↑ / ↓ / ↩ in the list, the rest via
    the Mail menu commands;
-   (v) reply / forward / snooze / categorise from All Inboxes ask to open the message in its account (step 5 brings the
-   From / forward gate); (w) paging and search are local-cache only (no server `loadOlder` / `$search`), no
+   (v) snooze / categorise from All Inboxes ask to open the message in its account (reply / reply all / forward work
+   there since step 5, below); (w) paging and search are local-cache only (no server `loadOlder` / `$search`), no
    conversation grouping, no Ask / group hits; all-accounts searches aren't remembered in any account's store
    (suggestions still list the focused account's recents); (x) no `MailSearchScope.allAccounts` case: the all-accounts
    scope is implied by the All Inboxes selection (a new case in the persisted, `CaseIterable` scope would show in
@@ -285,6 +285,47 @@ focused account until step 1 removes its readers.
 5. **From across accounts + forward gate:** Verdict as reason codes + arguments (localised in the app, no English in
    MailCore), `fromChoices(sessions:)`, ComposerState ids, grouped picker, block banner, confirm sheet, header chip.
    Tests T6, T7.
+   **Done 2026-12-01 (`feat/0.3-from-picker`).** Rule: a draft is saved and sent through **its** account's session only
+   (MailSync = store + Graph service, label engine, Purview stamp tenant); the original's checks (rights, protection,
+   the gate) through the source account's session; neither falls back to focus. Core (MailCore, tested):
+   `CrossAccountForward.evaluate` returns `.allow` / `.confirm(ForwardGateReason)` / `.block(ForwardGateReason)` —
+   `ForwardGateCode` (encrypted, labelUnresolved, protectedLabel, sourceCopyOutBlocked, attachmentsBlocked,
+   policyUnavailable, labelledLeavesTenant, leavesTenant) + args (account titles, label names); no English in MailCore,
+   the app's `ForwardGateText` localises every code. Fail direction: an unsynced source tree, a `tenantUnknown`
+   provenance or an unloaded policy blocks; A's / B's `ForwardPolicy` (copy-out, attachments) only tighten.
+   `CrossAccountForward.gate` adds the confirm sheet for allowed cross-tenant content (`leavesTenant`) and
+   `acceptanceKey` (source, sending, verdict: one acceptance per pair). `CrossAccountCompose.swift`: `FromChoices.build`
+   (`FromChoice` keyed by (account, identity), one group per open account, own identities only, self-send first,
+   signed-in fallback), `FromDefault.pick` (reply / forward → the source account: mailbox identity, addressed alias,
+   primary; new → focused, or in All Inboxes the registry default), `FromSwitchPlan` (move, cross-account wire,
+   label kept only within one tenant, otherwise removed + required unless the target publishes no labels; floor only
+   within the original's tenant), `DraftMove.move` (fresh `DraftSession` saved in the new account, then the old draft
+   deleted; a failed save deletes nothing), `CrossAccountDraft.wire` (cross-account reply / forward → a new message,
+   never createReply of an id the sending mailbox doesn't have — T2's same-id hazard) and `.quote` (history quoted
+   locally, header labels supplied localised by the app). App (`ComposeAccounts.swift`): `MailModel.composeRoute`
+   (focused → this model, others → `SessionHub.rowSession`; nil → no save / send), `ComposerState.sourceAccountId` /
+   `pendingFrom` / `needsNewLabel` / `crossAccount` / `stampTenant`; `chooseFrom` → same account in place, another
+   account through the gate (block → banner, Send refused; warning → confirm sheet), the move runs in the composer's
+   `serialSave` chain with the gate re-checked inside, history fetched and a forward's attachments copied through the
+   source session; send re-checks the gate, needs a new label when one was removed, queues on the draft account's
+   MailSync (undo reaches the same engine, `pendingSendSyncs`); grouped `ComposerFromMenu` (both header variants),
+   `ComposerGateBanner`, `forwardGateSheet`, `ComposerAccountChip` ("Sending from …" with >1 account); All Inboxes
+   reply / reply all / forward (keys, menu and reader buttons) open in the row's account with its From. A4: the
+   visible set adds every open draft's account and its original's. Lock / sign-out / wipe / removal of an account
+   closes its drafts (`dropComposers`, toast; the last autosave stays on its server). Tests: T6, T7 and the step-5
+   cases in `CoreSelfTest/Accounts05Tests.swift` (two real MailSync engines with recording services: saved in B /
+   deleted from A, failed move deletes nothing, send through B only; l10n + source checks); `AccountsTests` §6 moved
+   to codes. Deviations: (aa) the gate also covers reopened drafts (their stored copy stands in for the original) and
+   asks once for unlabelled cross-tenant content (`leavesTenant`), beyond A7's "allowed"; (ab) a blocked or unaccepted
+   From stays *pending* — the draft keeps saving in its current account, nothing of it reaches the target; (ac) a
+   draft of a non-focused account gets no Purview policy-SDK default / mandatory / justification (those settings are
+   the focused tenant's), only its own tree's label gate; AI, OneDrive grants, voice learning and the Purview audit
+   commit run only for focused drafts; its "Show original" isn't offered (the original reader path is the focused
+   account's); (ad) cross-account history is quoted locally from the source body (inline `cid:` images of the
+   original don't carry over); turning "omit history" on after the move doesn't remove it; (ae) the forward's
+   attachments are copied as files (item / reference attachments are skipped); (af) the send-time "Sending from …" undo
+   toast of a background account comes from MailModel (its engine's events go to its background handler, deviation p).
+   Open: live verification with two real tenants (CLICK-THROUGH-0.3 §Accounts 4).
 6. **Sidebar groups, Settings, delegate subsection, agent router, AIContextScope at every builder, ⌘⌥1…9.**
    Tests T5, T11.
 7. **Docs:** ACCOUNTS.md §8 (phase 1b + deviation), BACKLOG §4, CLICK-THROUGH-0.3 "Accounts".
