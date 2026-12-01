@@ -269,7 +269,7 @@ struct ComposerPresentation: ViewModifier {
     var brand: Bool
     func body(content: Content) -> some View {
         if brand { content.modifier(ComposerRouting()).modifier(ExtraComposerOpener()) }   // COMPOSE2-HOOK
-        else { content.sheet(item: Bindable(app.mail).composer) { c in ContextPanelSplit(host: .composerSheet) { ComposerView(composer: c) }.frame(minWidth: 640, idealWidth: 720, minHeight: 600, idealHeight: 680) }.modifier(ExtraComposerOpener()) }   // CONTEXT-HOOK: trailing column ≥ 860 pt
+        else { content.sheet(item: Bindable(app.mail).composer) { c in ContextPanelSplit(host: .composerSheet) { ComposerView(composer: c) }.frame(minWidth: 640, idealWidth: 720 + (A11yPrefs.shared.prefs.contextPanel ? MailChrome.shared.contextWidth : 0), minHeight: 600, idealHeight: 680) }.modifier(ExtraComposerOpener()) }   // CONTEXT-HOOK: trailing column ≥ 860 pt (ideal 720 + panel, so it opens wide enough)
     }
 }
 

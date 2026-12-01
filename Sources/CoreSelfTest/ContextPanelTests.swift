@@ -258,6 +258,79 @@ func runContextPanelTests() async {
         check(snap.logLine(ms: 3) == "[Context] related=6 people=3 promises=0 files=3 hidden=1 ms=3", "log line: counts only")
     }
 
+    // 15. Refresh (plan §4): a StoryHub generation tick / label sync re-gates the rows already shown, without the
+    // expensive load; the merged panel policy (→ MailModel.screenPolicy) follows the downgrade.
+    do {
+        @MainActor final class Counter { var n = 0 }
+        @MainActor final class Box { var m: [String: MailMessage] = [:] }
+        let e2 = CachedLabelPolicyEngine(labels: L, synced: true)   // own engine: this test re-syncs labels
+        let box = Box()
+        let general = mk("g-mem", subject: "Aurora notes GENSUBJ", from: "dan@contoso.example", fromName: "Dan", day: 2, label: L[1].id,
+                         att: [("Notes.pdf", 10, false)])
+        let pSrc = mk("p-src", conv: "conv-p", subject: "PSRCSUBJ", from: "dan@contoso.example", day: 2.1, label: L[1].id)
+        for m in [seed, general, pSrc] { box.m[m.id] = m }
+        let promise = Promise(id: "pR", kind: .promised, conversationId: "conv-seed", sourceMessageId: "p-src", mailbox: "me",
+                              text: "Send notes PRTEXT", counterpartName: nil, counterpartAddress: nil, due: nil, createdAt: base)
+        let loads = ContextPanelLoads()
+        let calls = Counter()
+        let parts = ContextPanelLoaded(recipients: [], people: [], promises: [promise],
+                                       promiseSources: ["p-src": ContextSource(message: pSrc, mailbox: "me")])
+        // The injected loader stands in for PeopleHistory / promises / attachments; it suspends, so a second refresh
+        // (a generation tick restarting `.task(id:)`) arrives while it runs.
+        let slowLoad: @Sendable @MainActor () async -> ContextPanelLoaded? = {
+            calls.n += 1
+            try? await Task.sleep(for: .milliseconds(30))
+            return parts
+        }
+        func refresh() async -> ContextPanelSnapshot? {
+            let key = ContextPanelKeys.load(mode: .reader, id: seed.id, recipients: [], openPromises: 1)
+            guard let p = await loads.parts(key, load: slowLoad) else { return nil }
+            let rel = [box.m["g-mem"]!].map { ContextSource(message: $0, mailbox: "me") }
+            return ContextPanelBuilder.build(p.input(mode: .reader, seed: ContextSource(message: seed, mailbox: "me"), related: rel,
+                                                     relatedSize: 2, relatedNote: nil, fresh: { box.m[$0] },
+                                                     policy: { MailContentPolicy.policy(for: $0, mailbox: $1, engine: e2) }, now: base))
+        }
+        let first = Task { @MainActor in await refresh() }
+        let s1b = await refresh()   // same seed, while the other refresh's load is still running
+        let s1 = await first.value
+        check(calls.n == 1 && loads.started == 1, "refresh: a tick during the load joins it (one expensive load)")
+        let row1 = s1?.related.first { $0.messageId == "g-mem" }
+        check(row1?.display == .full && s1?.policy.watermark == nil && s1?.policy.preventScreenCapture == false
+              && s1?.promises.first?.text == "Send notes PRTEXT" && s1b?.related.count == 1,
+              "refresh: General member full, panel policy open")
+        // A shown member and the promise source are relabelled Highly Confidential (sync); the seed is unchanged.
+        box.m["g-mem"]?.labelId = L[3].id; box.m["p-src"]?.labelId = L[3].id
+        let s2 = await refresh()
+        let row2 = s2?.related.first { $0.messageId == "g-mem" }
+        check(calls.n == 1 && loads.started == 1, "refresh: a generation tick alone never re-runs the expensive load")
+        check(row2?.display == .metadata(.captureProtected) && row2?.subject == nil && row2?.sender == nil,
+              "refresh: relabelled member downgrades full → metadata without a new load")
+        // ContentPolicy.merged carries preventScreenCapture, not the watermark text (CalendarCore), so the panel policy
+        // shows the downgrade as capture protection.
+        check(s2?.policy.preventScreenCapture == true && s1?.policy.preventScreenCapture == false,
+              "refresh: panel policy picks up preventScreenCapture from the downgraded member")
+        check(s2?.promises.first?.text == nil && !(s2?.files.contains { $0.name == "Notes.pdf" } ?? true),
+              "refresh: promise text and file names go with the downgrade")
+        // Label policy sync: same message label, the label itself gains a watermark.
+        box.m["g-mem"]?.labelId = L[1].id; box.m["p-src"]?.labelId = L[1].id
+        let back = await refresh()
+        check(back?.related.first?.display == .full && back?.policy.preventScreenCapture == false, "refresh: back to General → full, capture off")
+        var synced = L; synced[1].watermarkText = "GENERAL WM"
+        let gBefore = ContextPanelKeys.gate(generation: 1, relatedLoadedAt: 1, seedLabel: nil, labels: L, policySynced: true)
+        let gAfter = ContextPanelKeys.gate(generation: 1, relatedLoadedAt: 1, seedLabel: nil, labels: synced, policySynced: true)
+        check(gBefore != gAfter, "refresh: a label gaining a watermark changes the gate key (same label count)")
+        e2.update(labels: synced, synced: true)
+        let s3 = await refresh()
+        check(s3?.related.first?.display == .metadata(.captureProtected) && s3?.related.first?.subject == nil && calls.n == 1,
+              "refresh: label policy sync re-gates the shown row, no new load")
+        // Lock: nothing kept; the next refresh loads again.
+        loads.reset()
+        _ = await refresh()
+        check(calls.n == 2 && loads.started == 2, "refresh: reset() drops the cached load")
+        let k1 = ContextPanelKeys.load(mode: .reader, id: "x", recipients: [], openPromises: 0)
+        check(k1.hasPrefix("reader|x|"), "refresh: load key keeps the reader|id| prefix (isShowingRelated)")
+    }
+
     // 14. l10n: new keys are in the catalog with DE / FR / IT (the full check is L10n02Tests).
     do {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
