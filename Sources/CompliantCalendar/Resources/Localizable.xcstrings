@@ -33903,6 +33903,28 @@
         }
       }
     },
+    "No visible message in this loop.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine sichtbare Nachricht in diesem Vorgang."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun message visible dans ce suivi."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun messaggio visibile in questa pratica."
+          }
+        }
+      }
+    },
     "No visible people.": {
       "localizations": {
         "de": {
@@ -58111,6 +58133,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "In attesa di sincronizzazione"
+          }
+        }
+      }
+    },
+    "Wake now": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt zurückholen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réactiver maintenant"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riattiva ora"
           }
         }
       }

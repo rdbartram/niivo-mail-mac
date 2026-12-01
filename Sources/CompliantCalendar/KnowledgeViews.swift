@@ -98,21 +98,21 @@ final class KnowledgeHub {
     func open(person address: String, mail: MailModel, openWindow: OpenWindowAction) {
         page = nil; revision += 1
         PeopleSurfaceModel.shared.select(address: address)
-        DeskModel.shared.present(.people) { openWindow(id: "knowledge") }   // DESK-HOOK: the People tile when the Desk shows
+        DeskModel.shared.present(.people) { WindowFront.shared.open("knowledge", openWindow) }   // DESK-HOOK: the People tile when the Desk shows
     }
 
     /// PEOPLE2-HOOK: the People destination (menu / toolbar), without a person picked.
     func openDirectory(openWindow: OpenWindowAction) {
         page = nil; revision += 1
         PeopleSurfaceModel.shared.reloadToken += 1
-        DeskModel.shared.present(.people) { openWindow(id: "knowledge") }   // DESK-HOOK: the People tile when the Desk shows
+        DeskModel.shared.present(.people) { WindowFront.shared.open("knowledge", openWindow) }   // DESK-HOOK: the People tile when the Desk shows
     }
 
     func open(matter: KnowledgeMatter, person: String, openWindow: OpenWindowAction) {
         // PEOPLE2-HOOK: the surface's side column / actions follow the matter's person (key = first address).
         if PeopleSurfaceModel.shared.selected != person.lowercased() { PeopleSurfaceModel.shared.select(address: person) }
         page = .matter(person: person, matter: matter.id); revision += 1
-        DeskModel.shared.present(.people) { openWindow(id: "knowledge") }   // DESK-HOOK: the People tile when the Desk shows
+        DeskModel.shared.present(.people) { WindowFront.shared.open("knowledge", openWindow) }   // DESK-HOOK: the People tile when the Desk shows
     }
 
     func correct(_ role: KnowledgeRole, address: String, isRole: Bool, mail: MailModel) {
@@ -259,7 +259,12 @@ struct KnowledgePageRoot: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         SecondaryWindow(captureBlocked: app.mail.screenPolicy.preventScreenCapture || PeopleSurfaceModel.shared.preventCapture) {
-            PeopleSurfaceView()
+            // The header keeps the traffic lights clear of the directory column (they sat on top of "Directory" and
+            // its count: the window's content runs under the transparent title bar).
+            VStack(spacing: 0) {
+                WindowHeader(eyebrow: L("People"), title: PeopleSurfaceModel.shared.page?.person.name ?? L("Directory")) { EmptyView() }
+                PeopleSurfaceView()
+            }
         }
         .frame(minWidth: 1000, minHeight: 600)
     }

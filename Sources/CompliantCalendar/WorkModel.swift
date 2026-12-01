@@ -72,7 +72,7 @@ final class WorkModel {
 
     /// Open a surface: its Desk tile when the Desk shows, otherwise its window.
     func present(_ s: DeskSurface, openWindow: OpenWindowAction?) {
-        DeskModel.shared.present(s) { openWindow?(id: s == .when ? "when" : "deep") }
+        DeskModel.shared.present(s) { if let openWindow { WindowFront.shared.open(s == .when ? "when" : "deep", openWindow) } }
     }
 
     /// The current account's engine (nil while locked / not started).

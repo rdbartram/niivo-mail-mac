@@ -53,12 +53,15 @@ public struct LoopSummary: Sendable, Hashable, Identifiable {
     public var created: Date
     /// From the newest member conversation's direction (metadata): my message last → them, theirs → me.
     public var waitingOn: LoopWaitingOn
+    /// Open but snoozed until this date (nil: not snoozed). Compare with the current time; a past date means awake.
+    public var snoozedUntil: Date?
     public init(id: String, title: String?, state: LoopState, due: Date?, confirmed: Bool, conversationCount: Int,
                 confirmedCount: Int, people: [String], organisations: [String], lastActivity: Date?, created: Date,
-                waitingOn: LoopWaitingOn = .none) {
+                waitingOn: LoopWaitingOn = .none, snoozedUntil: Date? = nil) {
         self.id = id; self.title = title; self.state = state; self.due = due; self.confirmed = confirmed
         self.conversationCount = conversationCount; self.confirmedCount = confirmedCount; self.people = people
         self.organisations = organisations; self.lastActivity = lastActivity; self.created = created; self.waitingOn = waitingOn
+        self.snoozedUntil = snoozedUntil
     }
     /// The People surface's stand-in initialiser (stubs and tests): a free-form state string.
     public init(id: String, title: String?, state: String, due: Date? = nil, waitingOn: LoopWaitingOn = .none) {
@@ -67,6 +70,7 @@ public struct LoopSummary: Sendable, Hashable, Identifiable {
                   organisations: [], lastActivity: nil, created: .distantPast, waitingOn: waitingOn)
     }
     public var isOpen: Bool { state == .open }
+    public func isSnoozed(at now: Date = Date()) -> Bool { state == .open && (snoozedUntil.map { $0 > now } ?? false) }
 }
 
 /// Why a loop is proposed for a conversation (content-free structure; the UI formats it).

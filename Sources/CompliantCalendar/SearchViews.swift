@@ -155,7 +155,7 @@ struct SearchCommands: Commands {
                 // TODAY-HOOK: ⌘⇧F in Today starts Flow; elsewhere it opens the search window.
                 if let app = AppLifecycle.shared.model, app.section == .mail, TodayModel.shared.isActive(app.mail) {
                     TodayModel.shared.startFlow(app.mail)
-                } else { openWindow(id: "search") }
+                } else { WindowFront.shared.open("search", openWindow) }
             }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
         }

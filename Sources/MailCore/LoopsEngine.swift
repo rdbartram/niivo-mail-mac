@@ -65,6 +65,8 @@ public final class LoopsEngine: @unchecked Sendable, LoopSource {
         var suggested: Bool
         /// Keyed hashes of the anchors this loop was seeded from / merged with (seed suppression only).
         var anchors: [String]
+        /// Snoozed (still open) until this date. Optional, so rows written before snooze existed still decode.
+        var snoozedUntil: Date? = nil
     }
     struct Member: Codable, Hashable { var loop: String; var conv: String; var origin: LoopOrigin; var at: Date }
     struct Negative: Codable, Hashable { var loop: String; var conv: String; var at: Date }
@@ -287,7 +289,8 @@ public final class LoopsEngine: @unchecked Sendable, LoopSource {
         return LoopSummary(id: d.id, title: resolvedTitle(d, members: members, tier: .user), state: d.state, due: d.due,
                            confirmed: !d.suggested, conversationCount: members.count, confirmedCount: confirmed,
                            people: people.sorted(), organisations: orgs.sorted(),
-                           lastActivity: convs.compactMap { i.last[$0] }.max(), created: d.created, waitingOn: waiting)
+                           lastActivity: convs.compactMap { i.last[$0] }.max(), created: d.created, waitingOn: waiting,
+                           snoozedUntil: d.state == .open ? d.snoozedUntil : nil)
     }
 
     private func summaries(includeSuggested: Bool, where pred: (LoopSummary) -> Bool = { _ in true }) -> [LoopSummary] {
@@ -503,8 +506,27 @@ public final class LoopsEngine: @unchecked Sendable, LoopSource {
         }
     }
 
+    /// Done / archived / reopened. Any state change ends a snooze (a reopened loop shows straight away).
     public func setState(_ loopId: String, _ s: LoopState, now: Date = Date()) {
-        edit { r, ops in touch(&r, &ops, loopId, now: now) { $0.state = s } }
+        edit { r, ops in touch(&r, &ops, loopId, now: now) { $0.state = s; $0.snoozedUntil = nil } }
+    }
+
+    /// "Dismiss" a suggested loop: it is archived, never deleted, so its anchors keep the seed pass from proposing it
+    /// again. A loop the user already confirmed is left alone (archive it explicitly instead).
+    public func dismissSuggestion(_ loopId: String, now: Date = Date()) {
+        edit { r, ops in
+            guard let d = r.defs[loopId], d.suggested else { return }
+            touch(&r, &ops, loopId, now: now) { $0.state = .archived; $0.snoozedUntil = nil }
+        }
+    }
+
+    /// Snooze an open loop until `until` (nil: wake it now). It stays open; surfaces that hide snoozed loops compare
+    /// `LoopSummary.snoozedUntil` with the current time.
+    public func snooze(_ loopId: String, until: Date?, now: Date = Date()) {
+        edit { r, ops in
+            guard let d = r.defs[loopId], d.state == .open else { return }
+            touch(&r, &ops, loopId, now: now) { $0.snoozedUntil = until.flatMap { $0 > now ? $0 : nil } }
+        }
     }
 
     public func setDue(_ loopId: String, _ due: Date?, now: Date = Date()) {

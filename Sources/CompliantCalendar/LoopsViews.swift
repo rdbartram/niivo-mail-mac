@@ -87,7 +87,7 @@ final class LoopsModel {
 
     func open(_ loopId: String, mail: MailModel, openWindow: OpenWindowAction) {
         pageId = loopId; page = nil
-        DeskModel.shared.present(.loops) { openWindow(id: "loop") }   // DESK-HOOK: the Loops tile when the Desk shows
+        DeskModel.shared.present(.loops) { WindowFront.shared.open("loop", openWindow) }   // DESK-HOOK: the Loops tile when the Desk shows
         Task { await refresh(mail, heavy: true); await loadPage(loopId, mail: mail) }
     }
 
@@ -103,11 +103,13 @@ final class LoopsModel {
     }
 
     /// Runs an edit off the main thread, then refreshes chips and the page.
-    func edit(_ mail: MailModel, _ body: @escaping @Sendable (LoopsEngine) -> Void) {
+    func edit(_ mail: MailModel, _ body: @escaping @Sendable (LoopsEngine) -> Void, then done: (@MainActor () -> Void)? = nil) {
         guard let l = engine(mail) else { return }
         Task { @MainActor in
             await Task.detached(priority: .userInitiated) { body(l) }.value
             await refresh(mail, force: true)
+            if let p = pageId { await loadPage(p, mail: mail) }   // an open loop page follows edits made elsewhere
+            done?()
         }
     }
 }
@@ -201,6 +203,7 @@ struct LoopPage: View {
                     NChip(s.state == .open ? L("Open (to do)") : L(s.state.rawValue.capitalized), tone: s.state == .open ? .ink : .muted)
                     Spacer()
                     if let due = s.due { MonoLabel(L("due %@", A11yPrefs.shared.regional.template(due, "EEEdMMM")), size: NV.Size.labelSm) }
+                    if s.isSnoozed(), let u = s.snoozedUntil { MonoLabel(L("Snoozed until %@", A11yPrefs.shared.regional.template(u, "EEEdMMM")), size: NV.Size.labelSm) }
                 }
                 HStack(spacing: 8) {
                     TextField(L("Loop title"), text: $model.renameDraft)
@@ -208,12 +211,25 @@ struct LoopPage: View {
                         .onSubmit { let t = m.renameDraft; m.edit(mail) { $0.rename(id, to: t) } }
                         .accessibilityLabel(L("Loop title"))
                 }
-                HStack(spacing: 6) {
-                    if !s.confirmed { NButton(L("Accept suggestion"), kind: .primary) { m.edit(mail) { $0.acceptSuggestion(id) } } }
-                    if s.state != .done { NButton(L("Mark done"), kind: .ghost) { m.edit(mail) { $0.setState(id, .done) } } }
-                    if s.state != .open { NButton(L("Reopen"), kind: .ghost) { m.edit(mail) { $0.setState(id, .open) } } }
-                    if s.state != .archived { NButton(L("Archive"), kind: .quiet) { m.edit(mail) { $0.setState(id, .archived) } } }
-                    if s.state == .open { LoopScheduleButton(loopId: id) }   // WHEN-HOOK: "Schedule" → When for this loop
+                // Wraps (DE / FR / IT labels are longer than the 520 pt minimum allows on one line).
+                let reload: @MainActor @Sendable () -> Void = { PeopleSurfaceModel.shared.reloadToken += 1 }   // the People page lists this loop too
+                NWrap(spacing: 6, lineSpacing: 6) {
+                    if !s.confirmed { NButton(L("Accept suggestion"), kind: .primary) { m.edit(mail, { $0.acceptSuggestion(id) }, then: reload) }.fixedSize() }
+                    if !s.confirmed && s.state == .open { NButton(L("Dismiss"), kind: .quiet) { m.edit(mail, { $0.dismissSuggestion(id) }, then: reload) }.fixedSize() }
+                    if s.state != .done { NButton(L("Mark done"), kind: .ghost) { m.edit(mail, { $0.setState(id, .done) }, then: reload) }.fixedSize() }
+                    if s.state != .open { NButton(L("Reopen"), kind: .ghost) { m.edit(mail, { $0.setState(id, .open) }, then: reload) }.fixedSize() }
+                    if s.state != .archived { NButton(L("Archive"), kind: .quiet) { m.edit(mail, { $0.setState(id, .archived) }, then: reload) }.fixedSize() }
+                    if s.isSnoozed() {
+                        NButton(L("Wake now"), kind: .quiet) { m.edit(mail, { $0.snooze(id, until: nil) }, then: reload) }.fixedSize()
+                    } else if s.state == .open {
+                        Menu {
+                            ForEach(PeopleSurfaceModel.snoozeChoices(), id: \.date) { c in
+                                Button(c.title) { m.edit(mail, { $0.snooze(id, until: c.date) }, then: reload) }
+                            }
+                        } label: { Text(L("Snooze…")) }
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    }
+                    if s.state == .open { LoopScheduleButton(loopId: id).fixedSize() }   // WHEN-HOOK: "Schedule" → When for this loop
                 }
                 LoopWorkSection(loopId: id)   // WHEN-HOOK / DEEP-HOOK: work items + suggestions (WhenDeepViews.swift)
                 NSectionHeader(L("People"))

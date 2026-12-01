@@ -66,6 +66,7 @@ enum AppEntry {
         await model.startMailIfNeeded()
         let mail = model.mail
         try await waitFor("mail rows") { !mail.visibleRows.isEmpty }
+        if CommandLine.arguments.contains("--people-only") { try await peopleShots(model, dir: dir); return }
 
         // Reader: a labelled, watermarked message if the fixtures have one, else any labelled one.
         let rows = mail.visibleRows
@@ -267,6 +268,50 @@ enum AppEntry {
         try IconRender.glyphSheet(outDir: dir)
         try await IconRender.run(outDir: dir.appendingPathComponent("icon", isDirectory: true))
         print("theme-preview: wrote PNGs to \(dir.path)")
+    }
+
+    /// `--theme-preview <dir> --people-only`: the People surface, contact card, loop page and context panel at the
+    /// default, small and Desk-tile sizes (fixtures only), for layout review in each language (`-AppleLanguages`).
+    private static func peopleShots(_ model: AppModel, dir: URL) async throws {
+        let mail = model.mail, skin = model.skin
+        func shot<V: View>(_ name: String, _ size: CGSize, _ v: V) async throws {
+            let root = v.environment(model).skinned(skin).background(skin.ground).frame(width: size.width, height: size.height)
+            try await capture(root, size: size, dark: false, to: dir.appendingPathComponent("\(name).png"))
+        }
+        let m = PeopleSurfaceModel.shared
+        await m.refresh(model)
+        if let best = m.directory.people.max(by: { $0.open.count < $1.open.count }) { m.select(address: best.address) }
+        await m.refresh(model)
+        // Fixture store only: give the shown person loops in each row state (long title, snoozed, due) to lay out.
+        if m.page?.loops.isEmpty ?? false, let l = LoopsModel.shared.engine(mail), let convs = m.page?.person.conversations.sorted(), convs.count >= 3 {
+            l.createLoop(title: "Rahmenvertrag 2027 Verlängerung, Nachtrag zur Preisanpassung und Rückfragen der Rechtsabteilung", conversations: [convs[0]])
+            let b = l.createLoop(title: "Board pack Q4", conversations: [convs[1]], due: Date().addingTimeInterval(3 * 86_400))
+            let c = l.createLoop(title: "Offsite logistics", conversations: [convs[2]])
+            l.snooze(c, until: Date().addingTimeInterval(2 * 86_400))
+            _ = b
+            await m.refresh(model)
+        }
+        print("people-preview: loops wired=\(m.loopSource != nil) people=\(m.directory.people.count) page loops=\(m.page?.loops.count ?? -1)")
+        try await shot("people-1000x600", CGSize(width: 1000, height: 600), KnowledgePageRoot())
+        try await shot("people-1280x800", CGSize(width: 1280, height: 800), KnowledgePageRoot())
+        try await shot("people-tile-640x700", CGSize(width: 640, height: 700), PeopleSurfaceView())
+        try await shot("people-tile-860x700", CGSize(width: 860, height: 700), PeopleSurfaceView())
+        model.ensurePeopleHubs()
+        PeopleHub.shared.app = model
+        await PeopleHub.shared.load()
+        if let p = PeopleHub.shared.people.first { PeopleHub.shared.select(p) }
+        try await Task.sleep(for: .milliseconds(600))
+        try await shot("contacts-860x560", CGSize(width: 860, height: 560), PeopleWindowRoot())
+        if let l = m.page?.loops.first ?? LoopsModel.shared.engine(mail)?.loops(includeSuggested: true).first {
+            LoopsModel.shared.pageId = l.id
+            await LoopsModel.shared.loadPage(l.id, mail: mail)
+            try await shot("loop-520x480", CGSize(width: 520, height: 600), LoopPageRoot())
+        }
+        if let r = mail.visibleRows.first { mail.selectedMessageId = r.id }
+        try? await waitFor("reader", timeout: 5) { mail.reader?.loading == false }
+        try await Task.sleep(for: .milliseconds(800))
+        try await shot("context-280x700", CGSize(width: 280, height: 700), ContextPanel())
+        print("people-preview: wrote PNGs to \(dir.path)")
     }
 
     private static func waitFor(_ what: String, timeout: Double = 10, _ cond: () -> Bool) async throws {

@@ -231,6 +231,60 @@ func runLoopsTests() async {
     let sizes = store.debugLoopPayloadSizes()
     check(!sizes.isEmpty && Set(sizes.map { $0 % 1024 }).count == 1, "storage: sealed, bucket-padded payloads (one size class mod 1 KB)")
 
+    // Row actions (People page / loop page): accept, dismiss, snooze / wake, done, reopen. Each persists. On a store
+    // of their own (same phase-1 mail, freshly seeded), so the checks above and below keep their loops.
+    let store2: MailStore
+    do {
+        store2 = try MailStore(url: nil, key: SymmetricKey(size: .bits256))
+        store2.setPersistPolicy { m, mb in MailContentPolicy.policy(for: m, mailbox: mb, engine: eng) }
+        try store2.replace(folders: [MailFolder(id: "inbox", displayName: "Inbox", wellKnown: .inbox),
+                                     MailFolder(id: "sent", displayName: "Sent", wellKnown: .sentitems)], mailbox: "me")
+        try store2.upsert(messages: p1)
+    } catch { check(false, "actions store threw \(error)"); return }
+    let k2 = store2.enableKnowledge(KnowledgeEngine.Config(account: "acct-A", owners: [me.address], internalDomains: ["niivo-test.example"], gate: gate))
+    k2.refresh(now: now)
+    let loops2 = store2.enableLoops(cfgA, knowledge: k2)
+    _ = loops2.seed(now: now)
+    let sug = loops2.loops(includeSuggested: true).filter { !$0.confirmed && $0.state == .open }
+    check(sug.count >= 2, "actions: freshly seeded suggestions to act on (\(sug.count))")
+    if sug.count >= 2 {
+        let loops = loops2, k = k2, store = store2
+        let a = sug[0].id, b = sug[1].id
+        func reread(_ id: String) -> LoopSummary? { store.makeLoopsEngine(cfgA, knowledge: k).loop(id: id) }
+        loops.acceptSuggestion(a, now: now)
+        check(loops.loop(id: a)?.confirmed == true && reread(a)?.confirmed == true && reread(a)?.state == .open,
+              "actions: accept → the suggested loop is confirmed and stays open (persisted)")
+        let until = now.addingTimeInterval(2 * 86_400)
+        loops.snooze(a, until: until, now: now)
+        let sa = reread(a)
+        check(sa?.snoozedUntil == until && sa?.isSnoozed(at: now) == true && sa?.isSnoozed(at: now.addingTimeInterval(3 * 86_400)) == false
+              && sa?.isOpen == true, "actions: snooze → open but snoozed until the date (persisted), awake after it")
+        let ppl = loops.loop(id: a)?.people ?? []
+        check(!ppl.isEmpty && !PeopleSurface.loops(loops, addresses: ppl, account: "acct-A", now: now).contains { $0.id == a }
+              && PeopleSurface.loops(loops, addresses: ppl, account: "acct-A", includeSnoozed: true, now: now).contains { $0.id == a },
+              "actions: a snoozed loop leaves the person's open count but stays listable")
+        loops.snooze(a, until: now.addingTimeInterval(-60), now: now)
+        check(reread(a)?.snoozedUntil == nil, "actions: snoozing into the past wakes the loop")
+        loops.snooze(a, until: until, now: now)
+        loops.snooze(a, until: nil, now: now)
+        check(reread(a)?.snoozedUntil == nil && reread(a)?.isSnoozed(at: now) == false, "actions: wake → the snooze is cleared (persisted)")
+        loops.snooze(a, until: until, now: now)
+        loops.setState(a, .done, now: now)
+        check(reread(a)?.state == .done && reread(a)?.snoozedUntil == nil, "actions: mark done → done, and the snooze ends (persisted)")
+        loops.snooze(a, until: until, now: now)
+        check(reread(a)?.snoozedUntil == nil, "actions: a done loop can't be snoozed")
+        loops.setState(a, .open, now: now)
+        check(reread(a)?.state == .open && reread(a)?.confirmed == true, "actions: reopen → open again (persisted)")
+        loops.dismissSuggestion(a, now: now)
+        check(reread(a)?.state == .open, "actions: dismiss leaves a confirmed loop alone")
+        loops.dismissSuggestion(b, now: now)
+        check(reread(b)?.state == .archived && reread(b)?.confirmed == false, "actions: dismiss → the suggestion is archived, not deleted (persisted)")
+        check(loops.seed(now: now) == 0 && store.makeLoopsEngine(cfgA, knowledge: k).seed(now: now) == 0 && reread(b)?.state == .archived,
+              "actions: a dismissed suggestion is never seeded again")
+        check(PeopleSurface.loops(loops, addresses: loops.loop(id: b)?.people ?? [], account: "acct-A", includeSnoozed: true, now: now)
+              .allSatisfy { $0.id != b }, "actions: a dismissed suggestion leaves the person page")
+    }
+
     // Wipe drops everything; a header reset keeps loops.
     try? store.resetHeaders()
     check(store.makeLoopsEngine(cfgA, knowledge: k).loop(id: acme) != nil, "header reset: loops survive (user data)")
