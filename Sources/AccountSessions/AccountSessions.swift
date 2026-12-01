@@ -82,6 +82,12 @@ public final class SessionHub<S: HubSession> {
     /// Every open session's auth reports, tagged with the session's account id. Reports from a session that already
     /// ended still arrive (a late token result is still a fact about that account for the enforcer).
     @ObservationIgnored public var onReport: ((_ accountId: String, _ report: S.Report) -> Void)?
+    /// The session-bound hubs. Every focus change detaches them synchronously, here, before any caller continues: no
+    /// path that opens or ends a session (switch, sign-out, wipe, removal, an early return) can leave them on the
+    /// previous account.
+    @ObservationIgnored public var binder: SessionBinder?
+    /// Every focus change, right after the binder detached (the app detaches MailModel from the previous session here).
+    @ObservationIgnored public var onFocusChange: ((S?) -> Void)?
 
     public init() {}
 
@@ -97,6 +103,12 @@ public final class SessionHub<S: HubSession> {
         s.reportSink = { [weak self] r in self?.onReport?(id, r) }
         sessions.append(s)
         focusedId = id
+        focusChanged()   // focus moved to `s`; its hubs bind once it is live (`bindHubs`)
+    }
+
+    private func focusChanged() {
+        binder?.detach()
+        onFocusChange?(focused)
     }
 
     /// Ends one session (no-op when it isn't open). Returns the ended session.
@@ -104,9 +116,11 @@ public final class SessionHub<S: HubSession> {
     public func end(_ id: String, reason: SessionEndReason) -> S? {
         guard let i = sessions.firstIndex(where: { $0.state.accountId == id }) else { return nil }
         let s = sessions.remove(at: i)
-        if focusedId == id { focusedId = sessions.first?.state.accountId }
+        let wasFocused = focusedId == id
+        if wasFocused { focusedId = sessions.first?.state.accountId }
         s.state.markEnded(reason)
         s.end(reason)
+        if wasFocused { focusChanged() }   // the focused session's hubs go with it (after it is marked ended)
         return s
     }
 
@@ -162,9 +176,113 @@ public enum SessionTeardownStep: String, Sendable, CaseIterable {
     case promises            // PromisesModel.reset
     case knowledge           // KnowledgeHub.reset (answer card, person / matter page)
     case searchBox           // SearchBoxState.reset (box results, suggestions)
+    // Account-keyed caches (hubs-follow-session): cleared on every trigger, whether or not Mail had started.
+    case avatars             // AvatarCache.reset (photos, directory profiles) + HoverCardModel
+    case conversation        // ConversationHub.reset (open thread, per-message readers)
+    case meetingBrief        // MeetingBriefModel.close (AI brief of an event)
+    case listLabelRanks      // ListLabelRanks.reset (the tenant's "Confidential" rank)
+    case org02Lists          // Org02ListCache.bind(owner: nil) (Screener / Feed / Paper Trail / search-folder rows)
+    case readerExtras        // ReaderExtras.dropAll (inline images, previews, thumbnails, notifications, read receipts)
+    case today               // TodayModel.reset (Today cards)
 }
 
 public enum SessionTeardown {
     /// Fail closed: every trigger drops every step.
     public static func steps(for trigger: SessionTeardownTrigger) -> [SessionTeardownStep] { SessionTeardownStep.allCases }
+}
+
+// MARK: - Session-bound hubs (sign-out / wipe / switch)
+
+/// Hubs whose services are built from the focused session's Auth, label scope and claims episode. The app keeps no
+/// stored copy of these services: every hub reads its service through `SessionBinder.value(_:as:)`, so a hub can't
+/// hold another account's service. The app builds each one in an exhaustive switch (`AppModel.bindSessionHubs`), so a
+/// new case can't be added without the app building (and detaching) it.
+public enum SessionBoundHubID: String, Sendable, CaseIterable {
+    case people              // PeopleHub: people, contacts, photos (People.Read, Contacts.ReadWrite)
+    case tasks               // TasksHub: To Do
+    case presence            // PresenceHub: presence cache (Presence.Read.All) + directory id resolve
+    case drive               // DriveHub: OneDrive picker / share / copy
+    case compose             // ComposeHub: autocomplete, MailTips, draft attachments
+    case findTime            // FindTimeHub: findMeetingTimes client (calendar token)
+    case groupFiles          // GroupManage.filesToken: group files link (drive token)
+    case searchFolders       // Organise02.searchService: search folders (mail token + label scope)
+    case groups              // MailModel.groups: Microsoft 365 Groups service (label scope)
+    case mailboxDirectory    // MailModel.mailboxManager: shared / delegated mailbox lookup
+}
+
+/// Who the hubs' services belong to right now. `accountId` nil = sessionless (fixtures, the DEV token path). A new
+/// generation on every detach / rebind, so a binding captured before a switch (or a lock) never matches again.
+public struct SessionBinding: Equatable, Hashable, Sendable {
+    public let accountId: String?
+    public let generation: Int
+    /// Owner key for account-keyed caches (e.g. MailCore `Org02ListCache`).
+    public var key: String { "\(accountId ?? "sessionless")#\(generation)" }
+}
+
+/// The one place the session-bound hubs' services live. `detach()` runs synchronously inside `SessionHub.open` / `end`
+/// whenever the focus changes (sign-out, wipe, switch, removal) and on lock; `rebind` runs only once the focused session
+/// is live (its store opened), so a session that never goes live leaves every hub empty — never the previous
+/// account's services. Reads of a value built for an older binding return nil; writes for one are dropped.
+@MainActor @Observable
+public final class SessionBinder {
+    public static let shared = SessionBinder()
+
+    public private(set) var current: SessionBinding?
+    private var generation = 0
+    private var values: [SessionBoundHubID: (binding: SessionBinding, value: Any)] = [:]
+    /// Installed by the app: every hub drops its per-account UI state (lists, caches, in-flight loads). Runs after the
+    /// services are gone, on every detach and before every rebind.
+    @ObservationIgnored public var onDetach: (() -> Void)?
+
+    public init() {}
+
+    /// The hub's service for the current binding; nil when detached or when the value was built for another binding.
+    public func value<T>(_ id: SessionBoundHubID, as: T.Type = T.self) -> T? {
+        guard let cur = current, let v = values[id], v.binding == cur else { return nil }
+        return v.value as? T
+    }
+    /// The binding a hub's value was built for (nil when it holds none).
+    public func binding(of id: SessionBoundHubID) -> SessionBinding? {
+        guard let cur = current, let v = values[id], v.binding == cur else { return nil }
+        return v.binding
+    }
+    public func isCurrent(_ b: SessionBinding?) -> Bool { b != nil && b == current }
+
+    /// A late write (an async probe finishing after a switch / lock) for a binding that is no longer current is dropped.
+    @discardableResult
+    public func set(_ id: SessionBoundHubID, _ value: Any, for b: SessionBinding) -> Bool {
+        guard b == current else { return false }
+        values[id] = (b, value)
+        return true
+    }
+
+    /// Every hub holds no service; per-account UI state is dropped (`onDetach`).
+    public func detach() {
+        generation += 1
+        current = nil
+        values = [:]
+        onDetach?()
+    }
+
+    /// Detaches, then binds every hub to `accountId` (nil = sessionless) with the values `make` builds (nil = that hub
+    /// has nothing for this binding, e.g. no consent path). Returns the new binding.
+    @discardableResult
+    public func rebind(accountId: String?, make: (SessionBoundHubID) -> Any?) -> SessionBinding {
+        detach()
+        let b = SessionBinding(accountId: accountId, generation: generation)
+        current = b
+        for id in SessionBoundHubID.allCases { if let v = make(id) { values[id] = (b, v) } }
+        return b
+    }
+}
+
+extension SessionHub {
+    /// Binds the session-bound hubs to `s`, built by `make`. Refused (nil) unless `s` is the focused, open session — a
+    /// session the user switched away from (or that ended) never gets the hubs back. Already bound to `s`: no-op.
+    @discardableResult
+    public func bindHubs(to s: S, make: (SessionBoundHubID) -> Any?) -> SessionBinding? {
+        guard let binder, focused === s, s.state.ended == nil else { return nil }
+        if let cur = binder.current, cur.accountId == s.state.accountId { return cur }
+        return binder.rebind(accountId: s.state.accountId, make: make)
+    }
 }

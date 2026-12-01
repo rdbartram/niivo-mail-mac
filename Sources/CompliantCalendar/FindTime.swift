@@ -1,5 +1,6 @@
 import SwiftUI
 import CalendarCore
+import AccountSessions
 
 // Calendar editor "Find a time": Graph findMeetingTimes over the next 5 working days for the draft's attendees and
 // duration; on any error / empty answer → local free slots in the organiser's own cached calendar (FreeTime.gaps).
@@ -7,13 +8,17 @@ import CalendarCore
 
 @MainActor @Observable final class FindTimeHub {
     static let shared = FindTimeHub()
-    @ObservationIgnored var client: FindMeetingTimesClient?
+    /// The focused session's client (SessionBinder `.findTime`, calendar token): no stored copy.
+    var client: FindMeetingTimesClient? { SessionBinder.shared.value(.findTime) }
     var result: MeetingTimeResult?
     var loading = false
     var note: String?
 
     /// Calendar token (Calendars.ReadWrite.Shared ⊇ Calendars.Read.Shared, the documented least privilege).
-    func configure(auth: Auth) { client = FindMeetingTimesClient(token: { try await auth.token(for: .calendar) }) }
+    static func client(auth: Auth) -> FindMeetingTimesClient { FindMeetingTimesClient(token: { try await auth.token(for: .calendar) }) }
+
+    /// SessionBinder detach: no suggestion of the previous session.
+    func detach() { result = nil; loading = false; note = nil }
 
     func find(_ app: AppModel) {
         let d = app.editorDraft

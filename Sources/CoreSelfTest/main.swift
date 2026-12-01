@@ -239,6 +239,7 @@ runLabelProvenanceTests()   // LABELS: foreign tenants, provenance, display rule
 await runAccountsTests()   // ACCOUNTS-HOOK: multiple accounts (docs/ACCOUNTS.md)
 await runAccounts03Tests()   // MULTI-ACCOUNT-PLAN §8 (step 1: T1)
 await runAccounts03SessionTests()   // step 2: AccountSession + SessionHub
+await runAccounts03HubTests()   // hubs follow the focused session (switch / sign-out / wipe)
 runListLayoutTests()   // LIST: Gmail-style rows, badges, density, clean list
 runComposeLayoutTests()   // COMPOSE-LAYOUT: pane takeover, compact header, inline AI, list label marks
 await runAIEditingTests()   // COMPOSE-LAYOUT: AI text in the editor, actions, undo, gate refusals, voice

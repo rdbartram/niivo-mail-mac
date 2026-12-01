@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import MailCore
+import AccountSessions
 
 // Message-list avatars + the contact hover card.
 // Photos: memory only (never disk). Directory lookups only for internal addresses and only through PeopleHub's
@@ -21,11 +22,18 @@ import MailCore
         guard photos[a] == nil, !none.contains(a), !inFlight.contains(a),
               PresenceHub.shared.isInternal(a), let svc = PeopleHub.shared.service else { return }
         inFlight.insert(a)
+        let bound = SessionBinder.shared.binding(of: .people), gen = generation
+        // A lookup that finishes after a switch / lock belongs to the previous session: dropped, never cached.
+        func stale() -> Bool { !SessionBinder.shared.isCurrent(bound) || gen != generation }
         Task { @MainActor [weak self] in
-            defer { self?.inFlight.remove(a) }
-            guard let d = try? await svc.directoryUser(address: a) else { self?.none.insert(a); return }
+            defer { if !stale() { self?.inFlight.remove(a) } }
+            let d = try? await svc.directoryUser(address: a)
+            guard !stale() else { return }
+            guard let d else { self?.none.insert(a); return }
             self?.directory[a] = d
-            guard let data = await PeopleHub.shared.photo(userId: d.id) else { self?.none.insert(a); return }
+            let data = await PeopleHub.shared.photo(userId: d.id)
+            guard !stale() else { return }
+            guard let data else { self?.none.insert(a); return }
             guard let self else { return }
             if self.photos.count >= self.cap { self.photos.removeAll() }
             self.photos[a] = data
@@ -36,13 +44,17 @@ import MailCore
     func person(_ address: String) async -> DirectoryPerson? {
         let a = address.lowercased()
         if let d = directory[a] { return d }
+        let bound = SessionBinder.shared.binding(of: .people), gen = generation
         guard PresenceHub.shared.isInternal(a), let svc = PeopleHub.shared.service, let d = try? await svc.directoryUser(address: a) else { return nil }
+        guard SessionBinder.shared.isCurrent(bound), gen == generation else { return nil }   // previous session's lookup
         if directory.count >= cap { directory.removeAll() }
         directory[a] = d
         return d
     }
 
-    func reset() { photos = [:]; inFlight = []; none = []; directory = [:] }
+    /// Bumped on reset (lock / sign-out / wipe / switch): an in-flight lookup of the previous session is dropped.
+    @ObservationIgnored private var generation = 0
+    func reset() { generation &+= 1; photos = [:]; inFlight = []; none = []; directory = [:] }
 
     static func initials(_ name: String, address: String) -> String {
         let words = name.split { $0 == " " || $0 == "," || $0 == "." }.filter { $0.first?.isLetter == true }

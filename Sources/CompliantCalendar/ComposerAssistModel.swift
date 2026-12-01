@@ -213,16 +213,7 @@ extension MailModel {
         }
     }
 
-    /// Fixtures: canned people and MailTips (never the network).
-    func configureComposeFixtures() { ComposeHub.shared.configure(service: FixtureComposeService()) }
-
-    /// Live: mail token for MailTips / attachments, the optional directory consent for people + users, the optional
-    /// Groups consent for groups. A source without consent is simply empty.
-    func configureComposeLive(auth: Auth) {
-        ComposeHub.shared.configure(service: GraphComposeService(
-            mailToken: { try await auth.mailToken() }, directoryToken: { try await auth.directoryToken() },
-            groupToken: { try await auth.groupToken(write: false) }, claims: auth.claims))
-    }
+    // COMPOSE-HOOK: ComposeHub's service is built in AppModel.bindSessionHubs (SessionBinder `.compose`).
 
     /// Reopened draft: its attachments stay on the server and show as chips (never downloaded or re-uploaded; a
     /// PATCH save leaves them alone).
