@@ -8,6 +8,7 @@ import MailCore
 @main
 enum AppEntry {
     @MainActor static func main() {
+        NoDiskCache.install()   // before any session exists: no Graph response is ever cached on disk
         if ThemePreview.isRunning { ThemePreview.run() } else { CompliantCalendarApp.main() }
     }
 }
