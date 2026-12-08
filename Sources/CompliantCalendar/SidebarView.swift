@@ -1,5 +1,7 @@
 import SwiftUI
 import CalendarCore
+import MailCore
+import AccountSessions
 
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
@@ -185,11 +187,78 @@ struct TeammateBadge: View {
     }
 }
 
+/// Directory suggestions for "Add teammate": the same People / directory lookup as "Add mailbox…" (the focused
+/// session's `MailboxDirectory`). Best effort: without a directory (not consented, no session) typing an address works.
+@MainActor @Observable
+final class TeammateSearch {
+    static let shared = TeammateSearch()
+    private(set) var suggestions: [EmailAddress] = []
+    @ObservationIgnored private var task: Task<Void, Never>?
+
+    func update(_ query: String, exclude: Set<String>) {
+        task?.cancel()
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2, !q.contains("<"),
+              let directory = SessionBinder.shared.value(.mailboxDirectory, as: MailboxDirectoryBinding.self)?.directory
+        else { suggestions = []; return }
+        task = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            let found = (try? await directory.search(q)) ?? []
+            guard !Task.isCancelled else { return }
+            self?.suggestions = Array(found.filter { Self.isPerson($0.address, exclude: exclude) }.prefix(8))
+        }
+    }
+
+    func clear() { task?.cancel(); task = nil; suggestions = [] }
+
+    /// People search also returns system senders (no-reply@teams…, Docusign); a teammate is a person.
+    nonisolated static func isPerson(_ address: String, exclude: Set<String>) -> Bool {
+        let a = address.lowercased()
+        guard a.contains("@"), !exclude.contains(a) else { return false }
+        let local = a.split(separator: "@").first.map(String.init) ?? ""
+        return !["no-reply", "noreply", "donotreply", "do-not-reply", "notifications"].contains { local.hasPrefix($0) }
+    }
+}
+
 struct AddTeammateField: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        TextField(L("Add teammate (email)"), text: Bindable(model).teammateDraft)
-            .textFieldStyle(.roundedBorder).font(.caption)
-            .onSubmit { model.addTeammate(model.teammateDraft); model.teammateDraft = "" }
+        let search = TeammateSearch.shared
+        VStack(alignment: .leading, spacing: 4) {
+            TextField(L("Add teammate (email)"), text: Bindable(model).teammateDraft)
+                .textFieldStyle(.roundedBorder).font(.caption)
+                .onChange(of: model.teammateDraft) { _, q in search.update(q, exclude: Set(model.teammates.map(\.id))) }
+                .onSubmit {
+                    // Return with suggestions showing and no address typed takes the first hit.
+                    let typed = model.teammateDraft
+                    if !typed.contains("@"), let first = search.suggestions.first { add(first) }
+                    else { model.addTeammate(typed); model.teammateDraft = ""; search.clear() }
+                }
+            if !search.suggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(search.suggestions, id: \.address) { a in
+                        Button { add(a) } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(a.display).font(.caption).lineLimit(1)
+                                Text(a.address).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 3).padding(.horizontal, 6).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(2)
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
+            }
+        }
+    }
+
+    private func add(_ a: EmailAddress) {
+        model.addTeammate(a.name.isEmpty ? a.address : "\(a.name) <\(a.address)>")
+        model.teammateDraft = ""
+        TeammateSearch.shared.clear()
     }
 }
