@@ -595,7 +595,7 @@ final class AppModel {
             case .today: TodayModel.shared.reset()
             case .messageWindows: MessageWindows.shared.readers = [:]; SearchReaderState.shared.opened = nil
             case .calendarExtras: CalendarExtras.shared.reset()
-            case .rsvp: RSVPState.shared.reset()
+            case .rsvp: RSVPState.shared.reset(); TeammateSearch.shared.clear()   // directory hits of the previous account go too
             case .inlineEventEdit: InlineEventEdit.shared.cancel()
             case .triageTrainer: TriageTrainer.shared.reset()
             }
