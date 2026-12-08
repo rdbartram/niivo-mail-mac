@@ -152,7 +152,8 @@ inbox folder `$select`, list `$select` + label `$expand`, the reader's lean cast
 on a plain message and on an invite, the documented `$expand=microsoft.graph.eventMessage/event`, headers selects,
 inbox delta (first page, last 7 days), getMailTips, inferenceClassification overrides, search folders,
 mailboxSettings regional format and automatic replies, master categories, the well-known archive folder, beta
-`mentionsPreview/isMentioned`. Exit code 1 on any FAIL or AUTH. Not yet run against a tenant.
+`mentionsPreview/isMentioned`. Exit code 1 on any FAIL or AUTH. First live run 2026-12-08 (owner's mailbox, before 0.3.0): 18 pass, 0 fail, 0 skip,
+0 auth. One note: the lean cast-qualified invite `$select` came back without `location` (`missingCastProps=[location]`).
 
 ## Not verified yet
 

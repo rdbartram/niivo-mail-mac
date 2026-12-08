@@ -399,7 +399,7 @@ Open follow-ups of the 0.3 multi-account / reader work that have their own rows 
 | Handoff / iOS companion | Missing | P2 | Spark / Apple | Intune MAM exists on iOS (a natural second platform) |
 | Crash / diagnostics log without content | Done (UNVERIFIED by hand) | P1 | — | Audit log exists. 0.2: content-free local diagnostics (`DiagnosticsLog.swift`, `DiagnosticsWiring.swift`: MetricKit whitelist, signal / exception breadcrumb, 0600, rotated), Reveal / Copy in Settings |
 | Multiple windows (mail + calendar side by side) | Done | P0 | Outlook | |
-| Real-tenant probe tooling (mail) | Partial | P0 | — | Read-only probe built, **not yet run against a tenant**: `MailReadProbe` (`Sources/MailReadProbe`, `Sources/MailProbeKit`), one allow-list (GET `/me/…` + POST `/v1.0/me/getMailTips` only; PATCH/PUT/DELETE/other POST/`$batch`/`$value` refused before a request exists), query strings from `GraphQueryShapes` (MailCore), output = verdict + HTTP status + `error.code` + counts, never content. Self-tested against a stub (CoreSelfTest + `--self-check`). Token: `devtoken.py --mail-read`. How to run: docs/RELEASING.md "Mail read probe". Open: a live run; `$batch` shapes can't be probed read-only; send probe only after a go-ahead (P0 #2) |
+| Real-tenant probe tooling (mail) | Done | P0 | — | Read-only probe built and run live 2026-12-08 against the owner's mailbox: 18/18 PASS (note: the lean invite `$select` returned no `location`): `MailReadProbe` (`Sources/MailReadProbe`, `Sources/MailProbeKit`), one allow-list (GET `/me/…` + POST `/v1.0/me/getMailTips` only; PATCH/PUT/DELETE/other POST/`$batch`/`$value` refused before a request exists), query strings from `GraphQueryShapes` (MailCore), output = verdict + HTTP status + `error.code` + counts, never content. Self-tested against a stub (CoreSelfTest + `--self-check`). Token: `devtoken.py --mail-read`. How to run: docs/RELEASING.md "Mail read probe". Open: a live run; `$batch` shapes can't be probed read-only; send probe only after a go-ahead (P0 #2) |
 
 ---
 
@@ -513,7 +513,7 @@ Reconciled with the code on main at v0.2.0 (9956143). Facts below are from the c
 3. **Settings popover overflow.** Fixed in code: Settings is a sheet sized by `MailSettingsView.fit` (clamped to the
    host view and screen). No self-test found; it moves to the click-through list (#2), not a code fix.
 4. **Read-only real-tenant mail probe tool**, like `LiveWriteProbe` (calendar only, `Package.swift` depends on
-   CalendarCore). Built in 0.3 as `MailReadProbe` (read-only, not yet run live). Send only after a go-ahead (P0 #2).
+   CalendarCore). Built in 0.3 as `MailReadProbe` (read-only; first live run 2026-12-08: 18/18 PASS). Send only after a go-ahead (P0 #2).
 5. **Sync status / errors visible (offline, 429, CAE).** `SyncStatusRow` covers offline, throttled, sign-in required
    and CAE for mail (titles now localised; throttled says "until hh:mm"). Calendar done in code 2026-11-30: `SyncBadge`
    shows offline, throttled until hh:mm, sign-in required / CAE ("Sign in again") and sync error; stub-tested in
