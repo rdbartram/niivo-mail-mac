@@ -33,7 +33,7 @@ func runComposeDraftTests() async {
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: .none)
     func json(_ d: Data?) -> [String: Any] { (d.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:] }
     func bodyOf(_ c: MailStub.Captured) -> String { ((json(c.body)["body"] as? [String: Any])?["content"] as? String) ?? "" }
     do {
@@ -101,7 +101,7 @@ func runComposeDraftTests() async {
 
         // A fresh service doesn't know the history: it recovers it from the saved body (GET), no second createReply.
         MailStub.log = []
-        let svc2 = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+        let svc2 = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: .none)
         var again = rd; again.existingId = "r1"; again.bodyHTML = RichHTML.html(RichDoc.plain("resumed"))
         _ = try await svc2.saveDraft(again, mailbox: "me")
         let l2 = MailStub.captured()

@@ -121,6 +121,7 @@ struct MonthChip: View {
         .background(selected ? tint.opacity(0.22) : (event.showAs == .tentative ? Color.clear : tint.opacity(0.08)))
         .overlay { if event.showAs == .tentative { Rectangle().strokeBorder(tint.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 2])) } }
         .contentShape(Rectangle())
+        .meetingActions(event, p)
         .onTapGesture { model.selectedEventId = event.id }
         .help("\(cal?.ownerDisplay ?? "") · \(title)")
         .accessibilityElement(children: .ignore)
@@ -156,6 +157,7 @@ struct AgendaView: View {
                     ForEach(s.events) { e in
                         AgendaRow(event: e, now: .now)
                             .contentShape(Rectangle())
+                            .meetingActions(e, model.policy(for: e))
                             .onTapGesture { model.selectedEventId = e.id }
                             .nRow(selected: model.selectedEventId == e.id, hoverKey: AnyHashable("agenda:" + e.id + "\(s.day.timeIntervalSince1970)"), skin: skin)
                     }

@@ -43,6 +43,8 @@ public struct MailViewPreferences: Equatable, Sendable {
     /// View ▸ Show Sensitivity Labels in List: full label chips on rows. Off = a glyph only for labels that matter
     /// (ListRowLayout.labelMark, docs/COMPOSE-LAYOUT.md).
     public var showLabelChips: Bool = false
+    /// View ▸ Show Context Panel: the passive panel beside the reader / composer (docs/CONTEXT-PANEL-PLAN.md).
+    public var contextPanel: Bool = true
 
     public init() {}
 
@@ -58,6 +60,7 @@ public struct MailViewPreferences: Equatable, Sendable {
         public static let language = "ui.language"
         public static let cleanList = "mail.cleanList"
         public static let labelChips = "mail.listLabelChips"
+        public static let contextPanel = "mail.contextPanel"
     }
 
     public static let zoomSteps: [Double] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
@@ -86,6 +89,7 @@ public struct MailViewPreferences: Equatable, Sendable {
         if let v = d.string(forKey: Key.language).flatMap(UILanguage.init(rawValue:)) { p.language = v }
         p.cleanList = d.bool(forKey: Key.cleanList)
         p.showLabelChips = d.bool(forKey: Key.labelChips)
+        if d.object(forKey: Key.contextPanel) != nil { p.contextPanel = d.bool(forKey: Key.contextPanel) }
         return p
     }
 
@@ -100,6 +104,7 @@ public struct MailViewPreferences: Equatable, Sendable {
         d.set(language.rawValue, forKey: Key.language)
         d.set(cleanList, forKey: Key.cleanList)
         d.set(showLabelChips, forKey: Key.labelChips)
+        d.set(contextPanel, forKey: Key.contextPanel)
     }
 }
 
@@ -141,12 +146,29 @@ public enum ListRowLayout {
         return Array(out.prefix(max(limit, label ? 1 : 0)))
     }
 
-    /// One fixed height per density, so rows never jump when badges come and go (niivo skin; classic −2).
+    /// One fixed height per density, so rows never jump when badges come and go (niivo skin; classic −2). The app
+    /// multiplies it by the same text-size factor as `type(_:)` (ScaledMetric relative to .body), so larger text never clips.
+    /// Standard (the default) is the comfortable tier since 0.3; compact keeps its pre-0.3 metrics for those who chose it.
     public static func rowHeight(_ d: ListDensity, twoLine: Bool = false) -> Double {
         switch d {
         case .compact: twoLine ? 46 : 30
-        case .standard: twoLine ? 58 : 40
-        case .roomy: twoLine ? 66 : 50
+        case .standard: twoLine ? 66 : 46
+        case .roomy: twoLine ? 76 : 54
+        }
+    }
+
+    /// Message-list type scale (points at the default text size; both skins). List only — reader and sidebar keep theirs.
+    public struct RowType: Equatable, Sendable {
+        public var sender: Double, subject: Double, snippet: Double, meta: Double
+        public var avatar: Double, senderWidth: Double
+    }
+
+    /// Sender + subject at body size or a step above, the snippet one step smaller, date / count smaller again.
+    public static func type(_ d: ListDensity) -> RowType {
+        switch d {
+        case .compact: RowType(sender: 13, subject: 13, snippet: 12, meta: 10, avatar: 24, senderWidth: 150)
+        case .standard: RowType(sender: 14, subject: 14, snippet: 13, meta: 11, avatar: 28, senderWidth: 185)
+        case .roomy: RowType(sender: 15, subject: 15, snippet: 14, meta: 12, avatar: 32, senderWidth: 200)
         }
     }
 

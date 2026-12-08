@@ -3,6 +3,11 @@
 import Foundation
 import OfficeTools
 
+// No Graph response may be cached on disk (same rule as the app's NoDiskCache.install, MailCore): nothing cached,
+// and nothing an earlier build left in this process's URL cache.
+URLCache.shared.removeAllCachedResponses()
+URLCache.shared = URLCache(memoryCapacity: 0, diskCapacity: 0, directory: nil)
+
 /// Owns the real stdout. On start it keeps a private duplicate of fd 1 for JSON-RPC and points fd 1 at stderr, so
 /// a stray `print` anywhere in linked code can't corrupt the protocol stream.
 final class StdoutChannel: Sendable {

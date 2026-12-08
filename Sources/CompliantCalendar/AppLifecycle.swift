@@ -223,13 +223,83 @@ final class AppLifecycle {
         }
     }
 
-    // MARK: Auth state (fed by Auth.mailToken)
+    // MARK: Auth state (per account: AccountSession.lifecycle; this forwards to the focused session's)
+
+    /// MULTI-ACCOUNT-PLAN step 2: the sign-in-again state belongs to one account (`SessionLifecycle`); the views and
+    /// the menu bar read the focused session's. No session (fixtures, sign-in screen): nothing pending.
+    private var current: SessionLifecycle? { model?.session?.lifecycle }
+
+    var reauthInFlight: Bool { current?.reauthInFlight ?? false }
+    var reauthError: String? { current?.reauthError }
+
+    /// TRUST-WIRING: the session enforcer decided "prompt" for the active account.
+    func sessionNeedsInteraction() { current?.sessionNeedsInteraction() }
+
+    /// What the footer and the menu bar show.
+    func health(_ s: MailSyncStatus, now: Date = Date()) -> MailSyncHealth {
+        let h = s.health(now: now)
+        if current?.mailTokenNeedsInteraction == true, !h.needsSignIn { return .authRequired }
+        return h
+    }
+
+    /// Network work pauses while sign-in is needed (no replaying a refused token every 30 s).
+    var mailNeedsSignIn: Bool { model.map { health($0.mail.status).needsSignIn } ?? false }
+
+    /// MailModel status hook, routed to the account whose mail reported it.
+    func statusChanged(_ s: MailSyncStatus, account: String?) {
+        model?.sessions.session(account)?.lifecycle.statusChanged(s)
+    }
+
+    /// "Sign in again" (focused account).
+    func reauthenticate(interactive: Bool) async { await current?.reauthenticate(interactive: interactive) }
+
+    /// Mail has started on this Mac before (consent granted): start it in the background after login / unlock even
+    /// when the calendar is showing, so notifications and counts work without visiting Mail first.
+    var startsMailInBackground: Bool { UserDefaults.standard.bool(forKey: "mail.startedBefore") }
+    func noteMailStarted() { if !startsMailInBackground { UserDefaults.standard.set(true, forKey: "mail.startedBefore") } }
+
+    // MARK: Menu bar
+
+    /// Unread Inbox count for the menu bar label (setting on, unlocked).
+    var menuBarUnread: Int? {
+        guard let model, !model.trust.hidesContent, model.mail.started else { return nil }
+        let s = MailNotifier.shared.settings(model.mail)
+        let n = MailBadge.shared.total   // step 3: every signed-in account's unread Inbox count, summed
+        guard s.menuBarCount, n > 0 else { return nil }
+        return n
+    }
+}
+
+/// Captures `openWindow` for the lifecycle controller (attach to any always-built view).
+struct OpenWindowCapture: ViewModifier {
+    @Environment(\.openWindow) private var openWindow
+    func body(content: Content) -> some View {
+        content.onAppear { AppLifecycle.shared.openWindow = openWindow }
+    }
+}
+
+// MARK: - Per-account auth state
+
+/// LIFECYCLE-HOOK, one per `AccountSession` (MULTI-ACCOUNT-PLAN step 2): the account's "sign in again" state, its CAE
+/// silent retry and the interactive re-auth. Fed by its Auth (`onSession` → `.mailToken`), its mail status and its
+/// claims episode; never by another account.
+@MainActor @Observable
+final class SessionLifecycle {
+    @ObservationIgnored private weak var auth: Auth?
+    @ObservationIgnored private let claims: ClaimsEpisode
+    /// The MailModel attached to this session (`MailModel.attach(session:)`).
+    @ObservationIgnored weak var mail: MailModel?
 
     /// The silent mail token needs interaction (refresh token expired / revoked, MFA step-up).
     private(set) var mailTokenNeedsInteraction = false
     private(set) var reauthInFlight = false
     private(set) var reauthError: String?
     @ObservationIgnored private var silentTriedFor: String?
+
+    init(auth: Auth, claims: ClaimsEpisode) { self.auth = auth; self.claims = claims }
+
+    /// The session ended: nothing of it is pending any more.
+    func reset() { mailTokenNeedsInteraction = false; reauthError = nil; silentTriedFor = nil; mail = nil }
 
     /// TRUST-WIRING: the session enforcer decided "prompt" (MFA, CA, consent, interaction required) on the calendar or
     /// mail token path: the existing "Sign-in required" state, content stays on screen.
@@ -245,68 +315,60 @@ final class AppLifecycle {
         }
     }
 
-    /// What the footer and the menu bar show.
-    func health(_ s: MailSyncStatus, now: Date = Date()) -> MailSyncHealth {
-        let h = s.health(now: now)
-        if mailTokenNeedsInteraction, !h.needsSignIn { return .authRequired }
-        return h
-    }
-
-    /// Network work pauses while sign-in is needed (no replaying a refused token every 30 s).
-    var mailNeedsSignIn: Bool { model.map { health($0.mail.status).needsSignIn } ?? false }
-
     /// MailModel status hook: a fresh claims challenge gets one silent retry with the claims (queued, no UI).
     func statusChanged(_ s: MailSyncStatus) {
         guard s.authRequired || s.claimsChallenge != nil else { silentTriedFor = nil; return }
-        // A claims challenge: silent with the claims. A plain 401: silent with a forced refresh. Once per episode.
+        // A claims challenge: this account's episode's one silent attempt (joined, never repeated, when Drive / Groups /
+        // People / the calendar hit the same claims first). A plain 401: silent with a forced refresh. Once per episode.
         let key = s.claimsChallenge ?? "401"
         guard silentTriedFor != key, !reauthInFlight else { return }
         silentTriedFor = key
-        Task { await reauthenticate(interactive: false) }
+        if let claims = s.claimsChallenge {
+            reauthInFlight = true
+            let episode = self.claims
+            Task {
+                defer { reauthInFlight = false; silentTriedFor = claims }
+                guard await episode.challenge(claims), let mail else { return }
+                mailTokenNeedsInteraction = false
+                await mail.sync?.clearAuthChallenge()
+                await mail.syncNow()
+                // Refused again with the same claims: the silent route didn't satisfy them. End the silent phase
+                // (no clear → sync → 401 loop); the status keeps "Sign in again".
+                if mail.status.claimsChallenge == claims { episode.retryRefused(claims) }
+            }
+        } else {
+            Task { await reauthenticate(interactive: false) }
+        }
+    }
+
+    /// The episode's silent attempt failed (or its retry was refused): show the existing "Your organisation asks you
+    /// to sign in again" state on this account's mail status, whichever Graph client was challenged. `silentTriedFor`
+    /// is set first so the status change doesn't start a second silent attempt. UNVERIFIED gap: before Mail has been
+    /// started there is no mail status to carry it; the challenged feature shows its own "sign in again" error instead.
+    func claimsUnresolved(_ claims: String) async {
+        silentTriedFor = claims
+        await mail?.sync?.noteClaimsChallenge(claims)
     }
 
     /// "Sign in again": silent with the claims, then the sign-in sheet (interactive only from a click), then a sync.
     func reauthenticate(interactive: Bool) async {
-        guard let model, let auth = model.auth, !reauthInFlight else { return }
+        guard let auth, let mail, !reauthInFlight else { return }
         if interactive {
             // From the menu bar the key window is the panel: bring up the main window to present the sign-in sheet.
-            ensureMainWindow()
+            AppLifecycle.shared.ensureMainWindow()
             try? await Task.sleep(for: .milliseconds(400))
         }
         reauthInFlight = true; reauthError = nil
         defer { reauthInFlight = false }
         do {
-            try await auth.reauthenticateMail(claims: model.mail.status.claimsChallenge, interactive: interactive)
+            try await auth.reauthenticateMail(claims: mail.status.claimsChallenge, interactive: interactive)
             mailTokenNeedsInteraction = false
-            await model.mail.sync?.clearAuthChallenge()
-            await model.mail.syncNow()
+            await mail.sync?.clearAuthChallenge()
+            await mail.syncNow()
         } catch {
             if interactive { reauthError = L("Sign-in didn't complete. Try again.") }
             mailTokenFailed(error)
         }
-    }
-
-    /// Mail has started on this Mac before (consent granted): start it in the background after login / unlock even
-    /// when the calendar is showing, so notifications and counts work without visiting Mail first.
-    var startsMailInBackground: Bool { UserDefaults.standard.bool(forKey: "mail.startedBefore") }
-    func noteMailStarted() { if !startsMailInBackground { UserDefaults.standard.set(true, forKey: "mail.startedBefore") } }
-
-    // MARK: Menu bar
-
-    /// Unread Inbox count for the menu bar label (setting on, unlocked).
-    var menuBarUnread: Int? {
-        guard let model, !model.trust.hidesContent, model.mail.started else { return nil }
-        let s = MailNotifier.shared.settings(model.mail)
-        guard s.menuBarCount, MailNotifier.shared.unreadCount > 0 else { return nil }
-        return MailNotifier.shared.unreadCount
-    }
-}
-
-/// Captures `openWindow` for the lifecycle controller (attach to any always-built view).
-struct OpenWindowCapture: ViewModifier {
-    @Environment(\.openWindow) private var openWindow
-    func body(content: Content) -> some View {
-        content.onAppear { AppLifecycle.shared.openWindow = openWindow }
     }
 }
 
@@ -323,8 +385,8 @@ struct SyncStatusRow: View {
         let h = lc.health(app.mail.status)
         if app.mail.started, !app.trust.hidesContent, showsRow(h) {
             HStack(spacing: 6) {
-                NSymbol(symbol(h), size: 11, label: h.title).foregroundStyle(tint(h))
-                Text(h.title).lineLimit(compact ? 1 : 2).fixedSize(horizontal: false, vertical: true)
+                NSymbol(symbol(h), size: 11, label: title(h)).foregroundStyle(tint(h))
+                Text(title(h)).lineLimit(compact ? 1 : 2).fixedSize(horizontal: false, vertical: true)
                     .help(detail(h))
                 Spacer(minLength: 4)
                 if h.needsSignIn {
@@ -345,6 +407,18 @@ struct SyncStatusRow: View {
         }
     }
 
+    /// Localised titles (MailSyncHealth.title is the English, UI-free fallback).
+    private func title(_ h: MailSyncHealth) -> String {
+        switch h {
+        case .ok: L("Up to date")
+        case .syncing: L("Syncing")
+        case .offline: L("Offline — showing cached mail")
+        case .throttled(let u): L("Exchange is throttling — until %@", A11yPrefs.shared.regional.shortTime(u))
+        case .authRequired: L("Sign-in required")
+        case .claimsChallenge: L("Your organisation asks you to sign in again")
+        case .error: L("Sync error")
+        }
+    }
     private func showsRow(_ h: MailSyncHealth) -> Bool {
         switch h { case .ok, .syncing: false; default: true }
     }
@@ -383,7 +457,7 @@ struct MenuBarMailSection: View {
                 HStack {
                     Text(L("Mail")).font(.headline)
                     Spacer()
-                    let n = MailNotifier.shared.unreadCount
+                    let n = MailBadge.shared.total
                     Text(n == 0 ? L("No unread mail") : L("%lld unread", n)).font(.caption).foregroundStyle(.secondary)
                     Button(L("Open Mail")) { app.section = .mail; AppLifecycle.shared.ensureMainWindow() }
                         .buttonStyle(.borderless).controlSize(.small)

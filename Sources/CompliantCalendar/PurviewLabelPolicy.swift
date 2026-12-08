@@ -1,5 +1,6 @@
 import SwiftUI
 import CalendarCore
+import AccountSessions
 import MailCore
 import ProtectedContent
 
@@ -20,6 +21,12 @@ final class PurviewPolicy {
     static var stampDisabled: Bool { UserDefaults.standard.bool(forKey: stampDisabledKey) }
 
     private(set) var settings: LabelPolicySettings = .graphFallback
+    /// ACCOUNTS-HOOK (MULTI-ACCOUNT-PLAN step 2): the tenant stamped into msip_labels SiteId is the focused session's
+    /// (`AccountSession.purviewTenant`), read live and never stored here: nil without a live session (fixtures →
+    /// `settings.tenantId`, as before) and nil the moment the session ends, so a stale tenant can't stamp another
+    /// account's mail. Set once by AppModel.start. Step 3 keys PurviewPolicy itself per account.
+    @ObservationIgnored weak var sessions: SessionHub<AccountSession>?
+    var accountTenant: String? { sessions?.focused?.purviewTenant }
     /// Short, content-free state for Settings / diagnostics.
     private(set) var status = "Graph label list (no policy SDK)"
     var provider: (any LabelPolicyProvider)?
@@ -111,6 +118,14 @@ final class PurviewPolicy {
         return pick.id
     }
 
+    /// MULTI-ACCOUNT step 5: a draft of a non-focused account. Its baseline is the floor; no policy default (these
+    /// settings are the focused tenant's).
+    func initialBaseline(floor: String?, composerId: UUID) -> String? {
+        let s = ComposerLabelState(); s.baseline = floor; s.isDefault = false
+        states[composerId] = s
+        return floor
+    }
+
     /// PURVIEW-HOOK from ComposerState.setLabel: the user picked a label (Privileged from now on).
     func labelPicked(_ c: ComposerState) {
         let s = state(c); s.isDefault = false; s.setAt = Date()
@@ -140,11 +155,17 @@ final class PurviewPolicy {
     func header(for c: ComposerState) -> String? {
         guard let id = c.labelId, !Self.stampDisabled else { return nil }
         let s = state(c)
-        return Self.header(labelId: id, privileged: !s.isDefault, setAt: s.setAt, settings: settings)
+        if let own = c.stampTenant {   // MULTI-ACCOUNT step 5: the draft account's own tenant, no fallback to the focused one
+            guard let tenant = own() else { return nil }
+            return LabelMetadata.build(labelId: id, tenantId: tenant, privileged: !s.isDefault, setDate: s.setAt)?.headerValue
+        }
+        return Self.header(labelId: id, privileged: !s.isDefault, setAt: s.setAt, settings: settings, tenant: accountTenant)
     }
 
-    nonisolated static func header(labelId: String, privileged: Bool, setAt: Date, settings: LabelPolicySettings) -> String? {
-        LabelMetadata.build(labelId: labelId, tenantId: MIPMetadata.homeTenantId ?? settings.tenantId,   // ACCOUNTS-HOOK: the open account's tenant
+    /// `tenant`: the open account's tenant (explicit, MULTI-ACCOUNT-PLAN step 1); falls back to the policy SDK's.
+    nonisolated static func header(labelId: String, privileged: Bool, setAt: Date, settings: LabelPolicySettings,
+                                   tenant: String?) -> String? {
+        LabelMetadata.build(labelId: labelId, tenantId: tenant ?? settings.tenantId,   // ACCOUNTS-HOOK: the open account's tenant
                             privileged: privileged, setDate: setAt)?.headerValue
     }
 
@@ -158,7 +179,7 @@ final class PurviewPolicy {
         guard let provider, settings.source == .mipPolicy else { return }
         let label = c.labelId, baseline = s.baseline, justification = needsJustification(c) ? s.justification : nil
         let privileged = !s.isDefault
-        let old = baseline.flatMap { b in Self.header(labelId: b, privileged: true, setAt: Date(), settings: settings) }
+        let old = baseline.flatMap { b in Self.header(labelId: b, privileged: true, setAt: Date(), settings: settings, tenant: accountTenant) }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: Self.commitDelay * 1_000_000_000)
             guard s.pendingCommit else { return }   // undone
@@ -201,7 +222,7 @@ struct PurviewComposerNotices: View {
     var composer: ComposerState
     var body: some View {
         let policy = PurviewPolicy.shared
-        let tree = app.mail.compliance.labelTree()
+        let tree = app.mail.composeEngine(composer).labelTree()   // MULTI-ACCOUNT step 5
         let s = policy.state(composer)
         @Bindable var st = s
         VStack(alignment: .leading, spacing: 6) {

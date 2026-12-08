@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import MailCore
+import AccountSessions
 
 // COMPOSE-HOOK: recipient autocomplete (CommGraph + /me/people + /users + groups), MailTips banners. The rest
 // (reply with attachments, reopened-draft chips, templates, spelling, table / rule) is in ComposerAssistModel.swift.
@@ -11,7 +12,9 @@ import MailCore
 @MainActor @Observable
 final class ComposeHub {
     static let shared = ComposeHub()
-    @ObservationIgnored private(set) var service: ComposeService?
+    /// The focused session's compose service (SessionBinder `.compose`): no stored copy, so autocomplete, MailTips and
+    /// draft attachments never run on another account's tokens.
+    var service: ComposeService? { SessionBinder.shared.value(.compose) }
     /// MailTips per composer.
     var tips: [UUID: [MailTip]] = [:]
     /// Addresses known to be groups / distribution lists (from suggestions), for the token icon.
@@ -20,7 +23,8 @@ final class ComposeHub {
     @ObservationIgnored var dragging: (composer: UUID, address: EmailAddress)?
     @ObservationIgnored private var fields: [String: RecipientAutocomplete] = [:]
 
-    func configure(service: ComposeService) { self.service = service }
+    /// SessionBinder detach: no MailTips, group verdicts or suggestions of the previous session.
+    func detach() { tips = [:]; groupAddresses = []; dragging = nil; fields = [:] }
 
     func autocomplete(_ c: ComposerState, _ f: RecipientFieldKind) -> RecipientAutocomplete {
         let k = "\(c.id)-\(f.rawValue)"
@@ -280,7 +284,8 @@ struct MailTipsBanners: View {
         // Debounced: restarts on every recipient change and asks Exchange 0.7 s after the last one.
         .task(id: MailTipsRequest.addresses(composer.allRecipients)) {
             let addrs = MailTipsRequest.addresses(composer.allRecipients)
-            guard !addrs.isEmpty, let svc = hub.service else { hub.tips[composer.id] = []; return }
+            // MULTI-ACCOUNT step 5: the bound service is the focused account's; another account's draft gets no MailTips.
+            guard !addrs.isEmpty, app.mail.isFocusedDraft(composer), let svc = hub.service else { hub.tips[composer.id] = []; return }
             try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled else { return }
             if let t = try? await svc.mailTips(addrs, mailbox: "me"), !Task.isCancelled { hub.tips[composer.id] = t }

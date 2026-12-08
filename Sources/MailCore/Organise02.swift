@@ -54,17 +54,36 @@ public enum Org02List: Sendable, Hashable {
 }
 
 /// Rows of the ORG02 lists, computed off the main thread by the app model and read here (no store work on the
-/// list path). Memory only; cleared on detach / wipe.
+/// list path). Memory only; cleared on detach / wipe. Keyed by owner (the session binding, MULTI-ACCOUNT-PLAN
+/// hubs-follow-session): it holds one owner's rows at a time, and a write computed for another owner (a refresh that
+/// finished after a lock / switch) is dropped, so one account's rows never show under another.
 public final class Org02ListCache: @unchecked Sendable {
     public static let shared = Org02ListCache()
     private let lock = NSLock()
     private var rows: [String: [MailMessage]] = [:]
     private var titles: [String: String] = [:]
-    public func set(_ list: Org02List, _ r: [MailMessage]) { lock.withLock { rows[list.idSuffix] = r } }
+    private var _owner: String?
+    public init() {}
+    /// Whose rows these are (nil: nobody's — empty, every write dropped).
+    public var owner: String? { lock.withLock { _owner } }
+    /// A new owner starts empty; the same owner keeps its rows.
+    public func bind(owner: String?) {
+        lock.withLock {
+            guard owner != _owner || owner == nil else { return }
+            _owner = owner; rows = [:]; titles = [:]
+        }
+    }
+    @discardableResult
+    public func set(_ list: Org02List, _ r: [MailMessage], owner: String?) -> Bool {
+        lock.withLock { guard owner != nil, owner == _owner else { return false }; rows[list.idSuffix] = r; return true }
+    }
     public func rows(_ list: Org02List) -> [MailMessage] { lock.withLock { rows[list.idSuffix] ?? [] } }
-    public func setTitle(_ t: String, for searchFolderId: String) { lock.withLock { titles[searchFolderId] = t } }
+    @discardableResult
+    public func setTitle(_ t: String, for searchFolderId: String, owner: String?) -> Bool {
+        lock.withLock { guard owner != nil, owner == _owner else { return false }; titles[searchFolderId] = t; return true }
+    }
     public func title(for searchFolderId: String) -> String? { lock.withLock { titles[searchFolderId] } }
-    public func reset() { lock.withLock { rows = [:]; titles = [:] } }
+    public func reset() { bind(owner: nil) }
 }
 
 // MARK: - Run rules now
@@ -350,6 +369,36 @@ public struct SearchFolderSpec: Codable, Sendable, Hashable, Identifiable {
     public var json: [String: Any] {
         ["@odata.type": "microsoft.graph.mailSearchFolder", "displayName": displayName,
          "includeNestedFolders": includeNestedFolders, "sourceFolderIds": sourceFolderIds, "filterQuery": filterQuery]
+    }
+}
+
+/// Which entries of `/mailFolders/searchfolders/childFolders` the sidebar lists. Outlook shows only the user's own
+/// search folders; Exchange, OWA and Outlook keep their system ones under the same parent (SearchFoldersView), and
+/// listing those verbatim gives rows like "OwaFV15.1AllFocusedAAMkAD…" or "{GUID}". Structural rules first (hidden,
+/// not a mailSearchFolder, empty / control-character name, brace GUID); the few name rules are UNVERIFIED on a
+/// tenant (names seen from Exchange's own search folders), kept short so a user's folder is never hidden by guesswork.
+public enum SearchFolderVisibility {
+    /// Exact system names (case-insensitive). UNVERIFIED.
+    static let systemNames: Set<String> = ["allitems", "allcontacts", "allcategorizeditems", "allpersonmetadata",
+                                           "alltodotasks", "reminders", "to-do search", "tracked mail processing"]
+    /// System name prefixes (case-sensitive). UNVERIFIED: OWA's Focused / Other view caches.
+    static let systemPrefixes = ["OwaFV"]
+
+    public static func isUserFolder(displayName: String?, isHidden: Bool?, odataType: String?) -> Bool {
+        if isHidden == true { return false }
+        if let t = odataType, t.trimmingCharacters(in: CharacterSet(charactersIn: "#")).lowercased() != "microsoft.graph.mailsearchfolder" { return false }
+        let name = (displayName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return false }
+        if name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control || $0 == "\u{FFFD}" }) { return false }
+        if isBraceGUID(name) { return false }
+        if systemNames.contains(name.lowercased()) { return false }
+        if systemPrefixes.contains(where: { name.hasPrefix($0) }) { return false }
+        return true
+    }
+
+    static func isBraceGUID(_ s: String) -> Bool {
+        guard s.hasPrefix("{"), s.hasSuffix("}") else { return false }
+        return UUID(uuidString: String(s.dropFirst().dropLast())) != nil
     }
 }
 

@@ -242,7 +242,7 @@ extension GraphMailService: MailReaderServicing {
         do {
             let m: GMMessage = try await send(url("\(item)/reportMessage"), method: "POST", mailbox: mailbox,
                                               json: Self.reportJSON(action, move: move))
-            return m.toModel(defaultFolder: "", tenant: labelTenant)
+            return m.toModel(defaultFolder: "", scope: labelScope)
         } catch MailServiceError.notFound {
             return try await reportFallback(action, messageId: messageId, mailbox: mailbox, move: move)
         } catch MailServiceError.http(let c, _) where [400, 405, 501].contains(c) {

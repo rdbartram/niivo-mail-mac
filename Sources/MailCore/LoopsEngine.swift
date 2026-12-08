@@ -65,6 +65,8 @@ public final class LoopsEngine: @unchecked Sendable, LoopSource {
         var suggested: Bool
         /// Keyed hashes of the anchors this loop was seeded from / merged with (seed suppression only).
         var anchors: [String]
+        /// Snoozed (still open) until this date. Optional, so rows written before snooze existed still decode.
+        var snoozedUntil: Date? = nil
     }
     struct Member: Codable, Hashable { var loop: String; var conv: String; var origin: LoopOrigin; var at: Date }
     struct Negative: Codable, Hashable { var loop: String; var conv: String; var at: Date }
@@ -86,6 +88,9 @@ public final class LoopsEngine: @unchecked Sendable, LoopSource {
         var people: [String: Set<String>] = [:]
         var orgs: [String: Set<String>] = [:]
         var last: [String: Date] = [:]
+        var first: [String: Date] = [:]
+        /// Lower-cased address → display name from metadata-visible headers (owners excluded).
+        var names: [String: String] = [:]
         var bulk: Set<String> = []
         /// The newest message of the conversation is mine.
         var lastMine: Set<String> = []
@@ -218,10 +223,19 @@ public final class LoopsEngine: @unchecked Sendable, LoopSource {
             i.anchors[cid] = a
             for x in a { i.df[x.key, default: 0] += 1 }
             var ps = Set<String>()
-            for x in xs { for e in KnowledgeEngine.addresses(x.m) { let k = e.address.lowercased(); if !k.isEmpty, !owners.contains(k) { ps.insert(k) } } }
+            for x in xs {
+                for e in KnowledgeEngine.addresses(x.m) {
+                    let k = e.address.lowercased()
+                    guard !k.isEmpty, !owners.contains(k) else { continue }
+                    ps.insert(k)
+                    let n = e.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !n.isEmpty, i.names[k] == nil { i.names[k] = n }
+                }
+            }
             i.people[cid] = ps
             i.orgs[cid] = Set(ps.compactMap { MailDomains.companyKey(for: $0) }).subtracting(ownerOrgs)
             i.last[cid] = xs.map(\.m.received).max()
+            i.first[cid] = xs.map(\.m.received).min()
             if xs.max(by: { $0.m.received < $1.m.received })?.mine == true { i.lastMine.insert(cid) }
             let inbound = xs.filter { !$0.mine }
             if !inbound.isEmpty, inbound.allSatisfy({ let c = ChannelClassifier.classify($0.m); return c != .person && c != .calendar }) {
@@ -278,23 +292,125 @@ public final class LoopsEngine: @unchecked Sendable, LoopSource {
     }
 
     private func summary(_ d: Def, _ members: [Member], _ i: Index) -> LoopSummary {
+        var s = base(d, members, i)
+        present(&s, d, members, i)
+        return s
+    }
+
+    /// The metadata part of a summary (cheap: index only). Title, neutral title and reasons come from `present`.
+    private func base(_ d: Def, _ members: [Member], _ i: Index) -> LoopSummary {
         let convs = members.map(\.conv)
         let people = Set(convs.flatMap { i.people[$0] ?? [] })
         let orgs = Set(convs.flatMap { i.orgs[$0] ?? [] })
         let confirmed = members.filter { $0.origin.isConfirmed }.count
         let newest = convs.max { (i.last[$0] ?? .distantPast, $0) < (i.last[$1] ?? .distantPast, $1) }
         let waiting: LoopWaitingOn = d.state != .open ? .none : newest.map { i.lastMine.contains($0) ? .them : .me } ?? .none
-        return LoopSummary(id: d.id, title: resolvedTitle(d, members: members, tier: .user), state: d.state, due: d.due,
+        return LoopSummary(id: d.id, title: nil, state: d.state, due: d.due,
                            confirmed: !d.suggested, conversationCount: members.count, confirmedCount: confirmed,
                            people: people.sorted(), organisations: orgs.sorted(),
-                           lastActivity: convs.compactMap { i.last[$0] }.max(), created: d.created, waitingOn: waiting)
+                           lastActivity: convs.compactMap { i.last[$0] }.max(), created: d.created, waitingOn: waiting,
+                           snoozedUntil: d.state == .open ? d.snoozedUntil : nil,
+                           visibleConversationCount: convs.filter { i.last[$0] != nil }.count)
+    }
+
+    // MARK: Title and reasons (user tier, derived at read time)
+
+    /// What the user may see of one message here: the context panel's row rule (hidden / metadata / full).
+    private func display(_ x: KnowledgeEngine.Msg, _ gate: AIGatePolicy) -> ContextRowDisplay {
+        ContextPanelRules.display(MailContentPolicy.policy(for: x.m, mailbox: x.mailbox, engine: gate.engine), isPrivate: x.m.isPrivate)
+    }
+
+    struct Source {
+        var conv: String
+        /// Visible (metadata) messages, oldest first, with their display rule.
+        var msgs: [(KnowledgeEngine.Msg, ContextRowDisplay)]
+        var last: Date
+        /// The first non-empty stripped subject of a `.full` message (nil: none may show a subject).
+        var subject: String?
+    }
+
+    /// The member conversations' visible messages. Hidden (`redactDetails`), private and unknown-label mail is not
+    /// even metadata-visible for the user tier (KnowledgeEngine.access), so it never reaches a title.
+    private func sources(_ members: [Member], _ gate: AIGatePolicy) -> [Source] {
+        members.compactMap { m in
+            let xs = knowledge.conversation(m.conv, tier: .user).sorted { ($0.m.received, $0.m.id) < ($1.m.received, $1.m.id) }
+            guard let last = xs.last?.m.received else { return nil }
+            let ds = xs.map { ($0, display($0, gate)) }
+            let subj = ds.lazy.filter { !$0.1.isHidden && $0.1.isFull }
+                .map { StoryAnchors.strippedSubject($0.0.m.subject).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+            return Source(conv: m.conv, msgs: ds, last: last, subject: subj.map { String($0.prefix(Self.maxTitle)) })
+        }
+    }
+
+    /// The strongest source: most visible messages, then newest activity, then id (deterministic).
+    static func strongest(_ xs: [Source]) -> Source? {
+        xs.max { ($0.msgs.count, $0.last, $1.conv) < ($1.msgs.count, $1.last, $0.conv) }
+    }
+
+    /// User-tier title, neutral title and reasons, from the loop's CURRENT sources (so rows stored without a title,
+    /// or whose title isn't on disk, get one at render time; nothing derived here is ever written back).
+    /// Title order: the user's own title; a seeded project-name title whose source conversation may still show a
+    /// subject; the strongest source conversation's stripped subject; any other seeded title whose source may show a
+    /// subject. No source may show a subject → nil title + neutral title.
+    private func present(_ s: inout LoopSummary, _ d: Def, _ members: [Member], _ i: Index) {
+        let gate = knowledge.gatePolicy
+        let src = sources(members, gate)
+        let kinds: [StoryAnchor.Kind] = members.compactMap { if case .proposed(let k, _) = $0.origin { return k } else { return nil } }
+        let stored: String? = {
+            guard !d.titleUser, let t = d.title, !t.isEmpty, let tc = d.titleConv else { return nil }
+            if let x = src.first(where: { $0.conv == tc }) { return x.subject != nil ? t : nil }
+            // The title conversation isn't a member (seeded from the matter's wider thread set): its own rule decides.
+            return knowledge.conversation(tc, tier: .user).contains { display($0, gate).isFull } ? t : nil
+        }()
+        let derived = Self.strongest(src.filter { $0.subject != nil })?.subject
+        if d.titleUser, let t = d.title, !t.isEmpty {
+            s.title = t
+        } else if kinds.contains(.proj), let t = stored {
+            s.title = t
+        } else {
+            s.title = derived ?? stored
+        }
+        s.neutralTitle = nil
+        if s.title == nil, !src.isEmpty {
+            let ds = src.flatMap { $0.msgs.map(\.1) }
+            if ds.contains(.metadata(.encrypted)) || ds.contains(.metadata(.captureProtected)) { s.neutralTitle = .protected }
+            else if ds.contains(.metadata(.privateMessage)) { s.neutralTitle = .privateMessage }
+            else if ds.contains(.metadata(.unknownLabel)) { s.neutralTitle = .unknownLabel }
+            else { s.neutralTitle = .protected }
+        }
+        // Reasons: the signals behind the loop, counts / names / dates / anchor kind only.
+        var why: [LoopWhy] = []
+        if !src.isEmpty {
+            var weight: [String: Int] = [:]
+            for x in src { for p in i.people[x.conv] ?? [] { weight[p, default: 0] += 1 } }
+            let ranked = weight.keys.sorted { (weight[$0]!, $1) > (weight[$1]!, $0) }
+            let names = ranked.prefix(2).map { i.names[$0] ?? $0 }
+            why.append(.conversations(count: src.count, people: names, morePeople: max(0, ranked.count - names.count),
+                                      since: src.compactMap { i.first[$0.conv] }.min()))
+        }
+        if let k = kinds.max(by: { Self.weight($0) < Self.weight($1) }) { why.append(.shared(k)) }
+        if d.state == .open {
+            if s.waitingOn == .me, let l = s.lastActivity { why.append(.yourReply(since: l)) }
+            let theirs = src.filter { i.lastMine.contains($0.conv) }.count
+            if theirs > 0 { why.append(.waitingOnThem(count: theirs)) }
+        }
+        s.why = why
     }
 
     private func summaries(includeSuggested: Bool, where pred: (LoopSummary) -> Bool = { _ in true }) -> [LoopSummary] {
         let r = loaded(), i = index()
         let by = r.byLoop()
+        // A suggestion with no visible source has nothing to show: it stays stored (so it isn't seeded again) but is
+        // never listed. Metadata filters run first; titles and reasons only for what is listed.
         return r.defs.values.filter { includeSuggested || !$0.suggested }
-            .map { summary($0, by[$0.id] ?? [], i) }.filter(pred)
+            .compactMap { d -> LoopSummary? in
+                let ms = by[d.id] ?? []
+                var s = base(d, ms, i)
+                guard pred(s), !d.suggested || s.visibleConversationCount > 0 else { return nil }
+                present(&s, d, ms, i)
+                return s
+            }
             .sorted { a, b in
                 let sa = a.state == .open ? 0 : 1, sb = b.state == .open ? 0 : 1
                 if sa != sb { return sa < sb }
@@ -496,15 +612,36 @@ public final class LoopsEngine: @unchecked Sendable, LoopSource {
     public func rename(_ loopId: String, to title: String, now: Date = Date()) {
         let t = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxTitle))
         guard !t.isEmpty else { return }
+        // The title the loop page shows (may be derived at read time and never stored).
+        let shown = loop(id: loopId)?.title
         edit { r, ops in
             // Return on an unchanged derived title is not a rename: it must not turn gated text into a stored user title.
-            if let d = r.defs[loopId], !d.titleUser, d.title == t { return }
+            if let d = r.defs[loopId], !d.titleUser, d.title == t || shown == t { return }
             touch(&r, &ops, loopId, now: now) { $0.title = t; $0.titleUser = true; $0.titleOnDisk = true; $0.titleConv = nil; $0.suggested = false }
         }
     }
 
+    /// Done / archived / reopened. Any state change ends a snooze (a reopened loop shows straight away).
     public func setState(_ loopId: String, _ s: LoopState, now: Date = Date()) {
-        edit { r, ops in touch(&r, &ops, loopId, now: now) { $0.state = s } }
+        edit { r, ops in touch(&r, &ops, loopId, now: now) { $0.state = s; $0.snoozedUntil = nil } }
+    }
+
+    /// "Dismiss" a suggested loop: it is archived, never deleted, so its anchors keep the seed pass from proposing it
+    /// again. A loop the user already confirmed is left alone (archive it explicitly instead).
+    public func dismissSuggestion(_ loopId: String, now: Date = Date()) {
+        edit { r, ops in
+            guard let d = r.defs[loopId], d.suggested else { return }
+            touch(&r, &ops, loopId, now: now) { $0.state = .archived; $0.snoozedUntil = nil }
+        }
+    }
+
+    /// Snooze an open loop until `until` (nil: wake it now). It stays open; surfaces that hide snoozed loops compare
+    /// `LoopSummary.snoozedUntil` with the current time.
+    public func snooze(_ loopId: String, until: Date?, now: Date = Date()) {
+        edit { r, ops in
+            guard let d = r.defs[loopId], d.state == .open else { return }
+            touch(&r, &ops, loopId, now: now) { $0.snoozedUntil = until.flatMap { $0 > now ? $0 : nil } }
+        }
     }
 
     public func setDue(_ loopId: String, _ due: Date?, now: Date = Date()) {
@@ -574,7 +711,7 @@ public final class LoopsEngine: @unchecked Sendable, LoopSource {
         guard let d = r.defs[id] else { return nil }
         let members = (r.byLoop()[id] ?? []).sorted { (i.last[$0.conv] ?? .distantPast, $0.conv) > (i.last[$1.conv] ?? .distantPast, $1.conv) }
         var s = summary(d, members, i)
-        s.title = resolvedTitle(d, members: members, tier: tier)
+        if case .ai = tier { s.title = resolvedTitle(d, members: members, tier: tier); s.neutralTitle = nil; s.why = [] }
         let acct = account
         var infos: [LoopMemberInfo] = []
         var threads: [KnowledgeThread] = []
@@ -620,6 +757,9 @@ public final class LoopsEngine: @unchecked Sendable, LoopSource {
         let (s, a) = lock.withLock { (shown.count, acceptedCount) }
         return "[Loops] open=\(open) confirmed=\(confirmed) suggested=\(suggested) proposalsShown=\(s) accepted=\(a)"
     }
+
+    /// Tests: the title as stored in this engine's rows (a fresh engine: as on disk), not the read-time one.
+    public func debugStoredTitle(_ id: String) -> String? { loaded().defs[id]?.title }
 
     /// Tests: rows in this account's namespace by type (1 loops, 2 memberships, 3 negatives).
     public func debugRowCounts() -> (loops: Int, members: Int, negatives: Int) {

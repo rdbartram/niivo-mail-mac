@@ -11,10 +11,13 @@ extension Backend {
     /// A backend over the APP's live sync/store. Read-only by construction: the server is created with
     /// `--read-only` semantics and nothing here calls `syncNow()` (which flushes the outbox).
     /// `aiMaxPriority`: pass `Int.max` for the on-device tier (the priority ceiling is a cloud rule).
+    /// `accountId` (required, MULTI-ACCOUNT step 6): the session's account, so `AccountScope.refusal` and result tagging
+    /// hold on every path — the in-process executor and the `claude -p` socket relay alike.
     public static func inProcess(sync: MailSync, store: MailStore, calendar: CalendarService, engine: CachedLabelPolicyEngine,
-                                 calendars: [CalendarInfo], me: EmailAddress, trust: TrustAIAccess, aiMaxPriority: Int) -> Backend {
+                                 calendars: [CalendarInfo], me: EmailAddress, trust: TrustAIAccess, aiMaxPriority: Int,
+                                 accountId: String) -> Backend {
         Backend(sync: sync, store: store, calendar: calendar, engine: engine, calendars: calendars, me: me, identities: [],
-                trust: trust, aiMaxPriority: aiMaxPriority, policySources: ["app"], fixtureMail: nil)
+                trust: trust, aiMaxPriority: aiMaxPriority, policySources: ["app"], fixtureMail: nil, accountId: accountId)
     }
 }
 

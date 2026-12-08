@@ -1,4 +1,5 @@
 import Foundation
+import CalendarCore
 
 // ORG02: list headers over $batch (Organise02ListHeaders.swift). Same sub-request shape as the body prefetch.
 
@@ -16,12 +17,12 @@ extension GraphMailService: ListHeaderSource {
             ["id": "\(i)", "method": "GET", "url": listHeaderRequestURL(id: id, mailbox: mailbox)]
         }
         let resp: GMListHeaderBatch = try await send(url("$batch"), method: "POST", mailbox: mailbox, json: ["requests": reqs])
-        let out = Self.parseListHeaderBatch(resp, ids: chunk, tenant: labelTenant)
+        let out = Self.parseListHeaderBatch(resp, ids: chunk, scope: labelScope)
         if let w = out.retryAfter { throttle?.record(mailbox: mailbox, retryAfter: w) }
         return out
     }
 
-    static func parseListHeaderBatch(_ resp: GMListHeaderBatch, ids: [String], tenant: String?) -> ListHeaderBatch {
+    static func parseListHeaderBatch(_ resp: GMListHeaderBatch, ids: [String], scope: LabelScope) -> ListHeaderBatch {
         var out = ListHeaderBatch()
         for r in resp.responses {
             guard let i = Int(r.id), i >= 0, i < ids.count else { continue }
@@ -31,7 +32,7 @@ extension GraphMailService: ListHeaderSource {
                 guard let b = r.body else { continue }
                 let probe = GMMessage(id: id, singleValueExtendedProperties: b.singleValueExtendedProperties ?? [])
                 let all = (b.internetMessageHeaders ?? []).compactMap { h in h.name.map { MessageHeader(name: $0, value: h.value ?? "") } }
-                out.items[id] = FetchedListHeaders(headers: ListHeaders.keep(all), labelId: probe.labelReading(tenant: tenant).labelId,
+                out.items[id] = FetchedListHeaders(headers: ListHeaders.keep(all), labelId: probe.labelReading(scope: scope).labelId,
                                                    isPrivate: probe.privateFromProps)
             case 429, 503, 504:
                 out.throttled.append(id)
@@ -46,7 +47,7 @@ extension GraphMailService: ListHeaderSource {
 
     /// Tests: parse a raw `$batch` response body.
     public static func debugParseListHeaderBatch(_ data: Data, ids: [String]) throws -> ListHeaderBatch {
-        parseListHeaderBatch(try JSONDecoder().decode(GMListHeaderBatch.self, from: data), ids: ids, tenant: nil)
+        parseListHeaderBatch(try JSONDecoder().decode(GMListHeaderBatch.self, from: data), ids: ids, scope: .none)
     }
 }
 

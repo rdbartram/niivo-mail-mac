@@ -134,7 +134,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 # Signing.
-#   Ad-hoc (default): runs in --fixtures mode only — MSAL's token cache fails with -34018 without entitlements.
+#   Ad-hoc (default): no keychain entitlements, so MSAL's token cache fails with -34018 and sign-in can't complete.
+#     A release build (default CONFIG) never shows sample data: unconfigured → "not configured", configured → the
+#     sign-in screen (which then fails). --fixtures and CC_TOKEN_FILE exist only in a debug build
+#     (./scripts/bundle.sh debug). --theme-preview / --render-icon use synthetic fixtures in either.
 #   Real:  SIGN_IDENTITY="Developer ID Application: … (TEAMID)" TEAM_ID=TEAMID [PROFILE=path.provisionprofile] ./scripts/bundle.sh
 #   keychain-access-groups lets MSAL use its shared cache group and our cache key live in the data-protection keychain.
 if [[ -n "${SIGN_IDENTITY:-}" && -n "${TEAM_ID:-}" ]]; then
@@ -204,5 +207,10 @@ ENTPLIST
   fi
 else
   codesign --force --deep --sign - "$APP"
-  echo "Built $APP (ad-hoc — fixtures only; $VERSION build $BUILD_NUMBER; updates $([[ -n "$SPARKLE_PUBLIC_KEY" ]] && echo on || echo off))"
+  if [[ "$CONFIG" == debug ]]; then
+    ADHOC_NOTE="ad-hoc debug — live sign-in fails without entitlements (MSAL -34018); use --fixtures or CC_TOKEN_FILE"
+  else
+    ADHOC_NOTE="ad-hoc release — no sample data; live sign-in fails without entitlements (MSAL -34018), sign it to use mail"
+  fi
+  echo "Built $APP ($ADHOC_NOTE; $VERSION build $BUILD_NUMBER; updates $([[ -n "$SPARKLE_PUBLIC_KEY" ]] && echo on || echo off))"
 fi

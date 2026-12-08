@@ -66,7 +66,7 @@ func runGraphStubTests() async {
 
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [GraphStub.self]
-    let svc = GraphCalendarService(token: { "test-token" }, session: URLSession(configuration: cfg))
+    let svc = GraphCalendarService(token: { "test-token" }, session: URLSession(configuration: cfg), labelScope: .none, claims: ClaimsEpisode())
     do {
         let store = try LocalStore(url: nil, cipher: AESGCMCipher(key: SymmetricKey(size: .bits256)))
         // Pre-existing cached item that the delta reports as removed.

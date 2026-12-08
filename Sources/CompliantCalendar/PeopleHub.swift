@@ -1,4 +1,5 @@
 import SwiftUI
+import AccountSessions
 import CalendarCore
 import MailCore
 
@@ -11,8 +12,9 @@ import MailCore
 final class PeopleHub {
     static let shared = PeopleHub()
 
-    @ObservationIgnored private(set) var service: PeopleService?
-    @ObservationIgnored var grant: (() async throws -> Void)?
+    /// The focused session's service (SessionBinder `.people`): no stored copy, so it can't outlive the session.
+    var service: PeopleService? { SessionBinder.shared.value(.people, as: HubService<PeopleService>.self)?.service }
+    var grant: (() async throws -> Void)? { SessionBinder.shared.value(.people, as: HubService<PeopleService>.self)?.grant }
     @ObservationIgnored weak var app: AppModel?
 
     var people: [PersonEntry] = []
@@ -35,27 +37,32 @@ final class PeopleHub {
 
     var isConfigured: Bool { service != nil }
 
-    func configure(service: PeopleService, grant: (() async throws -> Void)? = nil) {
-        self.service = service; self.grant = grant
-        people = []; contacts = []; folders = []; photos = [:]; noPhoto = []; card = nil
+    /// SessionBinder detach (switch / sign-out / wipe / lock) and before every rebind: nothing of the previous session.
+    func detach() {
+        people = []; contacts = []; folders = []; photos = [:]; noPhoto = []; card = nil; editor = nil
+        query = ""; selectedId = nil; loading = false; needsConsent = false; notice = nil; sharedOwners = []; sharedOwnerDraft = ""
     }
 
     var filtered: [PersonEntry] { PeopleMerge.filter(people, query: query) }
 
     func load() async {
         guard let service else { notice = L("People isn't available."); return }
+        let bound = SessionBinder.shared.binding(of: .people)
         loading = true; defer { loading = false }
         do {
             async let f = service.contactFolders()
             async let c = service.contacts(folderId: nil, owner: nil)
-            folders = (try? await f) ?? []
+            let gotFolders = (try? await f) ?? []
             var all = try await c
             for o in sharedOwners { all += (try? await service.contacts(folderId: nil, owner: o)) ?? [] }
-            contacts = all
             let dir = (try? await service.relevantPeople(top: 50)) ?? []
+            guard SessionBinder.shared.isCurrent(bound) else { return }   // switched / locked meanwhile: not this account's
+            folders = gotFolders
+            contacts = all
             people = PeopleMerge.merge(contacts: all, directory: dir, correspondents: correspondents())
             needsConsent = false; notice = nil
         } catch {
+            guard SessionBinder.shared.isCurrent(bound) else { return }
             if case MailServiceError.offline = error { notice = L("You're offline.") } else { needsConsent = true }
             people = PeopleMerge.merge(contacts: [], directory: [], correspondents: correspondents())
         }
@@ -117,7 +124,9 @@ final class PeopleHub {
         if let p = photos[userId] { return p }
         if noPhoto.contains(userId) { return nil }
         guard let service else { return nil }
+        let bound = SessionBinder.shared.binding(of: .people)
         let data = try? await service.photo(userId: userId)
+        guard SessionBinder.shared.isCurrent(bound) else { return nil }   // previous session's photo: dropped
         if let data {
             if photos.count >= photoCap { photos.removeAll() }
             photos[userId] = data
@@ -278,8 +287,9 @@ final class PresenceHub {
     /// Off until configured; switched off when the silent token or a call is refused (never prompts).
     private(set) var enabled = false
     private(set) var needsGrant = false
-    @ObservationIgnored private var cache: PresenceCache?
-    @ObservationIgnored private var grant: (() async throws -> Void)?
+    /// The focused session's presence cache (SessionBinder `.presence`): no stored copy.
+    private var cache: PresenceCache? { SessionBinder.shared.value(.presence, as: PresenceBinding.self)?.cache }
+    private var grant: (() async throws -> Void)? { SessionBinder.shared.value(.presence, as: PresenceBinding.self)?.grant }
     @ObservationIgnored private var visible: [String: Int] = [:]
     @ObservationIgnored private var internalCache: [String: Bool] = [:]
     /// nil = can't tell yet (store / settings not ready) -> not cached.
@@ -289,11 +299,20 @@ final class PresenceHub {
 
     var isConfigured: Bool { cache != nil }
 
-    func configure(cache: PresenceCache, grant: (() async throws -> Void)? = nil, internalCheck: @escaping (String) -> Bool?) {
-        self.cache = cache; self.grant = grant; self.internalCheck = internalCheck
-        internalCache = [:]; values = [:]; enabled = true; needsGrant = false
+    /// After `SessionBinder` bound `.presence`: dots for the new session (rows already on screen get them now).
+    func bound(internalCheck: @escaping (String) -> Bool?) {
+        self.internalCheck = internalCheck
+        internalCache = [:]; values = [:]; enabled = isConfigured; needsGrant = false
+        guard isConfigured else { return }
         startLoop()
-        if !visible.isEmpty { schedule() }   // rows already on screen get dots now
+        if !visible.isEmpty { schedule() }
+    }
+
+    /// SessionBinder detach: no presence, no internal/external verdicts and no loop of the previous session.
+    func detach() {
+        pending?.cancel(); pending = nil; loop?.cancel(); loop = nil
+        internalCache = [:]; values = [:]; enabled = false; needsGrant = false
+        internalCheck = { _ in nil }
     }
 
     func isInternal(_ address: String) -> Bool {
@@ -318,7 +337,8 @@ final class PresenceHub {
     }
 
     func turnOn() async {
-        do { try await grant?(); needsGrant = false; enabled = true; await cache?.reset(); schedule() }
+        guard let grant, let cache else { return }
+        do { try await grant(); needsGrant = false; enabled = true; await cache.reset(); schedule() }
         catch { needsGrant = true }
     }
 
@@ -343,16 +363,19 @@ final class PresenceHub {
 
     private func refresh() async {
         guard enabled, let cache else { return }
+        let bound = SessionBinder.shared.binding(of: .presence)
         let keys = visible.keys.filter { isInternal($0) }   // external senders never cause a directory call
         guard !keys.isEmpty else { return }
         do {
             let got = try await cache.lookup(keys)
+            guard SessionBinder.shared.isCurrent(bound) else { return }   // a lookup of the previous session: dropped
             var next = values
             for (k, v) in got { next[k] = v }
             if next != values { values = next }
             // Rate-limited round (or new rows): ask again once the minimum interval has passed.
             if await cache.unanswered(keys) > 0 { schedule(after: Int(cache.minInterval * 1000) + 300) }
         } catch {
+            guard SessionBinder.shared.isCurrent(bound) else { return }
             if case MailServiceError.offline = error { return }
             enabled = false; needsGrant = true   // passive UI: go quiet, wait for an explicit grant
         }
@@ -364,8 +387,9 @@ final class PresenceHub {
 @MainActor @Observable
 final class TasksHub {
     static let shared = TasksHub()
-    @ObservationIgnored private(set) var service: TodoService?
-    @ObservationIgnored var grant: (() async throws -> Void)?
+    /// The focused session's To Do service (SessionBinder `.tasks`): no stored copy.
+    var service: TodoService? { SessionBinder.shared.value(.tasks, as: HubService<TodoService>.self)?.service }
+    var grant: (() async throws -> Void)? { SessionBinder.shared.value(.tasks, as: HubService<TodoService>.self)?.grant }
     var lists: [TodoList] = []
     var selectedListId: String?
     var tasks: [TodoTask] = []
@@ -383,15 +407,19 @@ final class TasksHub {
         }
     }
 
-    func configure(service: TodoService, grant: (() async throws -> Void)? = nil) {
-        self.service = service; self.grant = grant; lists = []; tasks = []; selectedListId = nil
+    /// SessionBinder detach: no list or task of the previous session.
+    func detach() {
+        lists = []; tasks = []; selectedListId = nil; newTitle = ""; loading = false; needsConsent = false; notice = nil
     }
 
     func load() async {
         guard let service else { notice = L("To Do isn't available."); return }
+        let bound = SessionBinder.shared.binding(of: .tasks)
         loading = true; defer { loading = false }
         do {
-            lists = try await service.lists()
+            let got = try await service.lists()
+            guard SessionBinder.shared.isCurrent(bound) else { return }   // switched / locked meanwhile
+            lists = got
             if selectedListId == nil || selectedList == nil {
                 selectedListId = (lists.first { $0.kind == .defaultList } ?? lists.first)?.id
             }
@@ -411,7 +439,11 @@ final class TasksHub {
 
     func loadTasks() async {
         guard let service, let id = selectedListId else { tasks = []; return }
-        do { tasks = try await service.tasks(listId: id) } catch { notice = L("Couldn't load tasks.") }
+        let bound = SessionBinder.shared.binding(of: .tasks)
+        do {
+            let got = try await service.tasks(listId: id)
+            if SessionBinder.shared.isCurrent(bound) { tasks = got }
+        } catch { if SessionBinder.shared.isCurrent(bound) { notice = L("Couldn't load tasks.") } }
     }
 
     func add() async {
@@ -478,53 +510,23 @@ final class TasksHub {
     }
 }
 
-// MARK: - Wiring (called from MailboxManager's configure*Extras, one line each)
+// MARK: - Wiring (built by AppModel.bindSessionHubs through SessionBinder; nothing here stores a service)
 
 extension MailModel {
-    /// Idempotent: also called lazily from the People / Tasks windows and presence dots before Mail has started.
-    func configurePeopleFixtures() {
-        guard !PeopleHub.shared.isConfigured else { return }
-        PeopleHub.shared.configure(service: FixturePeopleService())
-        TasksHub.shared.configure(service: FixtureTodoService())
-        // Synthetic ids for every address (fixture mail senders aren't all in the fixture directory).
-        PresenceHub.shared.configure(cache: PresenceCache(service: FixturePresenceService(),
-                                                          resolve: { a in Dictionary(a.map { ($0, "fx-" + $0) }, uniquingKeysWith: { x, _ in x }) }),
-                                     internalCheck: { [weak self] a in self?.isInternalAddress(a) })
-    }
-
     /// Internal domains from settings (same rule as the external-recipient warning), else CommGraph's view; nil when
     /// neither is known yet.
     func isInternalAddress(_ a: String) -> Bool? {
         if !settings.internalDomains.isEmpty { return RecipientCheck.isInternal(a, internalDomains: settings.internalDomains) }
         return store?.graph?.person(a)?.isInternal
     }
-
-    func configurePeopleLive(auth: Auth) {
-        // ACCOUNTS-HOOK: configured once per account; another account (switch) replaces the services, which clears
-        // the previous account's people, contacts, tasks and presence.
-        guard !PeopleHub.shared.isConfigured || PeopleHubAccount.current != auth.accountKey else { return }
-        PeopleHubAccount.current = auth.accountKey
-        let people = GraphPeopleService(token: { try await auth.peopleToken() })
-        PeopleHub.shared.configure(service: people, grant: { try await auth.grantAccess(scopes: Auth.peopleScopes) })
-        TasksHub.shared.configure(service: GraphTodoService(token: { try await auth.todoToken() }),
-                                  grant: { try await auth.grantAccess(scopes: Auth.todoScopes) })
-        let cache = PresenceCache(service: GraphPresenceService(token: { try await auth.presenceToken() }),
-                                  resolve: { try await people.directoryIds(addresses: $0) })
-        PresenceHub.shared.configure(cache: cache,
-                                     grant: { try await auth.grantAccess(scopes: Auth.presenceScopes + Auth.peopleScopes) },
-                                     internalCheck: { [weak self] a in self?.isInternalAddress(a) })
-    }
 }
 
 extension AppModel {
-    /// Lazy wiring for People / To Do / presence when Mail hasn't started yet (Calendar is the default section).
+    /// People / To Do / presence before Mail has started (Calendar is the default section): binds the session hubs if
+    /// the focused session is live, never with an Auth of its own (MULTI-ACCOUNT-PLAN hubs-follow-session).
     func ensurePeopleHubs() {
-        guard !PeopleHub.shared.isConfigured else { return }
         PeopleHub.shared.app = self
-        if isFixtureMode { mail.configurePeopleFixtures() }
-        else if mode == .live, let auth { mail.configurePeopleLive(auth: auth) }
+        guard !PeopleHub.shared.isConfigured else { return }
+        bindSessionHubs()
     }
 }
-
-/// ACCOUNTS-HOOK: which account the People / Tasks / Presence hubs were configured for.
-@MainActor enum PeopleHubAccount { static var current: String? }

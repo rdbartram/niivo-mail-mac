@@ -3,6 +3,7 @@ import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
 import MailCore
+import CalendarCore
 
 // COMPOSE02: @mentions, group expansion, image size on send, writing direction, Edit-menu rule, signature / template
 // export + import. Synthetic data only.
@@ -95,7 +96,7 @@ private func composer02Groups() async {
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphGroupsService(readToken: { "r" }, writeToken: { "w" }, session: URLSession(configuration: cfg))
+    let svc = GraphGroupsService(readToken: { "r" }, writeToken: { "w" }, session: URLSession(configuration: cfg), claims: ClaimsEpisode(), labelScope: .none)
     do {
         let id = try await svc.groupId(forMail: "team@contoso.example")
         let q = MailStub.log.first?.query.removingPercentEncoding ?? ""

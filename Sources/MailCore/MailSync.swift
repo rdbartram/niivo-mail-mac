@@ -259,6 +259,15 @@ public actor MailSync {
         onChange(.status(status))
     }
 
+    /// LIFECYCLE-HOOK: another Graph client (Drive, Groups, People…) hit a claims challenge the silent re-auth couldn't
+    /// satisfy: the same "sign in again" state as a mail 401 with claims. Cleared by re-auth or the next clean pass.
+    public func noteClaimsChallenge(_ claims: String) {
+        guard status.claimsChallenge != claims || !status.authRequired else { return }
+        status.authRequired = true; status.claimsChallenge = claims
+        note("Sign-in needed: claims challenge")
+        onChange(.status(status))
+    }
+
     private func handle(_ error: Error) {
         if let e = error as? MailServiceError, e == .offline { setPhase(.offline) }
         else {

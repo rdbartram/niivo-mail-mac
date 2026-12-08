@@ -37,6 +37,9 @@ final class TodayModel {
     static let folderId = VirtualFolder.today.id
     func isActive(_ mail: MailModel) -> Bool { mail.selectedFolderId == Self.folderId }
 
+    /// Lock / sign-out / wipe / switch (SessionTeardownStep.today): no card of the previous session.
+    func reset() { plan = TodayPlan(); needs = []; waiting = []; fyi = []; flow = nil }
+
     /// After the first mail open: "Open Today at launch".
     func launch(_ mail: MailModel) {
         guard !launched else { return }

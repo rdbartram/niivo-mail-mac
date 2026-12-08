@@ -14,7 +14,7 @@ import MailCore
     /// The inspector's policy (Purview-adjusted) decides; the device's copy-out rule too. Panel on main, write off main.
     static func exportICS(_ e: CalendarEvent, app: AppModel) {
         let p = PurviewEventPolicy.adjusted(app.policy(for: e), eventId: e.id)
-        if let why = ICSExportGate.reason(p, deviceCopyOut: app.trust.effectivePolicy.allowCopyOut) {
+        if let why = ICSExportGate.reason(p, deviceCopyOut: app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut) {
             CalendarNotice.show(L("The event can't be exported"), why); return
         }
         let panel = NSSavePanel()
@@ -253,7 +253,7 @@ struct Calendar02Commands: View {
 
 @MainActor enum CalendarPrinter {
     static func print(_ app: AppModel) {
-        if let why = CalendarPrint.refusal(devicePrint: app.trust.effectivePolicy.allowPrint) {
+        if let why = CalendarPrint.refusal(devicePrint: app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowPrint) {
             CalendarNotice.show(L("The calendar can't be printed"), why); return
         }
         let range = app.visibleRange
@@ -325,7 +325,7 @@ struct EventInspectorExtras: View {
     var policy: ContentPolicy
 
     var body: some View {
-        let exportWhy = ICSExportGate.reason(policy, deviceCopyOut: model.trust.effectivePolicy.allowCopyOut)
+        let exportWhy = ICSExportGate.reason(policy, deviceCopyOut: model.trust.effectivePolicy(forAccount: model.focusedAccountId).allowCopyOut)
         let b = MeetingBriefModel.shared
         let briefWhy = b.unavailable(event, policy: policy, app: model)
         VStack(alignment: .leading, spacing: 8) {

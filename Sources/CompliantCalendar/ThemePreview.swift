@@ -1,4 +1,5 @@
 import SwiftUI
+import CalendarCore
 import AppKit
 import MailCore
 
@@ -7,6 +8,7 @@ import MailCore
 @main
 enum AppEntry {
     @MainActor static func main() {
+        NoDiskCache.install()   // before any session exists: no Graph response is ever cached on disk
         if ThemePreview.isRunning { ThemePreview.run() } else { CompliantCalendarApp.main() }
     }
 }
@@ -66,6 +68,8 @@ enum AppEntry {
         await model.startMailIfNeeded()
         let mail = model.mail
         try await waitFor("mail rows") { !mail.visibleRows.isEmpty }
+        if CommandLine.arguments.contains("--people-only") { try await peopleShots(model, dir: dir); return }
+        if CommandLine.arguments.contains("--sidebar-only") { try await sidebarShots(model, dir: dir); return }
 
         // Reader: a labelled, watermarked message if the fixtures have one, else any labelled one.
         let rows = mail.visibleRows
@@ -267,6 +271,78 @@ enum AppEntry {
         try IconRender.glyphSheet(outDir: dir)
         try await IconRender.run(outDir: dir.appendingPathComponent("icon", isDirectory: true))
         print("theme-preview: wrote PNGs to \(dir.path)")
+    }
+
+    /// `--theme-preview <dir> --people-only`: the People surface, contact card, loop page and context panel at the
+    /// default, small and Desk-tile sizes (fixtures only), for layout review in each language (`-AppleLanguages`).
+    private static func peopleShots(_ model: AppModel, dir: URL) async throws {
+        let mail = model.mail, skin = model.skin
+        func shot<V: View>(_ name: String, _ size: CGSize, _ v: V) async throws {
+            let root = v.environment(model).skinned(skin).background(skin.ground).frame(width: size.width, height: size.height)
+            try await capture(root, size: size, dark: false, to: dir.appendingPathComponent("\(name).png"))
+        }
+        let m = PeopleSurfaceModel.shared
+        await m.refresh(model)
+        if let best = m.directory.people.max(by: { $0.open.count < $1.open.count }) { m.select(address: best.address) }
+        await m.refresh(model)
+        // Fixture store only: give the shown person loops in each row state (long title, snoozed, due) to lay out.
+        if m.page?.loops.isEmpty ?? false, let l = LoopsModel.shared.engine(mail), let convs = m.page?.person.conversations.sorted(), convs.count >= 3 {
+            l.createLoop(title: "Rahmenvertrag 2027 Verlängerung, Nachtrag zur Preisanpassung und Rückfragen der Rechtsabteilung", conversations: [convs[0]])
+            let b = l.createLoop(title: "Board pack Q4", conversations: [convs[1]], due: Date().addingTimeInterval(3 * 86_400))
+            let c = l.createLoop(title: "Offsite logistics", conversations: [convs[2]])
+            l.snooze(c, until: Date().addingTimeInterval(2 * 86_400))
+            _ = b
+            await m.refresh(model)
+        }
+        print("people-preview: loops wired=\(m.loopSource != nil) people=\(m.directory.people.count) page loops=\(m.page?.loops.count ?? -1)")
+        try await shot("people-1000x600", CGSize(width: 1000, height: 600), KnowledgePageRoot())
+        try await shot("people-1280x800", CGSize(width: 1280, height: 800), KnowledgePageRoot())
+        try await shot("people-tile-640x700", CGSize(width: 640, height: 700), PeopleSurfaceView())
+        try await shot("people-tile-860x700", CGSize(width: 860, height: 700), PeopleSurfaceView())
+        model.ensurePeopleHubs()
+        PeopleHub.shared.app = model
+        await PeopleHub.shared.load()
+        if let p = PeopleHub.shared.people.first { PeopleHub.shared.select(p) }
+        try await Task.sleep(for: .milliseconds(600))
+        try await shot("contacts-860x560", CGSize(width: 860, height: 560), PeopleWindowRoot())
+        if let l = m.page?.loops.first ?? LoopsModel.shared.engine(mail)?.loops(includeSuggested: true).first {
+            LoopsModel.shared.pageId = l.id
+            await LoopsModel.shared.loadPage(l.id, mail: mail)
+            try await shot("loop-520x480", CGSize(width: 520, height: 600), LoopPageRoot())
+        }
+        if let r = mail.visibleRows.first { mail.selectedMessageId = r.id }
+        try? await waitFor("reader", timeout: 5) { mail.reader?.loading == false }
+        try await Task.sleep(for: .milliseconds(800))
+        try await shot("context-280x700", CGSize(width: 280, height: 700), ContextPanel())
+        print("people-preview: wrote PNGs to \(dir.path)")
+    }
+
+    /// `--theme-preview <dir> --sidebar-only`: the sidebar as account groups (focused A with the live fixture blocks,
+    /// B open with its folders, C locked, D collapsed) in the niivo and classic skins, for layout review per language.
+    private static func sidebarShots(_ model: AppModel, dir: URL) async throws {
+        let mail = model.mail
+        let mk = { (id: String, name: String, user: String, c: AccountColour) in Account(id: id, tenantId: id, username: user, displayName: name, colour: c) }
+        let a = mk("pa", "Contoso", "ryan@contoso.example", .teal), b = mk("pb", "Fabrikam Holding AG (Zürich)", "r.bartram@fabrikam.example", .rose)
+        let c = mk("pc", "Tailspin", "ryan@tailspin.example", .amber), d = mk("pd", "Northwind", "ryan@northwind.example", .slate)
+        let folders = (mail.folders["me"] ?? []).map { f -> MailFolder in var f = f; f.id = "b-" + f.id; f.parentId = f.parentId.map { "b-" + $0 }; return f }
+        let favs = folders.prefix(2).map { FavouriteItem.folder(id: $0.id, mailbox: "me") }
+        func preview(collapsed: Set<String>) -> SidebarAccountsLayout { SidebarAccountGroups.layout(
+            accounts: [a, b, c, d],
+            inputs: [a.id: SidebarAccountInput(state: .open, unread: 12),
+                     b.id: SidebarAccountInput(state: .open, unread: 3, folders: folders, favourites: Array(favs)),
+                     c.id: SidebarAccountInput(state: .locked), d.id: SidebarAccountInput(state: .open, unread: 5, folders: folders)],
+            focused: a.id, collapsed: collapsed, showAllInboxes: true,
+            order: { MailboxDisplay.sortKey($0) < MailboxDisplay.sortKey($1) }) }
+        defer { SidebarAccountsModel.shared.preview = nil }
+        for (name, theme, col) in [("niivo", Theme.niivo, [d.id]), ("classic", Theme.classic, [d.id]),
+                                   ("niivo-others", Theme.niivo, [a.id, d.id]), ("classic-others", Theme.classic, [a.id, d.id])] {
+            SidebarAccountsModel.shared.preview = preview(collapsed: Set(col))
+            let skin = Skin(theme: theme)
+            let v: AnyView = theme.brand ? AnyView(NiivoSidebar()) : AnyView(MailSidebar())
+            let root = v.environment(model).skinned(skin).background(skin.ground).frame(width: 280, height: 1100)
+            try await capture(root, size: CGSize(width: 280, height: 1100), dark: false, to: dir.appendingPathComponent("sidebar-\(name).png"))
+        }
+        print("sidebar-preview: wrote PNGs to \(dir.path)")
     }
 
     private static func waitFor(_ what: String, timeout: Double = 10, _ cond: () -> Bool) async throws {

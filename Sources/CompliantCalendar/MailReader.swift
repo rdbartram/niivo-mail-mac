@@ -53,7 +53,7 @@ struct ReaderContent: View {
     }
 
     /// Copy-out is allowed only if the label AND the device trust policy allow it.
-    private var allowCopy: Bool { reader.policy.allowCopy && app.trust.effectivePolicy.allowCopyOut }
+    private var allowCopy: Bool { reader.policy.allowCopy && app.trust.effectivePolicy(forAccount: reader.accountId).allowCopyOut }
 
     var body: some View {
         let p = reader.policy
@@ -64,7 +64,7 @@ struct ReaderContent: View {
                 // capture shield and watermark.
                 InlineReplyPane(composer: c, reader: reader, allowCopy: allowCopy)
             } else {
-                ReaderHeader(reader: reader, allowCopy: allowCopy)
+                ReaderHeader(reader: reader, allowCopy: allowCopy, paneHost: paneHost)
                 LoopReaderChip(reader: reader)   // LOOPS-HOOK: confirmed loop chip
                 PromiseReaderLine(reader: reader)   // PROMISES-HOOK: "You promised: … by Fri"
                 ReaderExtrasBlock(reader: reader)   // READER2-HOOK: invite card, unsubscribe, find bar (ReaderActions2/3.swift)
@@ -91,6 +91,8 @@ struct ReaderHeader: View {
     @Environment(AppModel.self) private var app
     var reader: ReaderState
     var allowCopy: Bool
+    /// CONTEXT-HOOK: the reading pane (not a message window) gets the context panel toggle.
+    var paneHost = false
 
     var body: some View {
         let m = reader.header
@@ -108,6 +110,7 @@ struct ReaderHeader: View {
                 HStack(spacing: 4) {
                     ReaderActions(reader: reader)
                     TaskFromMessageButton(message: m, policy: p)   // PEOPLE-HOOK: Add to To Do (PeopleViews.swift)
+                    if paneHost && app.theme.brand { ContextPanelToggle(compact: true) }   // CONTEXT-HOOK
                 }
                 .padding(.horizontal, 8).padding(.vertical, 4).niivoGlassCapsule()   // GLASS: the reader's action toolbar floats
             }
@@ -206,7 +209,7 @@ struct ReaderActions: View {
                     }
                 }
                 .disabled(m.from == nil || reader.mailbox != "me")
-                Button(L("Load Remote Images")) { mail.allowImages(for: reader) }.disabled(reader.policy.labelState != .unlabeled)   // THREAD-HOOK: per message
+                Button(L("Load Remote Images")) { mail.allowImages(for: reader) }.disabled(!RemoteImageRule.allows(reader.policy))   // THREAD-HOOK: per message
                 Toggle(L("Always Load Remote Images From This Sender"), isOn: Binding(   // READER-HOOK
                     get: { mail.senderImagesAllowed(reader) }, set: { mail.setAlwaysLoadImages($0, for: reader) }))
                     .disabled(!mail.canAlwaysLoadImages(reader))
@@ -246,7 +249,7 @@ struct AttachmentList: View {
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(app.theme.brand ? AnyShapeStyle(app.skin.soft) : AnyShapeStyle(.quaternary.opacity(0.5)), in: app.skin.rounded)
                         .overlay { if app.theme.brand { Rectangle().strokeBorder(app.skin.hair2, lineWidth: 1) } }
-                        .help(app.trust.effectivePolicy.allowAttachmentsDownload
+                        .help(app.trust.effectivePolicy(forAccount: app.mail.reader?.accountId ?? app.focusedAccountId).allowAttachmentsDownload
                               ? L("Opening attachments isn't wired in this build")
                               : L("Downloading attachments is blocked by this Mac's trust policy"))
                     }
@@ -325,12 +328,12 @@ struct ReaderBody: View {
                 let id = reader.header.id
                 let original = ReaderColours.shared.showsOriginal(id)
                 VStack(spacing: 0) {
-                    if r.blocked > 0 && !mail.remoteAllowed(for: reader) { RemoteBar(count: r.blocked, labelled: p.labelState != .unlabeled, reader: reader) }
+                    if r.blocked > 0 && !mail.remoteAllowed(for: reader) { RemoteBar(count: r.blocked, block: RemoteImageRule.block(p), reader: reader) }
                     if scheme == .dark && (original || ReaderAppearance.setsOwnColours(html)) { OriginalColoursBar(messageId: id, original: original) }
                     MailWebView(html: MailHTML.document(html, noSelect: !allowCopy, original: original, dark: scheme == .dark, brand: app.theme.brand),
                                 allowRemote: mail.remoteAllowed(for: reader), allowCopy: allowCopy,
-                                allowPrint: p.allowPrint && app.trust.effectivePolicy.allowPrint,
-                                allowExport: p.allowExport && app.trust.effectivePolicy.allowCopyOut,
+                                allowPrint: p.allowPrint && app.trust.effectivePolicy(forAccount: reader.accountId).allowPrint,
+                                allowExport: p.allowExport && app.trust.effectivePolicy(forAccount: reader.accountId).allowCopyOut,
                                 onKey: keys,   // TRIAGE3-HOOK
                                 onPrint: { ReaderPrint.print(reader, app: app) })   // READER2-HOOK
                 }
@@ -360,15 +363,15 @@ struct ProtectedReaderBody: View {
         let pc = app.protectedContent
         let view = ProtectedBodyView(state: st, outlookLink: reader.header.webLink,
                                      allowCopy: allowCopy,
-                                     allowPrint: p.allowPrint && app.trust.effectivePolicy.allowPrint,
-                                     allowExport: p.allowExport && app.trust.effectivePolicy.allowCopyOut,
+                                     allowPrint: p.allowPrint && app.trust.effectivePolicy(forAccount: reader.accountId).allowPrint,
+                                     allowExport: p.allowExport && app.trust.effectivePolicy(forAccount: reader.accountId).allowCopyOut,
                                      onKey: onKey ?? { e in MailKeys.handle(e, mail: app.mail) },   // TRIAGE3-HOOK
                                      onRetry: pc.map { pc in { pc.retry(itemId: id, mailbox: mb) } },
                                      onGrantAccess: pc.map { pc in { pc.requestAccess(itemId: id, mailbox: mb) } })
         Group {
             if case .decrypted = st {
                 view.safeAreaInset(edge: .bottom) {   // PURVIEW-HOOK: decrypted attachments, licence-gated
-                    ProtectedAttachmentsSection(itemId: id, mailbox: mb, coordinator: pc, allowCopyOut: app.trust.effectivePolicy.allowCopyOut).padding(.horizontal, 18).padding(.vertical, 6)
+                    ProtectedAttachmentsSection(itemId: id, mailbox: mb, coordinator: pc, allowCopyOut: app.trust.effectivePolicy(forAccount: reader.accountId).allowCopyOut).padding(.horizontal, 18).padding(.vertical, 6)
                 }
             } else { view.padding(18).frame(maxWidth: .infinity, alignment: .leading) }
         }
@@ -405,18 +408,19 @@ struct OriginalColoursBar: View {
 struct RemoteBar: View {
     @Environment(AppModel.self) private var app
     var count: Int
-    var labelled: Bool
+    /// Why the rule keeps them blocked even on request (nil → the user may load them).
+    var block: RemoteImageRule.Block?
     var reader: ReaderState?
     var body: some View {
         HStack(spacing: 8) {
             NSymbol("photo.badge.exclamationmark").foregroundStyle(.secondary)
             Text(L("%lld remote images blocked", count))
-            if labelled { Text(L("· stays blocked for labelled mail")).foregroundStyle(.secondary) }
+            if let b = block { Text(MailModel.remoteImagesBlockedSuffix(b)).foregroundStyle(.secondary) }
             Spacer()
-            if !labelled { Button(L("Load Images")) { if let r = reader { app.mail.allowImages(for: r) } else { app.mail.allowImages() } }.help(L("This message only (⇧I)")) }   // THREAD-HOOK: per message
-            if !labelled, let r = reader, app.mail.canAlwaysLoadImages(r) {
+            if block == nil { Button(L("Load Images")) { if let r = reader { app.mail.allowImages(for: r) } else { app.mail.allowImages() } }.help(L("This message only (⇧I)")) }   // THREAD-HOOK: per message
+            if block == nil, let r = reader, app.mail.canAlwaysLoadImages(r) {
                 Button(L("Always From This Sender")) { app.mail.setAlwaysLoadImages(true, for: r) }
-                    .help(L("Remote images from %@ always load (never for labelled mail)", r.header.from?.address ?? L("this sender")))
+                    .help(L("Remote images from %@ always load (never for protected mail)", r.header.from?.address ?? L("this sender")))
             }
         }
         .font(.caption).padding(.horizontal, 18).padding(.vertical, 6)

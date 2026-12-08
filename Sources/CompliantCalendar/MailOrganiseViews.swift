@@ -75,15 +75,18 @@ struct ListFilterBar: View {
 // MARK: - Sidebar
 
 enum SmartSidebarItems {
-    @MainActor static func items(mail: MailModel, ui: MailListUI) -> [VirtualFolder] {
+    @MainActor static func items(mail: MailModel, ui: MailListUI, multiAccount: Bool = false) -> [VirtualFolder] {
         var out: [VirtualFolder] = []
-        if ui.showUnifiedInbox && mail.mailboxes.count > 1 { out.append(.unifiedInbox) }
+        // MULTI-ACCOUNT step 4: with more than one account, All Inboxes spans every account (and its mailboxes).
+        // Step 6: it sits above the account groups (`AllInboxesSidebarRow`), not inside the focused account's group.
+        if multiAccount {}
+        else if ui.showUnifiedInbox && mail.mailboxes.count > 1 { out.append(.unifiedInbox) }
         out += ui.sidebarSmart.map { .smart($0, mailbox: "me") }
         out.append(.promises)   // PROMISES-HOOK: the promises ledger smart folder
         return out
     }
     static func symbol(_ v: VirtualFolder) -> String {
-        switch v { case .today: "sun.max"; case .unifiedInbox: "tray.2"; case .smart(let s, _): s.symbol; case .list(let l): l.symbol; case .promises: "checkmark.seal" }
+        switch v { case .today: "sun.max"; case .unifiedInbox, .allAccounts: "tray.2"; case .smart(let s, _): s.symbol; case .list(let l): l.symbol; case .promises: "checkmark.seal" }
     }
 }
 
@@ -91,7 +94,7 @@ enum SmartSidebarItems {
 struct SmartViewsSidebarSection: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        let items = SmartSidebarItems.items(mail: app.mail, ui: MailListUI.shared)
+        let items = SmartSidebarItems.items(mail: app.mail, ui: MailListUI.shared, multiAccount: app.accounts.registry.isMultiAccount)
         if !items.isEmpty {
             Section(L("Smart views")) {
                 ForEach(items, id: \.self) { v in
@@ -109,7 +112,7 @@ struct SmartViewsSidebarBlock: View {
     @Environment(\.skin) private var skin
     var body: some View {
         let mail = app.mail
-        let items = SmartSidebarItems.items(mail: mail, ui: MailListUI.shared)
+        let items = SmartSidebarItems.items(mail: mail, ui: MailListUI.shared, multiAccount: app.accounts.registry.isMultiAccount)
         if !items.isEmpty {
             MonoLabel(L("Smart views"), color: skin.ink, wide: true, weight: .medium)
                 .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
@@ -138,7 +141,7 @@ struct SmartSidebarMenu: View {
     var body: some View {
         let ui = MailListUI.shared
         switch view {
-        case .unifiedInbox: Button(L("Hide All Inboxes")) { ui.showUnifiedInbox = false }
+        case .unifiedInbox, .allAccounts: Button(L("Hide All Inboxes")) { ui.showUnifiedInbox = false }
         case .smart(let s, _):
             Button(L("Remove from Sidebar")) { ui.sidebarSmart.removeAll { $0 == s } }
             FavouriteToggle(item: .smart(s))   // ORG2-HOOK

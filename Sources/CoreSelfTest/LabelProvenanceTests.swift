@@ -24,23 +24,23 @@ func runLabelProvenanceTests() {
     }
 
     // 1. Parser provenance.
-    let rOurs = MIPMetadata.read(hdr(oursId, site: home), homeTenant: home)
+    let rOurs = MIPMetadata.read(hdr(oursId, site: home), scope: .tenant(home))
     check(rOurs == LabelReading(labelId: oursId, origin: .home), "our SiteId → our label, origin home")
-    let rBraced = MIPMetadata.read(hdr(oursId, site: "{\(home.uppercased())}"), homeTenant: home)
+    let rBraced = MIPMetadata.read(hdr(oursId, site: "{\(home.uppercased())}"), scope: .tenant(home))
     check(rBraced.origin == .home, "SiteId in braces / upper case still recognised as ours")
-    let rForeign = MIPMetadata.read(hdr(foreignId, site: other), homeTenant: home)
+    let rForeign = MIPMetadata.read(hdr(foreignId, site: other), scope: .tenant(home))
     check(rForeign.labelId == nil && rForeign.origin == .foreign, "foreign SiteId → no label, origin foreign")
-    let rForeignEnc = MIPMetadata.read(hdr(foreignId, site: other, bits: 8), homeTenant: home)
+    let rForeignEnc = MIPMetadata.read(hdr(foreignId, site: other, bits: 8), scope: .tenant(home))
     check(rForeignEnc.labelId == nil && rForeignEnc.origin == .foreignProtected, "foreign encrypting label (ContentBits 0x8) → foreignProtected, no label")
-    let rNoSite = MIPMetadata.read(hdr(foreignId, site: nil), homeTenant: home)
+    let rNoSite = MIPMetadata.read(hdr(foreignId, site: nil), scope: .tenant(home))
     check(rNoSite.labelId == foreignId && rNoSite.origin == .noSite, "no SiteId → id kept (could be ours), origin noSite")
-    let rBoth = MIPMetadata.read(hdr(foreignId, site: nil) + "; " + hdr(oursId, site: home), homeTenant: home)
+    let rBoth = MIPMetadata.read(hdr(foreignId, site: nil) + "; " + hdr(oursId, site: home), scope: .tenant(home))
     check(rBoth == LabelReading(labelId: oursId, origin: .home), "our label beats a SiteId-less one")
-    let rNoTenant = MIPMetadata.read(hdr(foreignId, site: other), homeTenant: nil)
+    let rNoTenant = MIPMetadata.read(hdr(foreignId, site: other), scope: .none)
     check(rNoTenant.labelId == foreignId && rNoTenant.origin == .tenantUnknown, "tenant unknown → first enabled, marked unverified")
-    check(MIPMetadata.read(nil) == .none && MIPMetadata.read("MSIP_Label_x_Enabled=false") == .none, "absent / disabled → none")
-    check(MIPMetadata.activeLabelId(in: hdr(foreignId, site: other), homeTenant: home) == nil
-          && MIPMetadata.activeLabelId(in: hdr(oursId, site: home), homeTenant: home) == oursId, "activeLabelId keeps its contract")
+    check(MIPMetadata.read(nil, scope: .none) == .none && MIPMetadata.read("MSIP_Label_x_Enabled=false", scope: .none) == .none, "absent / disabled → none")
+    check(MIPMetadata.activeLabelId(in: hdr(foreignId, site: other), scope: .tenant(home)) == nil
+          && MIPMetadata.activeLabelId(in: hdr(oursId, site: home), scope: .tenant(home)) == oursId, "activeLabelId keeps its contract")
 
     // 2. Display rule per path.
     func pol(_ id: String?) -> ContentPolicy { eng.policy(labelId: id, isPrivate: false, access: .own, itemId: "x") }
@@ -146,6 +146,14 @@ func runListLayoutTests() {
     check(ListDensity.allCases.allSatisfy { B.rowHeight($0, twoLine: true) > B.rowHeight($0) }, "two-line rows are taller, still fixed")
     check(ListDensity.allCases.allSatisfy { B.rowHeight($0) > 0 } && B.rowHeight(.compact) < B.rowHeight(.standard)
           && B.rowHeight(.standard) < B.rowHeight(.roomy), "one fixed height per density, increasing")
+    // 0.3: the default density is the comfortable one (13–14 pt sender + subject, snippet one step smaller).
+    let std = B.type(MailViewPreferences().density)
+    check(MailViewPreferences().density == .standard && (13...14).contains(std.sender) && (13...14).contains(std.subject)
+          && std.snippet < std.subject && std.meta < std.snippet, "default list type: body-size sender/subject, smaller snippet")
+    check(B.type(.compact).sender <= std.sender && std.sender <= B.type(.roomy).sender, "type scale grows with density")
+    check(ListDensity.allCases.allSatisfy { d in let ty = B.type(d); return B.rowHeight(d, twoLine: true) >= 2 * ty.sender * 1.2 + 3 + 10 },
+          "two-line row height fits both text lines plus padding")
+    check(B.rowHeight(.compact) == 30 && B.rowHeight(.compact, twoLine: true) == 46, "compact keeps its pre-0.3 height for those who chose it")
     check(!B.showsAvatar(.compact, clean: false, avatarsOn: true) && B.showsAvatar(.standard, clean: false, avatarsOn: true)
           && !B.showsAvatar(.standard, clean: true, avatarsOn: true) && !B.showsAvatar(.roomy, clean: false, avatarsOn: false),
           "avatars: not in compact or clean list, else as set")

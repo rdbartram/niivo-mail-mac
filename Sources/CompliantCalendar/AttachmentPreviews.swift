@@ -253,7 +253,7 @@ struct AttachmentPreviewStrip: View {
             .overlay(alignment: .top) { Rectangle().fill(app.theme.brand ? app.skin.hair2 : Color.secondary.opacity(0.2)).frame(height: 1) }
             .onAppear { store.appear(reader, app) }
             .onDisappear { store.disappear(mid) }
-            .onChange(of: "\(p.rights.rawValue)|\(p.allowOfflineDetails)|\(store.settings.maxBytes)|\(app.trust.effectivePolicy.allowAttachmentsDownload)") {
+            .onChange(of: "\(p.rights.rawValue)|\(p.allowOfflineDetails)|\(store.settings.maxBytes)|\(app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowAttachmentsDownload)") {
                 // Policy or setting changed while shown: drop what may no longer be held, then load what may.
                 store.drop(mid); store.autoLoad(reader, app)
             }
@@ -354,7 +354,7 @@ struct AttachmentInlineViewer: View {
         let d = AttachmentPreviewStore.decision(a, reader, app)
         let e = store.entry(mid, a.id)
         // Copy / drag out of the viewer: label EXTRACT (already required to preview) and device copy-out.
-        let canCopy = reader.policy.allowCopy && app.trust.effectivePolicy.allowCopyOut
+        let canCopy = reader.policy.allowCopy && app.trust.effectivePolicy(forAccount: reader.accountId).allowCopyOut
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 NSymbol(AttachmentList.symbol(a.contentType), size: 13).foregroundStyle(.secondary)

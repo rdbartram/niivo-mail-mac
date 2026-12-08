@@ -12,6 +12,8 @@ import MailCore
     var listWidth: CGFloat = 410
     /// Message list height with the reading pane at the bottom (A11yPrefs).
     var listHeight: CGFloat = 320
+    /// CONTEXT-HOOK: context panel column width (240–380; memory only, like the other widths).
+    var contextWidth: CGFloat = CGFloat(ContextPanelLayout.defaultWidth)
     var sidebarVisible = true
     /// Multi-selection (⌘-click / ⇧-click / ⇧↑↓). Empty = single selection = `mail.selectedMessageId`.
     var marked: Set<String> = []
@@ -26,8 +28,7 @@ import MailCore
 
     /// Ids an action applies to: the marked set when more than one, else the selected message.
     func targets(_ mail: MailModel) -> [String] {
-        if marked.count > 1 { return mail.visibleRows.map(\.id).filter { marked.contains($0) } }
-        return mail.selectedMessageId.map { [$0] } ?? []
+        BulkSelection.targets(marked: marked, selected: mail.selectedMessageId, visible: mail.visibleRows.map(\.id))
     }
 
     /// Click with the current modifier keys: plain = select, ⌘ = toggle mark, ⇧ = range from the anchor.
@@ -65,9 +66,11 @@ import MailCore
     /// Bulk triage over the marked set (MailBulk.swift: one plan, one toast, one ⌘Z). Returns false when not a bulk case.
     /// Snooze / categorise / move open their pickers and keep the selection; the picker applies to every target.
     func bulk(_ cmd: MailCommand, mail: MailModel) -> Bool {
-        guard marked.count > 1 else { return false }
+        if AllInboxesModel.shared.isActive(mail) { return false }   // MULTI-ACCOUNT step 4: AllInboxesModel.run splits per account
         let ids = targets(mail)
-        let msgs = mail.visibleRows.filter { marked.contains($0.id) }.map(\.message)
+        guard ids.count > 1 else { return false }
+        let set = Set(ids)
+        let msgs = mail.visibleRows.filter { set.contains($0.id) }.map(\.message)
         switch cmd {
         case .archive: mail.applyBulk(.archive, ids: ids)
         case .delete: mail.applyBulk(.delete, ids: ids)
@@ -158,6 +161,7 @@ struct MailShellView: View {
     @ViewBuilder private var list: some View {
         VStack(spacing: 0) {
             if app.mail.groups.isActive { GroupConversationListView() }
+            else if AllInboxesModel.shared.isActive(app.mail) { AllInboxesListView() }   // MULTI-ACCOUNT step 4
             else if TodayModel.shared.isActive(app.mail) { TodayView() }   // TODAY-HOOK
             else if case .promises? = app.mail.virtualFolder { PromisesListView() }   // PROMISES-HOOK
             else { MessageListView() }
@@ -166,7 +170,10 @@ struct MailShellView: View {
 
     // The inline mail composer lives in ReaderView: it wins over the group reader.
     @ViewBuilder private var reader: some View {
-        if app.mail.groups.isActive && app.mail.composer == nil { GroupReaderView() } else { ReaderView().safeAreaInset(edge: .bottom, spacing: 0) { Org02ReaderNoteBar() } }   // ORG02: private note
+        if AllInboxesModel.shared.isActive(app.mail) && app.mail.composer == nil { AllInboxesReaderView() }   // MULTI-ACCOUNT step 4
+        else if app.mail.groups.isActive && app.mail.composer == nil { GroupReaderView() } else {
+            ContextPanelSplit(host: deskTile.compact ? .deskCompact : .pane) { ReaderView().safeAreaInset(edge: .bottom, spacing: 0) { Org02ReaderNoteBar() } }   // ORG02: private note; CONTEXT-HOOK
+        }
     }
 }
 
@@ -269,31 +276,19 @@ struct NiivoSidebar: View {
     var body: some View {
         let mail = app.mail
         let all = mail.sidebarOrder.filter { !mail.mailboxManager.isCollapsed($0.mailbox) }   // visible rows, favourites first
+        let groups = SidebarAccountsModel.shared.layout(app)   // ACCOUNTS-HOOK step 6: account groups (SidebarAccountGroups.swift)
         VStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    TodaySidebarRow()   // TODAY-HOOK: Today beside the Inbox (TodayViews.swift)
-                    FavouritesSidebarBlock()   // ORG2-HOOK: folders, groups, people, categories, smart views, trays (MailOrg2Views.swift)
-                    SmartViewsSidebarBlock()   // SMART VIEWS + unified inbox (MailOrganiseViews.swift)
-                    Org02SidebarBlock()   // ORG02: Screener, Feed, Paper Trail, Search Folders (Organise02Views.swift)
-                    ForEach(Array(mail.mailboxes.enumerated()), id: \.element) { i, mb in
-                        mailboxHeader(mb, index: i + 1).mailboxHeaderMenu(mb)   // MAILBOXES-HOOK
-                        MailboxErrorRow(mailbox: mb)
-                        if mail.mailboxManager.isCollapsed(mb) {
-                            EmptyView()
-                        } else if mail.openedMailboxes.contains(mb) || !(mail.folders[mb] ?? []).isEmpty {
-                            ForEach(mail.folderRows(mb)) { r in folderRow(r.folder, selected: r.id == mail.selectedFolderId, row: r) }
-                        } else {
-                            Button { Task { await mail.openMailbox(mb) } } label: {
-                                HStack(spacing: 8) { Text("→").font(skin.mono(NV.Size.label)); Text(L("Open mailbox")).font(skin.sans(NV.Size.body)) }
-                                    .foregroundStyle(skin.muted).padding(.horizontal, 16).padding(.vertical, 6).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .help(L("Shared and delegated mailboxes sync on first open, or in the background when pinned"))
+                    if groups.grouped {
+                        if groups.showsAllInboxes { AllInboxesSidebarRow() }
+                        ForEach(groups.groups) { g in
+                            SidebarAccountHeader(group: g)
+                            if g.showsLiveBlocks { liveBlocks(mail) } else { SidebarAccountRows(group: g) }
                         }
+                    } else {
+                        liveBlocks(mail)
                     }
-                    AddMailboxRow()                                            // MAILBOXES-HOOK
-                    GroupsSidebarBlock(index: mail.mailboxes.count + 1)        // GROUPS-HOOK
                 }
                 .padding(.bottom, 12)
             }
@@ -321,6 +316,33 @@ struct NiivoSidebar: View {
         .background(skin.ground)
         .folderDialogs()
         .addMailboxSheet()   // MAILBOXES-HOOK
+        .sidebarSignOutDialog()   // ACCOUNTS-HOOK step 6
+    }
+
+    /// The focused account's sidebar (one account: the whole sidebar; several: under its group header).
+    @ViewBuilder private func liveBlocks(_ mail: MailModel) -> some View {
+        TodaySidebarRow()   // TODAY-HOOK: Today beside the Inbox (TodayViews.swift)
+        FavouritesSidebarBlock()   // ORG2-HOOK: folders, groups, people, categories, smart views, trays (MailOrg2Views.swift)
+        SmartViewsSidebarBlock()   // SMART VIEWS + unified inbox (MailOrganiseViews.swift)
+        Org02SidebarBlock()   // ORG02: Screener, Feed, Paper Trail, Search Folders (Organise02Views.swift)
+        ForEach(Array(mail.mailboxes.enumerated()), id: \.element) { i, mb in
+            mailboxHeader(mb, index: i + 1).mailboxHeaderMenu(mb)   // MAILBOXES-HOOK
+            MailboxErrorRow(mailbox: mb)
+            if mail.mailboxManager.isCollapsed(mb) {
+                EmptyView()
+            } else if mail.openedMailboxes.contains(mb) || !(mail.folders[mb] ?? []).isEmpty {
+                ForEach(mail.folderRows(mb)) { r in folderRow(r.folder, selected: r.id == mail.selectedFolderId, row: r) }
+            } else {
+                Button { Task { await mail.openMailbox(mb) } } label: {
+                    HStack(spacing: 8) { Text("→").font(skin.mono(NV.Size.label)); Text(L("Open mailbox")).font(skin.sans(NV.Size.body)) }
+                        .foregroundStyle(skin.muted).padding(.horizontal, 16).padding(.vertical, 6).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L("Shared and delegated mailboxes sync on first open, or in the background when pinned"))
+            }
+        }
+        AddMailboxRow()                                            // MAILBOXES-HOOK
+        GroupsSidebarBlock(index: mail.mailboxes.count + 1)        // GROUPS-HOOK
     }
 
     private func move(_ d: Int, _ all: [MailFolder], _ mail: MailModel) -> KeyPress.Result {

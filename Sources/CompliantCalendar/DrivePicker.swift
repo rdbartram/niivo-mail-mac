@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import CalendarCore
 import MailCore
+import AccountSessions
 
 // MARK: - OneDrive cloud attachments (Outlook's "Share link" / "Attach a copy" / "Upload and share")
 //
@@ -14,9 +15,10 @@ import MailCore
 @MainActor @Observable
 final class DriveHub {
     static let shared = DriveHub()
-    @ObservationIgnored private(set) var service: DriveService?
+    /// The focused session's OneDrive service (SessionBinder `.drive`): no stored copy.
+    var service: DriveService? { SessionBinder.shared.value(.drive, as: HubService<DriveService>.self)?.service }
     /// Live only: interactive incremental consent for `Auth.driveScopes` (Files.ReadWrite + Files.Read.All).
-    @ObservationIgnored var grant: (() async throws -> Void)?
+    var grant: (() async throws -> Void)? { SessionBinder.shared.value(.drive, as: HubService<DriveService>.self)?.grant }
     var picker: DrivePickerModel?
     /// Upload-and-share in progress: attachment/progress id → (name, fraction).
     var uploads: [UUID: (name: String, fraction: Double, composer: UUID)] = [:]
@@ -26,9 +28,8 @@ final class DriveHub {
 
     var isConfigured: Bool { service != nil }
 
-    func configure(service: DriveService, grant: (() async throws -> Void)? = nil) {
-        self.service = service; self.grant = grant
-    }
+    /// SessionBinder detach: the picker and upload rows of the previous session go.
+    func detach() { picker = nil; uploads = [:] }
 
     func open(for c: ComposerState) {
         guard let service else { c.editor.notice = L("OneDrive isn't available."); return }
@@ -423,14 +424,14 @@ struct CloudAttachmentRow: View {
 
     /// Derived on every render against the composer's CURRENT label, so lowering the label brings the warning back.
     @ViewBuilder private func labelWarnings(name: String, label: DriveFileLabel, scope: ShareScope) -> some View {
-        let tree = app.mail.compliance.labelTree()
+        let tree = app.mail.composeEngine(composer).labelTree()
         let external = !RecipientCheck.external(composer.allRecipients, internalDomains: app.mail.settings.internalDomains).isEmpty
         switch CloudLabelCheck.evaluate(file: label, fileName: name, mailLabelId: composer.labelId, tree: tree) {
         case .ok: EmptyView()
         case .raise(let id, let msg):
             HStack(spacing: 8) {
                 NLabel(msg, systemImage: "exclamationmark.shield").font(.caption).foregroundStyle(.orange)
-                NButton(L("Raise to “%@”", tree.path(id) ?? ""), kind: .ghost) { composer.setLabel(id, engine: app.mail.compliance) }
+                NButton(L("Raise to “%@”", tree.path(id) ?? ""), kind: .ghost) { composer.setLabel(id, engine: app.mail.composeEngine(composer)) }
             }
         case .pickHigher(let msg):
             NLabel(msg, systemImage: "exclamationmark.shield").font(.caption).foregroundStyle(.orange)

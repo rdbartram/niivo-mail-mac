@@ -26,7 +26,17 @@ public enum ServiceError: Error, Equatable {
     case conflict
     case offline
     case unauthorized
+    /// 401 with a CAE / Conditional Access claims challenge (`WWW-Authenticate: … error="insufficient_claims"`):
+    /// the decoded claims JSON, for MSAL's `claimsRequest`. UNVERIFIED against a live CAE revocation.
+    case claimsChallenge(String)
+    /// 429 (or 503/504 with a long `Retry-After`): Exchange asked us to back off until this time.
+    case throttled(until: Date)
     case http(Int, String)
+
+    /// The token was refused (re-authenticate, maybe with claims).
+    public var isAuth: Bool {
+        switch self { case .unauthorized, .claimsChallenge: true; default: false }
+    }
 }
 
 /// A colleague whose availability we show without having access to their calendar (Graph getSchedule).

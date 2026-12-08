@@ -113,6 +113,9 @@ struct AddMailboxSheet: View {
                 Task { await m.add() }
             }
             if !m.suggestions.isEmpty {
+                // A scrolling, clipped card: a bare VStack capped by .frame(maxHeight:) overflowed both ways and
+                // drew over the field and the text around it (0.3 click-through).
+                ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(m.suggestions, id: \.address) { s in
                         Button { m.pick(s) } label: {
@@ -129,7 +132,13 @@ struct AddMailboxSheet: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(4)
+                }
                 .frame(maxHeight: 200)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(skin.brand ? skin.card : Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(skin.brand ? skin.muted.opacity(0.35) : Color(nsColor: .separatorColor)))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
             } else if !m.directoryAvailable && m.grantDirectory != nil {
                 Button(L("Allow directory lookup…")) { Task { await m.allowDirectoryLookup() } }.nvButton(skin, .quiet).font(.caption)
             }

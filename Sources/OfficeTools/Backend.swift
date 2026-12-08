@@ -91,6 +91,13 @@ public struct ConfigError: Error { public let message: String; init(_ m: String)
 /// Everything a tool needs. The MailStore is ALWAYS in-memory, also in Graph mode: the server must never open the
 /// app's on-disk store, because `MailSync.syncNow()` flushes the outbox and would deliver queued sends.
 public final class Backend: Sendable {
+    /// Label scope for the Graph backend: the `tid` of the access token in `tokenFile` (OfficeMCP has no MSAL account).
+    /// Missing / unreadable token → `.none` (labels fail closed, never read against some other tenant).
+    public static func labelScope(tokenFile path: String) -> LabelScope {
+        guard let t = try? String(contentsOfFile: path, encoding: .utf8) else { return .none }
+        return LabelScope(MIPMetadata.tenantId(fromAccessToken: t.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+
     let sync: MailSync
     let store: MailStore
     let calendar: CalendarService
@@ -153,11 +160,12 @@ public final class Backend: Sendable {
                 try String(contentsOfFile: path, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
             }
             // Our tenant decides which msip_labels count (other organisations' labels are ignored, as in the app).
-            if let t = try? String(contentsOfFile: path, encoding: .utf8) {
-                MIPMetadata.homeTenantId = MIPMetadata.tenantId(fromAccessToken: t.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-            mailService = GraphMailService(token: token)
-            calService = GraphCalendarService(token: token, delegatedMailboxes: c.extraMailboxes)
+            // Passed explicitly to both services (MULTI-ACCOUNT-PLAN step 1); unreadable token → `.none` (fail closed).
+            let scope = Self.labelScope(tokenFile: path)
+            mailService = GraphMailService(token: token, labelScope: scope)
+            // A token file can't be re-acquired with claims: an unwired episode (a claims challenge stays an error).
+            calService = GraphCalendarService(token: token, delegatedMailboxes: c.extraMailboxes, labelScope: scope,
+                                              claims: ClaimsEpisode())
             mailboxes = ["me"] + c.extraMailboxes
             identities = c.extraMailboxes.map { SendIdentity(address: $0, name: "", mailbox: $0, mode: .sendAs) }
             // Organisation policy (managed prefs → BYOD/managed defaults). No tenant-signed file is fetched here

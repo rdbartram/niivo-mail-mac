@@ -51,6 +51,13 @@ final class LoopsModel {
         return l
     }
 
+    /// True until a heavy refresh has seeded the current knowledge snapshot (the People page runs one then). A light
+    /// refresh (Today / triage) opens the engine without seeding, so "engine exists" isn't enough.
+    func needsSeed(_ mail: MailModel) -> Bool {
+        guard let l = engine(mail) else { return false }
+        return seededGen != l.knowledge.snapshotGeneration
+    }
+
     /// Chip map and diagnostic, off the main thread. `heavy` (Signal, the loop page) also refreshes the knowledge
     /// snapshot and seeds once per snapshot; the light pass (triage changes) only re-reads the loop rows. A forced
     /// refresh during one in flight runs again right after it.
@@ -87,7 +94,7 @@ final class LoopsModel {
 
     func open(_ loopId: String, mail: MailModel, openWindow: OpenWindowAction) {
         pageId = loopId; page = nil
-        DeskModel.shared.present(.loops) { openWindow(id: "loop") }   // DESK-HOOK: the Loops tile when the Desk shows
+        DeskModel.shared.present(.loops) { WindowFront.shared.open("loop", openWindow) }   // DESK-HOOK: the Loops tile when the Desk shows
         Task { await refresh(mail, heavy: true); await loadPage(loopId, mail: mail) }
     }
 
@@ -103,11 +110,13 @@ final class LoopsModel {
     }
 
     /// Runs an edit off the main thread, then refreshes chips and the page.
-    func edit(_ mail: MailModel, _ body: @escaping @Sendable (LoopsEngine) -> Void) {
+    func edit(_ mail: MailModel, _ body: @escaping @Sendable (LoopsEngine) -> Void, then done: (@MainActor () -> Void)? = nil) {
         guard let l = engine(mail) else { return }
         Task { @MainActor in
             await Task.detached(priority: .userInitiated) { body(l) }.value
             await refresh(mail, force: true)
+            if let p = pageId { await loadPage(p, mail: mail) }   // an open loop page follows edits made elsewhere
+            done?()
         }
     }
 }
@@ -116,6 +125,54 @@ final class LoopsModel {
 struct PromiseBox: @unchecked Sendable { let source: PromiseSource }
 
 // MARK: - Chip (reader header, list row)
+
+/// LOOPS: the localised title and "why" line of a loop (MailCore returns codes plus arguments, never English).
+@MainActor
+enum LoopText {
+    /// The loop's title; a neutral stand-in when no source may show a subject (never the subject itself).
+    static func title(_ s: LoopSummary) -> String {
+        if let t = s.title, !t.isEmpty { return t }
+        switch s.neutralTitle {
+        case .protected?: return L("Protected conversation")
+        case .privateMessage?: return L("Private conversation")
+        case .unknownLabel?: return L("Conversation with an unknown label")
+        case nil: return L("Loop")
+        }
+    }
+
+    /// "3 conversations with Giusi Rossi since 12 Nov · Same reference number · Waiting on them · 2" (nil: no reasons).
+    static func why(_ s: LoopSummary, now: Date = Date()) -> String? {
+        let parts = s.why.map { part($0, now: now) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    static func part(_ w: LoopWhy, now: Date) -> String {
+        switch w {
+        case .conversations(let n, let people, let more, let since):
+            var who = people.joined(separator: ", ")
+            if more > 0, !who.isEmpty { who = L("%1$@ +%2$lld", who, more) }
+            let date = since.map { A11yPrefs.shared.regional.template($0, "dMMM") }
+            switch (who.isEmpty, date) {
+            case (false, let d?): return L("%1$lld conversations with %2$@ since %3$@", n, who, d)
+            case (false, nil): return L("%1$lld conversations with %2$@", n, who)
+            case (true, let d?): return L("%1$lld conversations since %2$@", n, d)
+            case (true, nil): return L("%lld conversations", n)
+            }
+        case .shared(let k):
+            switch k {
+            case .id: return L("Same reference number")
+            case .proj: return L("Same project name")
+            case .att: return L("Same file")
+            case .stem: return L("Similar subject")
+            }
+        case .yourReply(let since):
+            let f = RelativeDateTimeFormatter(); f.unitsStyle = .full; f.locale = Loc.locale
+            return L("Your reply is open · %@", f.localizedString(for: since, relativeTo: now))
+        case .waitingOnThem(let n):
+            return L("Waiting on them · %lld", n)
+        }
+    }
+}
 
 struct LoopChip: View {
     @Environment(AppModel.self) private var app
@@ -201,19 +258,36 @@ struct LoopPage: View {
                     NChip(s.state == .open ? L("Open (to do)") : L(s.state.rawValue.capitalized), tone: s.state == .open ? .ink : .muted)
                     Spacer()
                     if let due = s.due { MonoLabel(L("due %@", A11yPrefs.shared.regional.template(due, "EEEdMMM")), size: NV.Size.labelSm) }
+                    if s.isSnoozed(), let u = s.snoozedUntil { MonoLabel(L("Snoozed until %@", A11yPrefs.shared.regional.template(u, "EEEdMMM")), size: NV.Size.labelSm) }
+                }
+                if let w = LoopText.why(s) {
+                    Text(w).font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 8) {
-                    TextField(L("Loop title"), text: $model.renameDraft)
+                    TextField(s.title == nil ? LoopText.title(s) : L("Loop title"), text: $model.renameDraft)
                         .textFieldStyle(.plain).font(skin.sans(NV.Size.title))
                         .onSubmit { let t = m.renameDraft; m.edit(mail) { $0.rename(id, to: t) } }
                         .accessibilityLabel(L("Loop title"))
                 }
-                HStack(spacing: 6) {
-                    if !s.confirmed { NButton(L("Accept suggestion"), kind: .primary) { m.edit(mail) { $0.acceptSuggestion(id) } } }
-                    if s.state != .done { NButton(L("Mark done"), kind: .ghost) { m.edit(mail) { $0.setState(id, .done) } } }
-                    if s.state != .open { NButton(L("Reopen"), kind: .ghost) { m.edit(mail) { $0.setState(id, .open) } } }
-                    if s.state != .archived { NButton(L("Archive"), kind: .quiet) { m.edit(mail) { $0.setState(id, .archived) } } }
-                    if s.state == .open { LoopScheduleButton(loopId: id) }   // WHEN-HOOK: "Schedule" → When for this loop
+                // Wraps (DE / FR / IT labels are longer than the 520 pt minimum allows on one line).
+                let reload: @MainActor @Sendable () -> Void = { PeopleSurfaceModel.shared.reloadToken += 1 }   // the People page lists this loop too
+                NWrap(spacing: 6, lineSpacing: 6) {
+                    if !s.confirmed { NButton(L("Accept suggestion"), kind: .primary) { m.edit(mail, { $0.acceptSuggestion(id) }, then: reload) }.fixedSize() }
+                    if !s.confirmed && s.state == .open { NButton(L("Dismiss"), kind: .quiet) { m.edit(mail, { $0.dismissSuggestion(id) }, then: reload) }.fixedSize() }
+                    if s.state != .done { NButton(L("Mark done"), kind: .ghost) { m.edit(mail, { $0.setState(id, .done) }, then: reload) }.fixedSize() }
+                    if s.state != .open { NButton(L("Reopen"), kind: .ghost) { m.edit(mail, { $0.setState(id, .open) }, then: reload) }.fixedSize() }
+                    if s.state != .archived { NButton(L("Archive"), kind: .quiet) { m.edit(mail, { $0.setState(id, .archived) }, then: reload) }.fixedSize() }
+                    if s.isSnoozed() {
+                        NButton(L("Wake now"), kind: .quiet) { m.edit(mail, { $0.snooze(id, until: nil) }, then: reload) }.fixedSize()
+                    } else if s.state == .open {
+                        Menu {
+                            ForEach(PeopleSurfaceModel.snoozeChoices(), id: \.title) { c in
+                                Button(c.title) { m.edit(mail, { $0.snooze(id, until: c.date) }, then: reload) }
+                            }
+                        } label: { Text(L("Snooze…")) }
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    }
+                    if s.state == .open { LoopScheduleButton(loopId: id).fixedSize() }   // WHEN-HOOK: "Schedule" → When for this loop
                 }
                 LoopWorkSection(loopId: id)   // WHEN-HOOK / DEEP-HOOK: work items + suggestions (WhenDeepViews.swift)
                 NSectionHeader(L("People"))

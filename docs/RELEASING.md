@@ -113,6 +113,48 @@ at launch (SIGKILL, exit 137) before any of our code runs. Gatekeeper, `spctl` a
 build, so `release.sh` has its own launch gate: it refuses to publish without a matching, unexpired embedded profile.
 v0.1.0 shipped without one and doesn't start; v0.1.1 is the first working release.
 
+## Release builds and sample data
+
+A release build (`scripts/bundle.sh`, default `CONFIG=release`) never opens sample data on its own: `--fixtures`,
+the unconfigured → fixtures fallback and the `CC_TOKEN_FILE` dev token exist only under `#if DEBUG`
+(`AppModel.start`). An unconfigured release lands on the sign-in screen's "not configured" state. The fixture services
+still compile into release, because `--theme-preview` / `--render-icon` (`ThemePreview.isRunning`) render on
+synthetic data in every build; both are explicit command-line flags, never a fallback. The bundled `OfficeMCP` has
+its own explicit `--fixtures` (default) / `--token-file` switch. An ad-hoc signed release can't sign in (MSAL's
+keychain cache fails with -34018 without entitlements); `scripts/bundle.sh debug` gives an ad-hoc build with
+`--fixtures`.
+
+## Mail read probe (real tenant, read-only)
+
+`MailReadProbe` checks the Graph query shapes the mail client relies on (BACKLOG UNVERIFIED items) against your own
+mailbox, before a release. It is **read-only by construction**: every request goes through one allow-list
+(`Sources/MailProbeKit/ProbeClient.swift`) that permits GET on `https://graph.microsoft.com/{v1.0|beta}/me/…` and a
+single POST, `/v1.0/me/getMailTips`. MailTips is a POST by API shape but a query: it returns recipient information
+and sends, stores or changes nothing (the probe asks about your own address only). Everything else — PATCH, PUT,
+DELETE, any other POST (`/sendMail`, `/send`, `/reply`, `/move`, `$batch`, recall, draft create), other users,
+`$value` (raw MIME) — is refused before a request is built. `$batch`-only shapes (per-sub-request `Prefer`, the
+list-header prefetch) can't be checked under that rule; the probe checks the same query as a single GET instead.
+
+Output is one line per check: `PASS` / `FAIL` / `SKIP` (no input, e.g. no meeting invite in the sampled mail) /
+`AUTH` (401/403: token or consent, not a verdict on the query), the HTTP status, Graph's `error.code`, and counts or
+schema key names. It never prints subjects, bodies, addresses, ids, URLs or Graph error messages.
+
+```sh
+swift run MailReadProbe --self-check        # stub only: proves the allow-list refuses writes; no token, no network
+python3 scripts/devtoken.py --mail-read <tenant_id> <client_id> /tmp/mail-probe.token [login_hint]
+CC_TOKEN_FILE=/tmp/mail-probe.token swift run MailReadProbe
+rm /tmp/mail-probe.token
+```
+
+`--mail-read` asks for `User.Read Mail.Read MailboxSettings.Read` only; the app registration needs those delegated
+permissions consented (and `http://localhost` as a public-client redirect, as for the other dev tokens). Checks: `/me`,
+inbox folder `$select`, list `$select` + label `$expand`, the reader's lean cast-qualified eventMessage `$select`
+on a plain message and on an invite, the documented `$expand=microsoft.graph.eventMessage/event`, headers selects,
+inbox delta (first page, last 7 days), getMailTips, inferenceClassification overrides, search folders,
+mailboxSettings regional format and automatic replies, master categories, the well-known archive folder, beta
+`mentionsPreview/isMentioned`. Exit code 1 on any FAIL or AUTH. First live run 2026-12-08 (owner's mailbox, before 0.3.0): 18 pass, 0 fail, 0 skip,
+0 auth. One note: the lean cast-qualified invite `$select` came back without `location` (`missingCastProps=[location]`).
+
 ## Not verified yet
 
 - Notarisation of the re-signed Sparkle helpers (`Autoupdate`, `Updater.app`) hasn't been tested end to end. The

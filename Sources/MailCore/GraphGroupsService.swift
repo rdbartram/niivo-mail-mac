@@ -125,12 +125,16 @@ public final class GraphGroupsService: GroupsService, @unchecked Sendable {
     static let labelExpand = "singleValueExtendedProperties($filter=id eq '\(MIPMetadata.extendedPropertyId)')"
     static let postSelect = "id,from,sender,receivedDateTime,body,hasAttachments"
 
+    /// ACCOUNTS-HOOK: owning account's tenant for label parsing (docs/ACCOUNTS.md A9). Required, no fallback.
+    public let labelScope: LabelScope
+
     /// `readToken`: Group-Conversation.Read.All (+ User.Read). `writeToken`: Group.ReadWrite.All, asked only when the
     /// user first posts (incremental consent).
     public init(readToken: @escaping GraphHTTP.TokenProvider, writeToken: @escaping GraphHTTP.TokenProvider,
-                session: URLSession = .shared) {
-        read = GraphHTTP(token: readToken, session: session)
-        write = GraphHTTP(token: writeToken, session: session)
+                session: URLSession = .shared, claims: ClaimsEpisode, labelScope: LabelScope) {
+        self.labelScope = labelScope
+        read = GraphHTTP(token: readToken, session: session, claims: claims)
+        write = GraphHTTP(token: writeToken, session: session, claims: claims)
     }
 
     public func myGroups() async throws -> [M365Group] {
@@ -171,7 +175,7 @@ public final class GraphGroupsService: GroupsService, @unchecked Sendable {
         let path = "groups/\(groupId)/threads/\(threadId)/posts"
         do {
             let page: GHPage<GGPost> = try await read.get(read.url(path, ["$select": Self.postSelect, "$expand": Self.labelExpand]))
-            return page.value.map { $0.toModel(threadId: threadId, labelKnown: true) }.sorted(by: Self.oldestFirst)
+            return page.value.map { $0.toModel(threadId: threadId, labelKnown: true, scope: labelScope) }.sorted(by: Self.oldestFirst)
         } catch MailServiceError.http(400, _) {
             // The list rejected the expand: fetch the label per post (documented on GET post); a post whose label
             // still can't be read fails closed.
@@ -180,9 +184,9 @@ public final class GraphGroupsService: GroupsService, @unchecked Sendable {
             for p in page.value {
                 if let one: GGPost = try? await read.get(read.url("\(path)/\(p.id)", ["$select": "id", "$expand": Self.labelExpand])) {
                     var m = p; m.singleValueExtendedProperties = one.singleValueExtendedProperties ?? []
-                    out.append(m.toModel(threadId: threadId, labelKnown: true))
+                    out.append(m.toModel(threadId: threadId, labelKnown: true, scope: labelScope))
                 } else {
-                    out.append(p.toModel(threadId: threadId, labelKnown: false))
+                    out.append(p.toModel(threadId: threadId, labelKnown: false, scope: labelScope))
                 }
             }
             return out.sorted(by: Self.oldestFirst)
@@ -222,11 +226,11 @@ struct GGPost: Decodable {
     var singleValueExtendedProperties: [Prop]?
 
     /// `labelKnown`: the label property was asked for. Then absent = unlabelled; else unknown (fail closed).
-    func toModel(threadId: String, labelKnown: Bool) -> GroupPost {
+    func toModel(threadId: String, labelKnown: Bool, scope: LabelScope) -> GroupPost {
         let label: GroupPostLabel
         if !labelKnown { label = .unknown }
         else if let raw = singleValueExtendedProperties?.first(where: { $0.id.lowercased().contains("msip_labels") })?.value {
-            label = MIPMetadata.activeLabelId(in: raw).map { .label($0) } ?? .none
+            label = MIPMetadata.activeLabelId(in: raw, scope: scope).map { .label($0) } ?? .none
         } else { label = .none }
         return GroupPost(id: id, threadId: threadId, from: GMMessage.addr(from), sender: GMMessage.addr(sender),
                          received: GraphMailService.parseISO(receivedDateTime), body: body?.content ?? "",

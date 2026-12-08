@@ -6,6 +6,7 @@ import MailCore
 @MainActor
 func runReaderExtrasTests() async {
     inlineImageTests()
+    remoteImageRuleTests()   // 2026-12-01: labelled mail may load remote images on request
     readerAppearanceTests()   // §17: Dark Mode reader
     attachmentRightsTests()
     notificationTextTests()
@@ -239,7 +240,7 @@ private func inlineGraphStubTests() async {
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: .none)
     do {
         let c = try await svc.inlineAttachment(messageId: "m1", attachmentId: "att-1", mailbox: "me")
         check(c.contentId == "logo@x" && c.data == png && c.isInline, "inline attachment: contentId + decoded bytes")
@@ -309,4 +310,43 @@ private func readerAppearanceTests() {
     check(out.contains("border:1px solid #EDEDED"), "border colour remapped")
     check(!out.contains("<script") && out.count < msg.count + 40, "remap adds no markup")
     check(ReaderAppearance.displayBody(msg, mode: .adapted, dark: false) == msg, "light appearance: body unchanged")
+}
+
+private struct FixedItemRights: ItemRightsProvider {
+    let ids: Set<String>
+    func rights(itemId: String, labelId: String?) -> UsageRights? { ids.contains(itemId) ? .viewOnly : nil }
+}
+
+/// Owner decision 2026-12-01: a known label alone no longer blocks remote images the user asks for.
+@MainActor
+private func remoteImageRuleTests() {
+    section("Reader: remote images on request (RemoteImageRule)")
+    let general = SensitivityLabel(id: "11111111-0000-4000-8000-000000000001", name: "General", priority: 0)
+    let secret = SensitivityLabel(id: "11111111-0000-4000-8000-000000000002", name: "Secret", priority: 3, hasProtection: true)
+    let eng = CachedLabelPolicyEngine(labels: [general, secret], synced: true, itemRights: FixedItemRights(ids: ["irm"]))
+    let open = eng.policy(labelId: nil, isPrivate: false, access: .own)
+    let known = eng.policy(labelId: general.id, isPrivate: false, access: .own)
+    let encrypted = eng.policy(labelId: secret.id, isPrivate: false, access: .own)
+    let irm = eng.policy(labelId: nil, isPrivate: false, access: .own, itemId: "irm")
+    let unknown = eng.policy(labelId: "99999999-0000-4000-8000-000000000009", isPrivate: false, access: .own)
+    let redacted = eng.policy(labelId: nil, isPrivate: true, access: .delegated)
+    check(RemoteImageRule.block(open) == nil, "unlabelled → allowed on request")
+    check(RemoteImageRule.block(known) == nil && known.label?.id == general.id, "known label, unprotected → allowed on request")
+    check(RemoteImageRule.block(encrypted) == .protected && encrypted.bodyIsProtected, "label with encryption → blocked (protected)")
+    check(RemoteImageRule.block(irm) == .protected && irm.labelState == .unlabeled, "IRM item licence, no label → blocked (protected)")
+    var flagged = ContentPolicy.open; flagged.bodyIsProtected = true
+    check(RemoteImageRule.block(flagged) == .protected, "bodyIsProtected alone → blocked")
+    check(RemoteImageRule.block(unknown) == .unknownLabel, "label not in synced policy → blocked (unknown label)")
+    check(RemoteImageRule.block(MailContentPolicy.failClosed(for: MailMessage(id: "x", folderId: "inbox", conversationId: "c", subject: "s", from: nil, received: Date(), labelId: general.id))) == .unknownLabel,
+          "no engine wired (fail closed) → blocked")
+    check(redacted.redactDetails && RemoteImageRule.block(redacted) == .redacted, "redactDetails → blocked (redacted)")
+    check(!RemoteImageRule.mayLoad(known, userAllowedMessage: false, senderAllowListed: false)
+          && !RemoteImageRule.mayLoad(open, userAllowedMessage: false, senderAllowListed: false),
+          "no auto-load: nothing loads without the user's action or an allow-listed sender")
+    check(RemoteImageRule.mayLoad(known, userAllowedMessage: true, senderAllowListed: false)
+          && RemoteImageRule.mayLoad(known, userAllowedMessage: false, senderAllowListed: true),
+          "labelled mail loads after Load Remote Images or Always From This Sender")
+    check(!RemoteImageRule.mayLoad(encrypted, userAllowedMessage: true, senderAllowListed: true)
+          && !RemoteImageRule.mayLoad(unknown, userAllowedMessage: true, senderAllowListed: true),
+          "protected / unknown label stay blocked even when asked")
 }

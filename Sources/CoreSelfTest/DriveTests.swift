@@ -59,7 +59,7 @@ func runDriveTests() async {
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
     let session = URLSession(configuration: cfg)
-    let svc = GraphDriveService(token: { "drive-t" }, labelToken: { "label-t" }, session: session)
+    let svc = GraphDriveService(token: { "drive-t" }, labelToken: { "label-t" }, session: session, claims: ClaimsEpisode())
 
     // Browse + paging
     do {
@@ -152,7 +152,7 @@ func runDriveTests() async {
     check(headers.all.last { $0.0.hasSuffix("/c1/extractSensitivityLabels") }?.1["Authorization"] == "Bearer label-t",
           "label read uses its own token (Files.Read.All set)")
     check(await svc.sensitivityLabel(DriveItem(id: "c2", name: "b", size: 1)) == .unknown, "label read refused → unknown (warned, not 'fine')")
-    let noLabels = GraphDriveService(token: { "drive-t" }, labelToken: nil, session: session)
+    let noLabels = GraphDriveService(token: { "drive-t" }, labelToken: nil, session: session, claims: ClaimsEpisode())
     check(await noLabels.sensitivityLabel(file) == .unknown, "no label consent → unknown")
 
     let tree = LabelTree(FixtureCalendarService.labels)

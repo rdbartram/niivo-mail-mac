@@ -1,5 +1,6 @@
 import Foundation
 import MailCore
+import CalendarCore
 
 @MainActor
 func runComposeAssistTests() async {
@@ -59,7 +60,7 @@ func runComposeAssistTests() async {
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let svc = GraphComposeService(mailToken: { "m" }, directoryToken: { "d" }, groupToken: { "g" }, session: URLSession(configuration: cfg))
+    let svc = GraphComposeService(mailToken: { "m" }, directoryToken: { "d" }, groupToken: { "g" }, session: URLSession(configuration: cfg), claims: ClaimsEpisode())
     let hits = await svc.recipients("an\"na")
     let log = MailStub.captured()
     let peopleReq = log.first { $0.path == "/v1.0/me/people" }

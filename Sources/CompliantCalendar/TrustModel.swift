@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import CalendarCore
 import TrustCore
+import AccountSessions
 
 /// App-wide BYOD trust state: effective policy (managed prefs → tenant file → defaults), posture, app lock and the
 /// (fixture-only) wipe simulation. Views read this; nothing here touches mail or calendar content.
@@ -19,8 +20,25 @@ final class TrustModel {
     }
     enum WipeState: Equatable { case none, wiped(WipeNotice) }
 
+    /// The legacy single-document load (managed prefs → trust-policy.json → defaults): the home tenant's policy and the
+    /// policy with no session (sign-in screen, fixtures). Drives the app lock, which stays global.
     private(set) var loaded: LoadedPolicy?
-    var policy: TrustPolicy { loaded?.policy ?? .byodDefault }
+    /// MULTI-ACCOUNT-PLAN step 3: the effective policies keyed by tenant (TrustCore/TenantPolicies.swift). Loaded at
+    /// session open (`preparePolicy`) and on reload, never in a getter.
+    private(set) var policies = TenantPolicies()
+    /// The focused session's tenant and the tenants of the accounts *visible* in a window (A4: the focused account plus
+    /// any standalone reader / composer window's account; installed by AppModel, reads the observable hub).
+    @ObservationIgnored var sessionTenants: () -> (focused: String??, open: [String?]) = { (nil, []) }
+    /// Tenants of the registered accounts, oldest first (home-tenant resolution; installed by AppModel).
+    @ObservationIgnored var accountTenantsByAge: () -> [String?] = { [] }
+    /// The focused session's tenant policy (A2: one account's content follows its own policy); no session → the
+    /// device (legacy) policy, as before step 3.
+    var policy: TrustPolicy {
+        if case .some(let t) = sessionTenants().focused { return policies.policy(forTenant: t) }
+        return loaded?.policy ?? .byodDefault
+    }
+    /// One account's policy (enforcement, per-account surfaces): its tenant's, never another account's.
+    func policy(forAccount id: String) -> TrustPolicy { policies.policy(forTenant: Account.tenant(fromHomeAccountId: id)) }
     private(set) var posture: PostureReport?
     private(set) var postureDecision: PostureDecision = .allow
     private(set) var postureChecking = false
@@ -31,9 +49,13 @@ final class TrustModel {
     private(set) var unlockFailed = false
     private(set) var wipe: WipeState = .none
     private(set) var started = false
-    /// TRUST-WIRING: the active account's session is locked by the enforcer (grant revoked, unconfirmed revocation,
-    /// offline grace exceeded, tombstone awaiting sign-in). Content hidden until a fresh token clears it.
-    var sessionLock: String?
+    /// TRUST-WIRING: the focused account's session is locked by the enforcer (grant revoked, unconfirmed revocation,
+    /// offline grace exceeded, tombstone awaiting sign-in). Content hidden until a fresh token clears it. Step 3: the
+    /// locks are per account (`SessionHub.locks`); a locked background account is suspended, the others keep running.
+    var sessionLock: String? { sessionLockOf(focusedAccount()) }
+    /// Installed by AppModel: the hub's per-account lock and the focused account.
+    @ObservationIgnored var sessionLockOf: (String?) -> String? = { _ in nil }
+    @ObservationIgnored var focusedAccount: () -> String? = { nil }
 
     /// Trust state on disk (grace clocks, strikes, policy anti-rollback), outside every wiped location.
     static var trustDir: URL { AppConfig.supportDir.appending(path: "trust", directoryHint: .isDirectory) }
@@ -65,13 +87,31 @@ final class TrustModel {
     /// failing probe on a dev Mac can't take the calendar down); enforcing it as a gate is a one-line change here.
     var hidesContent: Bool { isLocked || isWiped || sessionLock != nil }
 
-    /// Screen capture is a TrustPolicy control on top of per-label rules.
-    var blocksScreenCapture: Bool { !effectivePolicy.allowScreenCapture }
+    /// Window-level capture / copy-out (A4): the only strictest-wins combination, across the policies of the accounts
+    /// *visible* in a window (`VisibleAccounts`). Posture `.restrict` applies on top.
+    var windowControls: WindowTrustControls {
+        let s = sessionTenants()
+        var ps = s.open.map { policies.policy(forTenant: $0) }
+        if ps.isEmpty { ps = [policy] }
+        if case .restrict = postureDecision { ps = ps.map { $0.restrictedForPosture() } }
+        return WindowTrustControls.strictest(ps, fallback: policy)
+    }
 
-    /// Posture `.restrict` tightens the policy (TrustPolicy.restrictedForPosture).
-    var effectivePolicy: TrustPolicy {
-        if case .restrict = postureDecision { return policy.restrictedForPosture() }
-        return policy
+    /// Screen capture is a TrustPolicy control on top of per-label rules (window-level: strictest open session).
+    var blocksScreenCapture: Bool { !windowControls.allowScreenCapture }
+    /// Copy-out of a window-level selection that can span sessions (multi-select copy / drag-out).
+    var windowAllowsCopyOut: Bool { windowControls.allowCopyOut }
+
+    /// Step 3 (A1/A2): the policy for an item owned by `account` (row, reader, draft, event) — that account's tenant
+    /// policy, never the focused account's when they differ. nil = no owner (fixtures / the focused surface). Posture
+    /// `.restrict` tightens it (TrustPolicy.restrictedForPosture). The one helper every per-item call site goes through.
+    func effectivePolicy(forAccount account: String?) -> TrustPolicy {
+        let restrict: Bool = { if case .restrict = postureDecision { true } else { false } }()
+        guard focusedAccount() != nil || account != nil else {
+            return restrict ? policy.restrictedForPosture() : policy
+        }
+        return ItemPolicy.effective(forAccount: account, focused: focusedAccount(), policies: policies,
+                                    fallback: loaded?.policy ?? .byodDefault, restrictForPosture: restrict)
     }
 
     func start(fixtures: Bool) {
@@ -84,9 +124,11 @@ final class TrustModel {
             enforcer = SessionEnforcer(store: stateStore)
         }
         reloadPolicy()
-        var lockPolicy = policy.appLock
+        // One app-wide lock, strictest across the device load and every loaded tenant (`TenantPolicies.appLock`);
+        // tenants loaded later tighten it through `applyAppLock`.
+        var lockPolicy = policies.appLock
         // Fixture demo aid only (synthetic data): skip the launch lock for screenshots/automation.
-        if fixtures, ProcessInfo.processInfo.environment["CC_DEMO_NO_LOCK"] == "1" { lockPolicy.requireBiometric = false }
+        if fixtures, ProcessInfo.processInfo.environment["CC_DEMO_NO_LOCK"] == "1" { lockPolicy.requireBiometric = false; demoNoLock = true }
         let l = AppLock(policy: lockPolicy, authenticator: LocalAuthenticationAuthenticator())
         l.onChange = { [weak self] s in
             guard let self else { return }
@@ -109,13 +151,71 @@ final class TrustModel {
     func reloadPolicy() {
         // TRUST-WIRING: managed preferences + the signed tenant document (managed prefs, or trust-policy.json + .sig next
         // to config.json), keys pinned only by a forced managed preference. The document can only tighten.
-        let (new, origin) = TenantPolicySource.load(prefs: CFManagedPreferences(bundleId: AppConfig.bundleId),
-                                                    directory: AppConfig.supportDir, store: stateStore)
+        let prefs = CFManagedPreferences(bundleId: AppConfig.bundleId)
+        let (new, origin) = TenantPolicySource.load(prefs: prefs, directory: AppConfig.supportDir, store: stateStore)
         policyOrigin = origin
         let changed = loaded.map { $0.policy != new.policy } ?? false
         loaded = new
+        var next = TenantPolicies(device: new.policy, homeTenant: policies.homeTenant)
+        for t in policies.byTenant.keys { next.set(loadTenant(t, home: next.homeTenant, prefs: prefs)) }
+        policies = next
         lastRefresh = .now
-        if changed { lock?.policyChanged(new.policy.appLock) }
+        if !demoNoLock, changed || lock?.policy != policies.appLock { lock?.policyChanged(policies.appLock) }
+    }
+
+    private var demoNoLock = false
+
+    /// A tenant loaded at session open can only tighten the app lock. Applied on the next main-actor turn, so a lock it
+    /// causes runs `onLocked` after `openSession` has finished, the same as any other lock of an open session.
+    private func applyAppLock() {
+        guard !demoNoLock, let lock, lock.policy != policies.appLock else { return }
+        Task { @MainActor [weak self] in
+            guard let self, let lock = self.lock else { return }
+            lock.adopt(self.policies.appLock)
+        }
+    }
+
+    /// Step 3: loads (or reloads) one tenant's policy before its session opens. The home tenant is resolved and
+    /// persisted on the first call (TenantPolicySource.homeTenant).
+    func preparePolicy(forTenant tenant: String?) {
+        guard let t = TenantPolicySource.normalizedTenant(tenant) else { return }
+        let prefs = CFManagedPreferences(bundleId: AppConfig.bundleId)
+        resolveHomeTenant(opening: t, prefs: prefs)
+        policies.set(loadTenant(t, home: policies.homeTenant, prefs: prefs))
+        applyAppLock()
+    }
+
+    /// Re-resolves a provisional home tenant (decided from the opening session before the registry was readable) once
+    /// the registry has loaded; a change reloads the cached tenants. No-op once final.
+    func resolveHomeTenantIfNeeded() {
+        guard !homeFinal, !policies.byTenant.isEmpty else { return }
+        resolveHomeTenant(opening: policies.homeTenant, prefs: CFManagedPreferences(bundleId: AppConfig.bundleId))
+    }
+
+    private var homeFinal = false
+    private func resolveHomeTenant(opening: String?, prefs: ManagedPreferencesReading) {
+        guard !homeFinal else { return }
+        let r = TenantPolicySource.homeTenant(prefs: prefs, store: stateStore, accountTenantsByAge: accountTenantsByAge(),
+                                              opening: opening)
+        homeFinal = r.final
+        guard r.tenant != policies.homeTenant else { return }
+        policies.homeTenant = r.tenant
+        for k in policies.byTenant.keys { policies.set(loadTenant(k, home: r.tenant, prefs: prefs)) }
+        applyAppLock()
+    }
+
+    /// One account's policy for enforcement: loads its tenant first if no session of it opened this run (inactive-
+    /// account probes, the launch probe). Not for getters.
+    func loadedPolicy(forAccount id: String) -> TrustPolicy {
+        let t = Account.tenant(fromHomeAccountId: id)
+        if policies.load(forTenant: t) == nil { preparePolicy(forTenant: t) }
+        return policy(forAccount: id)
+    }
+
+    private func loadTenant(_ t: String, home: String?, prefs: ManagedPreferencesReading) -> TenantPolicyLoad {
+        let (l, origin) = TenantPolicySource.load(forTenant: t, homeTenant: home, prefs: prefs,
+                                                  directory: AppConfig.supportDir, store: stateStore)
+        return TenantPolicyLoad(tenantId: t, loaded: l, origin: origin)
     }
 
     func checkPosture() async {
@@ -126,7 +226,7 @@ final class TrustModel {
         posture = report
         postureDecision = PostureChecker.decide(report, policy: policy)
         // Content-free diagnostic: why capture / AI might be clamped on this Mac.
-        FileHandle.standardError.write(Data("[Trust] profile=\(policy.profile) posture=\(postureDecision) capture=\(effectivePolicy.allowScreenCapture) ai=\(effectivePolicy.aiAccess)\n".utf8))
+        FileHandle.standardError.write(Data("[Trust] profile=\(policy.profile) posture=\(postureDecision) capture=\(effectivePolicy(forAccount: nil).allowScreenCapture) ai=\(effectivePolicy(forAccount: nil).aiAccess)\n".utf8))
         lastRefresh = .now
     }
 
@@ -182,7 +282,7 @@ final class TrustModel {
             vault: keyring?.vault, extraShredders: extra)
     }
 
-    func showWipe(_ n: WipeNotice) { sessionLock = nil; wipe = .wiped(n) }
+    func showWipe(_ n: WipeNotice) { wipe = .wiped(n) }   // the wiped session ended (its lock went with it)
     func dismissWipeNotice() { wipe = .none }
 
     // MARK: Remote wipe (simulation, fixtures only)

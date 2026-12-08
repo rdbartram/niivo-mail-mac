@@ -1,4 +1,5 @@
 import Foundation
+import CalendarCore
 
 // MARK: - Teams presence for visible people
 //
@@ -45,8 +46,8 @@ public final class GraphPresenceService: PresenceService, @unchecked Sendable {
     public static let maxIds = 650
     private let http: GraphHTTP
     /// `token`: Presence.Read.All (`Auth.presenceScopes`), silent only.
-    public init(token: @escaping GraphHTTP.TokenProvider, session: URLSession = .shared) {
-        http = GraphHTTP(token: token, session: session)
+    public init(token: @escaping GraphHTTP.TokenProvider, session: URLSession = .shared, claims: ClaimsEpisode) {
+        http = GraphHTTP(token: token, session: session, claims: claims)
     }
 
     public func presences(ids: [String]) async throws -> [PresenceInfo] {

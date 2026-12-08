@@ -45,7 +45,7 @@ enum Reader02Export {
             EMLExport.Item(id: $0.id, mailbox: $0.mailbox, subject: $0.message.subject,
                            policy: mail.policy(for: $0.message, mailbox: $0.mailbox))
         }
-        let copyOut = app.trust.effectivePolicy.allowCopyOut
+        let copyOut = app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut
         Task.detached(priority: .userInitiated) {
             let plan = EMLExport.plan(items, deviceCopyOut: copyOut, existing: Reader02Files.names(in: folder))
             var saved = 0, failed = 0
@@ -67,7 +67,7 @@ enum Reader02Export {
     /// Export as PDF: the print document (header block, label markings, watermark) rendered offscreen and printed to
     /// a file. Gate: `ReaderGates.exportPDF` (PRINT + device print + device copy-out).
     static func exportPDF(_ r: ReaderState, app: AppModel) {
-        let p = r.policy, t = app.trust.effectivePolicy
+        let p = r.policy, t = app.trust.effectivePolicy(forAccount: r.accountId)
         if let why = ReaderGates.exportPDF(p, devicePrint: t.allowPrint, deviceCopyOut: t.allowCopyOut) {
             app.mail.toast(MailToast(text: why, symbol: "doc.richtext", isError: true)); NSSound.beep(); return
         }
@@ -288,7 +288,7 @@ final class ReadReceiptModel {
         let settings = purview.settings
         guard let d = ReadReceipts.labelled(ReadReceipts.draft(for: r.header, policy: r.policy, readAt: Date(), me: mail.me?.address),
                                             decision: decision,
-                                            header: { PurviewPolicy.stampDisabled ? nil : PurviewPolicy.header(labelId: $0, privileged: false, setAt: Date(), settings: settings) })
+                                            header: { PurviewPolicy.stampDisabled ? nil : PurviewPolicy.header(labelId: $0, privileged: false, setAt: Date(), settings: settings, tenant: purview.accountTenant) })
         else { return }
         sending.insert(id)
         markHandled(id, store: store)   // once per message, even if sending fails (no retry loop on every open)
@@ -363,9 +363,10 @@ enum EMLViewer {
     static func open(_ url: URL, app: AppModel) {
         guard url.isFileURL, !app.trust.hidesContent else { return }
         let scoped = url.startAccessingSecurityScopedResource()
+        let labelScope = LabelScope(app.auth?.tenantId)   // the signed-in account's tenant (MULTI-ACCOUNT-PLAN step 1)
         Task { @MainActor in
             let result: Result<EMLDocument, Error> = await Task.detached(priority: .userInitiated) {
-                Result { try EMLReader.read(url: url) }
+                Result { try EMLReader.read(url: url, scope: labelScope) }
             }.value
             if scoped { url.stopAccessingSecurityScopedResource() }
             guard !app.trust.hidesContent else { return }
@@ -445,11 +446,11 @@ struct EMLViewerView: View {
                 if !showBody {
                     Text(reason).foregroundStyle(.secondary).padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 } else {
-                    EMLWebView(html: html, allowSelection: policy.allowCopy && app.trust.effectivePolicy.allowCopyOut)
+                    EMLWebView(html: html, allowSelection: policy.allowCopy && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut)
                     if !doc.attachments.isEmpty { attachments }
                 }
             }
-            .modifier(SelectableIf(on: policy.allowCopy && app.trust.effectivePolicy.allowCopyOut))
+            .modifier(SelectableIf(on: policy.allowCopy && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut))
             .frame(minWidth: 520, minHeight: 360)
         }
     }

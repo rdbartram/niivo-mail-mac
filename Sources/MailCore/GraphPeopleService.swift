@@ -205,9 +205,10 @@ public final class GraphPeopleService: PeopleService, @unchecked Sendable {
     static let inChunk = 15
 
     /// `token`: Contacts.ReadWrite(.Shared) + People.Read + User.ReadBasic.All (`Auth.peopleScopes`), silent only.
-    public init(token: @escaping GraphHTTP.TokenProvider, session: URLSession = .shared, photoSession: URLSession? = nil) {
-        http = GraphHTTP(token: token, session: session)
-        photoHTTP = GraphHTTP(token: token, session: photoSession ?? Self.ephemeralSession())
+    public init(token: @escaping GraphHTTP.TokenProvider, session: URLSession = .shared, photoSession: URLSession? = nil,
+                claims: ClaimsEpisode) {
+        http = GraphHTTP(token: token, session: session, claims: claims)
+        photoHTTP = GraphHTTP(token: token, session: photoSession ?? Self.ephemeralSession(), claims: claims)
     }
 
     static func ephemeralSession() -> URLSession {

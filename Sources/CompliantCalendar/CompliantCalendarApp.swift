@@ -63,6 +63,7 @@ struct CompliantCalendarApp: App {
             CommandGroup(after: .toolbar) { MailListViewMenu(model: model) }   // LIST-HOOK: density + clean list (MailListLayout.swift)
             CommandGroup(after: .toolbar) { ConversationViewCommands(model: model) }   // THREAD-HOOK: View → Group by Conversation
             CommandGroup(after: .toolbar) { Organise02ViewCommands(model: model) }   // ORG02: bundles, screener, feed / paper trail, run rules
+            CommandGroup(after: .toolbar) { AccountViewCommands(model: model) }   // ACCOUNTS-HOOK: View → Account
             CommandMenu(L("Go")) {
                 Button(L("Mail")) { DeskModel.shared.go(.mail, model) }.keyboardShortcut("1", modifiers: [.command, .control])   // DESK-HOOK: in the Desk, brings the tile forward
                 Button(L("Calendar")) { DeskModel.shared.go(.calendar, model) }.keyboardShortcut("2", modifiers: [.command, .control])
@@ -100,14 +101,14 @@ struct CompliantCalendarApp: App {
         }
 
         // niivo pop-out composer (one active draft, moved — not copied — between pane and window).
-        Window(L("Search"), id: "search") { SearchWindowRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled).commands { SearchCommands() }   // SEARCH-HOOK
-        Window(L("People"), id: "people") { PeopleWindowRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled).commands { PeopleCommands() }; Window(L("Tasks"), id: "tasks") { TasksWindowRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // PEOPLE-HOOK (PeopleViews.swift)
+        Window(L("Search"), id: "search") { SearchWindowRoot().environment(model).raisesWhenOpened("search") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled).commands { SearchCommands() }   // SEARCH-HOOK
+        Window(L("People"), id: "people") { PeopleWindowRoot().environment(model).raisesWhenOpened("people") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled).commands { PeopleCommands() }; Window(L("Tasks"), id: "tasks") { TasksWindowRoot().environment(model).raisesWhenOpened("tasks") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // PEOPLE-HOOK (PeopleViews.swift)
         WindowGroup(L("Message"), id: "composer-extra", for: UUID.self) { $id in ExtraComposerWindowRoot(composerId: id).environment(model) }   // COMPOSE2-HOOK: further drafts
             .windowStyle(.titleBar).defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)
-        Window(L("Person"), id: "knowledge") { KnowledgePageRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // PEOPLE-HOOK: person / matter pages
-        Window(L("Loop"), id: "loop") { LoopPageRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // LOOPS-HOOK: loop page
-        Window(L("When"), id: "when") { WhenWindowRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled).commands { WorkCommands() }; Window(L("Deep"), id: "deep") { DeepWindowRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // WHEN-HOOK / DEEP-HOOK (WhenViews.swift, DeepViews.swift)
-        Window(L("Train Triage"), id: "triage-train") { TriageTrainerRoot().environment(model) }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // TRIAGE2-HOOK
+        Window(L("Person"), id: "knowledge") { KnowledgePageRoot().environment(model).raisesWhenOpened("knowledge") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // PEOPLE-HOOK: person / matter pages
+        Window(L("Loop"), id: "loop") { LoopPageRoot().environment(model).raisesWhenOpened("loop") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // LOOPS-HOOK: loop page
+        Window(L("When"), id: "when") { WhenWindowRoot().environment(model).raisesWhenOpened("when") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled).commands { WorkCommands() }; Window(L("Deep"), id: "deep") { DeepWindowRoot().environment(model).raisesWhenOpened("deep") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // WHEN-HOOK / DEEP-HOOK (WhenViews.swift, DeepViews.swift)
+        Window(L("Train Triage"), id: "triage-train") { TriageTrainerRoot().environment(model).raisesWhenOpened("triage-train") }.defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)   // TRIAGE2-HOOK
         Window(L("Message"), id: "composer") { ComposerWindowRoot().environment(model) }
             .windowStyle(.titleBar)   // standard title bar: traffic lights always visible (hidden one lost the close button)
             .defaultLaunchBehavior(.suppressed)
@@ -227,6 +228,7 @@ struct RootView: View {
                 .toolbar { MainToolbar() }
                 .sheet(isPresented: Bindable(model).showEditor) { EventEditor() }
                 .sheet(item: Bindable(model).removal) { e in RemoveSheet(event: e) }
+                .sheet(isPresented: Bindable(RSVPState.shared).showFromCalendar) { RSVPSheet().environment(model).skinned(model.skin) }   // inspector + event context menu
                 .modifier(CalendarExtrasSheets())   // CALENDAR-HOOK
                 .alert(L("Couldn’t complete that"), isPresented: Binding(get: { model.writeError != nil }, set: { if !$0 { model.writeError = nil } })) {
                     Button(L("OK")) { model.writeError = nil }
@@ -323,6 +325,21 @@ struct SyncBadge: View {
             switch model.status {
             case .syncing: ProgressView().controlSize(.small); Text(L("Syncing"))
             case .offline: Image(systemName: "icloud.slash").foregroundStyle(.orange); Text(L("Offline — showing cached"))
+            case .throttled(let until, _):
+                // LIFECYCLE-HOOK: 429 Retry-After. Cache stays on screen, writes stay queued.
+                Image(systemName: "tortoise").foregroundStyle(.orange)
+                Text(L("Exchange is throttling — until %@", A11yPrefs.shared.regional.shortTime(until)))
+                    .help(L("Exchange Online asked us to slow down (HTTP 429 Retry-After). The calendar resumes automatically; changes stay queued."))
+            case .needsSignIn(let claims):
+                // LIFECYCLE-HOOK: CAE claims challenge (or a refused token) after the one silent re-auth.
+                Image(systemName: "person.badge.key").foregroundStyle(.red)
+                Text(claims != nil ? L("Your organisation asks you to sign in again") : L("Sign-in required"))
+                    .help(claims != nil
+                          ? L("Continuous Access Evaluation: your session was revoked or a policy changed. The calendar resumes after you sign in; changes stay queued.")
+                          : L("Microsoft 365 no longer accepts this session. The calendar resumes after you sign in; changes stay queued."))
+                Button(model.calendarReauthInFlight ? L("Signing in…") : L("Sign in again")) { Task { await model.calendarSignInAgain() } }
+                    .controlSize(.small).disabled(model.calendarReauthInFlight)
+                if let e = model.calendarReauthError { Text(e).foregroundStyle(.red) }
             case .error(let m): Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red); Text(L("Sync error")).help(m)
             case .idle(let d):
                 Image(systemName: "checkmark.icloud").foregroundStyle(.green)
@@ -370,7 +387,7 @@ struct MailMenuContent: View {
         let enabled = model.section == .mail && mail.started && !model.trust.hidesContent
         Button(L("Re-triage Inbox (AI)")) { mail.ai.retriage() }.keyboardShortcut("t", modifiers: [.command, .control, .shift])
             .disabled(!enabled || !mail.ai.enabled)
-        Button(L("Train Triage…")) { openWindow(id: "triage-train") }.keyboardShortcut("l", modifiers: [.command, .control, .shift])   // TRIAGE2-HOOK
+        Button(L("Train Triage…")) { WindowFront.shared.open("triage-train", openWindow) }.keyboardShortcut("l", modifiers: [.command, .control, .shift])   // TRIAGE2-HOOK
             .disabled(!enabled || !mail.ai.usesConversationTriage)
         Divider()
         ForEach(MailKeymap.groups, id: \.title) { g in

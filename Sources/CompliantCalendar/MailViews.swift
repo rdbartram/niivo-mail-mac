@@ -98,13 +98,17 @@ extension MailRootView {
 
     @ViewBuilder private func classicList(_ mail: MailModel) -> some View {
         if mail.groups.isActive { GroupConversationListView() }
+        else if AllInboxesModel.shared.isActive(mail) { AllInboxesListView() }   // MULTI-ACCOUNT step 4
         else if TodayModel.shared.isActive(mail) { TodayView() }   // TODAY-HOOK
         else if case .promises? = mail.virtualFolder { PromisesListView() }   // PROMISES-HOOK
         else { MessageListView() }
     }
 
     @ViewBuilder private func classicReader(_ mail: MailModel) -> some View {
-        if mail.groups.isActive && mail.composer == nil { GroupReaderView() } else { ReaderView().safeAreaInset(edge: .bottom, spacing: 0) { Org02ReaderNoteBar() } }   // ORG02: private note
+        if AllInboxesModel.shared.isActive(mail) && mail.composer == nil { AllInboxesReaderView() }   // MULTI-ACCOUNT step 4
+        else if mail.groups.isActive && mail.composer == nil { GroupReaderView() } else {
+            ContextPanelSplit(host: .classicDetail) { ReaderView().safeAreaInset(edge: .bottom, spacing: 0) { Org02ReaderNoteBar() } }   // ORG02: private note; CONTEXT-HOOK
+        }
     }
 }
 
@@ -232,30 +236,19 @@ struct MailSidebar: View {
 
     var body: some View {
         let mail = app.mail
+        let groups = SidebarAccountsModel.shared.layout(app)   // ACCOUNTS-HOOK step 6: account groups (SidebarAccountGroups.swift)
         List(selection: Bindable(mail).selectedFolderId) {
-            SidebarAccountsSwitcher()   // ACCOUNTS-HOOK: accounts as top-level groups (AccountsViews.swift)
-            TodaySidebarSection()   // TODAY-HOOK (TodayViews.swift)
-            FavouritesSidebarSection()   // ORG2-HOOK (MailOrg2Views.swift)
-            SmartViewsSidebarSection()   // SMART VIEWS + unified inbox (MailOrganiseViews.swift)
-            Org02SidebarSection()   // ORG02: Screener, Feed, Paper Trail, Search Folders (Organise02Views.swift)
-            ForEach(mail.mailboxes, id: \.self) { mb in
-                Section {
-                    MailboxErrorRow(mailbox: mb)   // MAILBOXES-HOOK
-                    if mail.mailboxManager.isCollapsed(mb) {
-                        EmptyView()
-                    } else if mail.openedMailboxes.contains(mb) || !(mail.folders[mb] ?? []).isEmpty {
-                        ForEach(mail.folderRows(mb)) { r in FolderRow(folder: r.folder, row: r).tag(Optional(r.id)).folderActions(r.folder, mail: mail) }
-                    } else {
-                        Button { Task { await mail.openMailbox(mb) } } label: {
-                            NLabel(L("Open mailbox"), systemImage: "tray.and.arrow.down", size: 13)
-                        }
-                        .buttonStyle(.borderless).foregroundStyle(.secondary)
-                        .help(L("Shared and delegated mailboxes sync on first open, or in the background when pinned"))
-                    }
-                } header: { MailboxHeader(mailbox: mb).contextMenu { MailboxContextMenu(mailbox: mb) } }
+            if groups.grouped {
+                if groups.showsAllInboxes { Section { AllInboxesSidebarRow() } }
+                ForEach(groups.groups) { g in
+                    // Another account's rows are untagged buttons: the selection binding only ever takes the focused
+                    // account's ids (a click focuses the account first, SidebarAccountsModel.open).
+                    Section { SidebarAccountRows(group: g) } header: { SidebarAccountHeader(group: g) }
+                    if g.showsLiveBlocks { liveSections(mail) }
+                }
+            } else {
+                liveSections(mail)
             }
-            AddMailboxRow()          // MAILBOXES-HOOK
-            GroupsSidebarSection()   // GROUPS-HOOK
         }
         .listStyle(.sidebar)
         .focused($focused)   // A11Y-HOOK: pane focus cycle
@@ -269,6 +262,7 @@ struct MailSidebar: View {
         .accessibilityLabel(L("Mailboxes and folders"))
         .folderDialogs()
         .addMailboxSheet()   // MAILBOXES-HOOK
+        .sidebarSignOutDialog()   // ACCOUNTS-HOOK step 6
         .scrollContentBackground(skin.brand ? .hidden : .automatic)
         .background(skin.brand ? skin.ground : .clear)
         .safeAreaInset(edge: .bottom) {
@@ -292,6 +286,32 @@ struct MailSidebar: View {
             .hairline(skin, edge: .top)
           }
         }
+    }
+
+    /// The focused account's sidebar sections (one account: the whole sidebar; several: below its group header).
+    @ViewBuilder private func liveSections(_ mail: MailModel) -> some View {
+        TodaySidebarSection()   // TODAY-HOOK (TodayViews.swift)
+        FavouritesSidebarSection()   // ORG2-HOOK (MailOrg2Views.swift)
+        SmartViewsSidebarSection()   // SMART VIEWS + unified inbox (MailOrganiseViews.swift)
+        Org02SidebarSection()   // ORG02: Screener, Feed, Paper Trail, Search Folders (Organise02Views.swift)
+        ForEach(mail.mailboxes, id: \.self) { mb in
+            Section {
+                MailboxErrorRow(mailbox: mb)   // MAILBOXES-HOOK
+                if mail.mailboxManager.isCollapsed(mb) {
+                    EmptyView()
+                } else if mail.openedMailboxes.contains(mb) || !(mail.folders[mb] ?? []).isEmpty {
+                    ForEach(mail.folderRows(mb)) { r in FolderRow(folder: r.folder, row: r).tag(Optional(r.id)).folderActions(r.folder, mail: mail) }
+                } else {
+                    Button { Task { await mail.openMailbox(mb) } } label: {
+                        NLabel(L("Open mailbox"), systemImage: "tray.and.arrow.down", size: 13)
+                    }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary)
+                    .help(L("Shared and delegated mailboxes sync on first open, or in the background when pinned"))
+                }
+            } header: { MailboxHeader(mailbox: mb).contextMenu { MailboxContextMenu(mailbox: mb) } }
+        }
+        AddMailboxRow()          // MAILBOXES-HOOK
+        GroupsSidebarSection()   // GROUPS-HOOK
     }
 }
 
@@ -473,7 +493,8 @@ struct MessageListView: View {
                         chrome.extendByKey(press.key == .downArrow ? 1 : -1, mail: mail); return .handled
                     }
                     if press.key == .escape, chrome.marked.count > 1 { chrome.marked = []; return .handled }
-                    if chrome.marked.count > 1, let cmd = MailKeymap.command(for: .character(press.characters),
+                    // ⌫ / fn-⌫ map through MailKeys.key (not the produced characters), so Delete hits the whole selection.
+                    if chrome.marked.count > 1, let cmd = MailKeymap.command(for: MailKeys.key(press),
                                                                              command: press.modifiers.contains(.command), control: press.modifiers.contains(.control)),
                        chrome.bulk(cmd, mail: mail) { return .handled }
                     let gmailKeeps = MailListUI.shared.keymap == .gmail && press.modifiers.isEmpty && ["x", "j", "k"].contains(press.characters)   // THREAD-HOOK
@@ -497,16 +518,20 @@ struct MessageListView: View {
 
 /// Bare-key triage. Text fields keep their keys (they have focus); the web view forwards unhandled keys here.
 enum MailKeys {
-    @MainActor static func handle(_ press: KeyPress, mail: MailModel) -> KeyPress.Result {
-        let key: MailKeymap.Key
+    /// Physical key → keymap key. One mapping for the multi-select pre-check and the single-message path.
+    static func key(_ press: KeyPress) -> MailKeymap.Key {
         switch press.key {
-        case .return: key = .returnKey
-        case .delete, .deleteForward: key = .deleteKey
-        case .downArrow: key = .downArrow
-        case .upArrow: key = .upArrow
-        case .escape: key = .escape
-        default: key = .character(press.characters)
+        case .return: .returnKey
+        case .delete, .deleteForward: .deleteKey
+        case .downArrow: .downArrow
+        case .upArrow: .upArrow
+        case .escape: .escape
+        default: .character(press.characters)
         }
+    }
+
+    @MainActor static func handle(_ press: KeyPress, mail: MailModel) -> KeyPress.Result {
+        let key = key(press)
         if press.modifiers.isEmpty, TodayModel.shared.handleKey(press.characters, escape: press.key == .escape, mail: mail) { return .handled }   // TODAY-HOOK
         if press.modifiers.subtracting(.shift).isEmpty, MailOrg2.shared.handleKey(press.characters, mail: mail) { return .handled }   // ORG2-HOOK
         if press.modifiers.isEmpty, ConversationHub.shared.gmailKey(key, mail: mail) { return .handled }   // THREAD-HOOK: Gmail n/p/o/x/u
@@ -690,6 +715,12 @@ struct MessageRowView: View {
     /// of the sender, the thread's count / unread / flag / attachments, the strictest label, and a snippet only when the
     /// newest message's own policy allows it as well.
     var thread: MailThreadSummary? = nil
+    /// Text-size factor (1 at the default size): follows Dynamic Type / accessibility text size relative to .body, and
+    /// scales the fixed row height with it so bigger text never clips.
+    @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
+    /// List type scale for the current density (MailCore ListRowLayout.type), both skins.
+    private var ty: ListRowLayout.RowType { ListRowLayout.type(A11yPrefs.shared.prefs.density) }
+    private func pt(_ v: Double) -> CGFloat { CGFloat(v) * textScale }
 
     var body: some View {
         let m = row.message
@@ -709,7 +740,7 @@ struct MessageRowView: View {
                 Circle().fill(unread ? theme.accent : Color.clear).frame(width: 7, height: 7)
             }
             if ListRowLayout.showsAvatar(prefs.density, clean: clean, avatarsOn: MailOrg2.shared.showAvatars) {   // ORG2-HOOK
-                SenderAvatar(who: p.redactDetails ? nil : m.from, size: prefs.density == .roomy ? 30 : 24)
+                SenderAvatar(who: p.redactDetails ? nil : m.from, size: pt(ty.avatar))
             }
             if two {
                 VStack(alignment: .leading, spacing: 3) {
@@ -727,7 +758,7 @@ struct MessageRowView: View {
                 }
             } else {
                 sender(m, p, unread: unread)
-                    .frame(width: senderWidth(prefs.density), alignment: .leading)
+                    .frame(width: pt(ty.senderWidth), alignment: .leading)
                 subjectAndSnippet(m, p, unread: unread, clean: clean, previewLines: prefs.previewLines)
                     .layoutPriority(1)
                 Spacer(minLength: 6)
@@ -736,7 +767,7 @@ struct MessageRowView: View {
                 date(m, unread: unread)
             }
         }
-        .frame(height: ListRowLayout.rowHeight(prefs.density, twoLine: two) - (b ? 0 : 2))   // A11Y-HOOK: density → one fixed height
+        .frame(height: (ListRowLayout.rowHeight(prefs.density, twoLine: two) - (b ? 0 : 2)) * textScale)   // A11Y-HOOK: density → one fixed height, scaled with the text
         .padding(.horizontal, b ? 14 : 10)
         .contentShape(Rectangle())
         .background {
@@ -753,12 +784,10 @@ struct MessageRowView: View {
         .messageRowAccessibility(row, selected: selected, mail: app.mail)   // A11Y-HOOK: gated label + row actions
     }
 
-    private func senderWidth(_ d: ListDensity) -> CGFloat { d == .compact ? 150 : 170 }
-
     private func date(_ m: MailMessage, unread: Bool) -> some View {
         let b = skin.brand
         return Text(b ? Self.time(m.received).uppercased() : Self.time(m.received))
-            .font(b ? skin.mono(NV.Size.labelSm) : .caption.monospacedDigit())
+            .font(b ? skin.mono(pt(ty.meta - 0.5)) : .system(size: pt(ty.meta)).monospacedDigit())
             .fontWeight(unread ? .semibold : .regular)
             .foregroundStyle(unread ? (b ? skin.ink : .primary) : .secondary)
             .lineLimit(1).fixedSize()
@@ -766,14 +795,14 @@ struct MessageRowView: View {
 
     @ViewBuilder private func sender(_ m: MailMessage, _ p: ContentPolicy, unread: Bool) -> some View {
         let b = skin.brand
-        let font: Font = b ? skin.sans(NV.Size.body, unread ? .semibold : .regular) : (unread ? .body.weight(.semibold) : .body)
+        let font: Font = skin.sans(pt(ty.sender), unread ? .semibold : .regular)
         if let t = thread {
             // Gmail: participants over the reader set, and every message you see in the conversation (replies included).
             let names = p.redactDetails ? L("Private") : MailThreads.participantLine(t.readerMembers, me: app.mail.meAddresses)
             HStack(spacing: 4) {
                 Text(names).font(font).foregroundStyle(b ? skin.ink : .primary).lineLimit(1).truncationMode(.tail)
                 if t.readerMembers.count > 1 {
-                    Text("\(t.readerMembers.count)").font(b ? skin.mono(NV.Size.labelSm) : .caption).foregroundStyle(.secondary).fixedSize()
+                    Text("\(t.readerMembers.count)").font(b ? skin.mono(pt(ty.meta - 0.5)) : .system(size: pt(ty.meta))).foregroundStyle(.secondary).fixedSize()
                         .accessibilityLabel(L("%lld messages", t.readerMembers.count))
                 }
             }
@@ -785,7 +814,7 @@ struct MessageRowView: View {
                     .presenceDot(p.redactDetails || MailOrg2.shared.showAvatars ? nil : m.from?.address)   // PEOPLE-HOOK; ORG2-HOOK: on the avatar when shown
                     .senderHoverCard(p.redactDetails ? nil : m.from)   // ORG2-HOOK: hover card (MailAvatars.swift)
                 if row.count > 1 {
-                    Text("\(row.count)").font(b ? skin.mono(NV.Size.labelSm) : .caption).foregroundStyle(.secondary).fixedSize()
+                    Text("\(row.count)").font(b ? skin.mono(pt(ty.meta - 0.5)) : .system(size: pt(ty.meta))).foregroundStyle(.secondary).fixedSize()
                 }
             }
         }
@@ -817,10 +846,10 @@ struct MessageRowView: View {
             return !p.allowOfflineDetails && previewLines > 0 ? L("Preview not stored on this Mac for this label") : nil
         }()
         let subjText: AttributedString = p.redactDetails || m.subject.isEmpty ? AttributedString(subject) : SearchBoxState.shared.marked(m.subject, skin: skin)   // SEARCHBOX-HOOK: highlight
-        let subj = Text(subjText).font(b ? skin.sans(NV.Size.body, unread ? .medium : .regular) : .callout.weight(unread ? .medium : .regular))
+        let subj = Text(subjText).font(skin.sans(pt(ty.subject), unread ? .medium : .regular))
             .foregroundStyle(b ? skin.ink : .primary)
         let line = snippet.map { s in
-            subj + Text(AttributedString("  —  ") + SearchBoxState.shared.marked(s, skin: skin)).font(b ? skin.sans(NV.Size.bodySm) : .callout).foregroundStyle(.secondary)
+            subj + Text(AttributedString("  —  ") + SearchBoxState.shared.marked(s, skin: skin)).font(skin.sans(pt(ty.snippet))).foregroundStyle(.secondary)
         } ?? subj
         return HStack(spacing: 5) {
             if ListRowLayout.showsBodyLock(bodyIsProtected: p.bodyIsProtected, mark: labelMark(m, p)) {

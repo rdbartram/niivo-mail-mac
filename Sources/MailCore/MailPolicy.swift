@@ -108,6 +108,44 @@ public enum MailLabelFloor {
     }
 }
 
+// MARK: - Remote images (user action only)
+
+/// May remote images of a message load once the user asks ("Load Remote Images", "Always load remote images from
+/// this sender")? Owner decision 2026-12-01: a sensitivity label alone doesn't block them. The sender chose the
+/// URLs, so loading them leaks no content; the only signal is the open/IP ping, which unlabelled mail has too.
+/// Still blocked: encrypted / rights-protected bodies (label protection, IRM/MIP item licence), labels missing from
+/// the synced policy, and redacted (private) items. Nothing loads without the user's action: this never auto-loads.
+/// TrustPolicy (per-account via `effectivePolicy(forAccount:)`) has no remote-content control today; if one is
+/// added, it belongs in `block`.
+public enum RemoteImageRule {
+    public enum Block: Sendable, Equatable {
+        /// Encrypted or rights-protected body (label with protection, IRM/MIP item licence).
+        case protected
+        /// Label id not in the synced policy (fail closed).
+        case unknownLabel
+        /// Details hidden (private item on a delegated mailbox).
+        case redacted
+    }
+
+    /// nil → the user may load this message's remote images.
+    public static func block(_ p: ContentPolicy) -> Block? {
+        if case .unknown = p.labelState { return .unknownLabel }
+        if p.redactDetails { return .redacted }
+        if p.bodyIsProtected || p.label?.hasProtection == true { return .protected }
+        switch p.rightsSource {
+        case .itemLicence, .encryptedUnknown, .unknownLabel: return .protected
+        case .label, .unencrypted: return nil
+        }
+    }
+
+    public static func allows(_ p: ContentPolicy) -> Bool { block(p) == nil }
+
+    /// Load now? Only after the user asked for this message or allow-listed its sender, and only if the rule allows.
+    public static func mayLoad(_ p: ContentPolicy, userAllowedMessage: Bool, senderAllowListed: Bool) -> Bool {
+        (userAllowedMessage || senderAllowListed) && allows(p)
+    }
+}
+
 // MARK: - HTML sanitiser
 
 /// Regex-based sanitiser for rendering mail HTML in a JavaScript-off web view. Defence in depth, not a parser:

@@ -44,6 +44,12 @@ final class TriageTrainer {
     static let shared = TriageTrainer()
     weak var app: AppModel?
     private(set) var queue: [String] = []
+    /// Lock / sign-out / wipe / switch (SessionTeardownStep.triageTrainer): no conversation or reader of the previous
+    /// session.
+    func reset() {
+        queue = []; index = 0; wrongSender = false; answered = 0; scoreLine = nil; score = nil; notice = nil
+        thread = []; threadId = nil; snapshot = nil; expanded = []; readers = [:]; loading = []
+    }
     var index = 0
     var wrongSender = false
     private(set) var answered = 0
@@ -327,7 +333,7 @@ struct TriageTrainerMessage: View {
     }
 
     @ViewBuilder private func expanded(_ p: ContentPolicy) -> some View {
-        let allowCopy = p.allowCopy && app.trust.effectivePolicy.allowCopyOut
+        let allowCopy = p.allowCopy && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut
         VStack(alignment: .leading, spacing: 0) {
             if let h = p.headerMarking {
                 HeaderMarking(text: h, color: p.label.map { Color(hex: $0.hexColor, fallback: .red) }).padding(.horizontal, 14).padding(.top, 6)

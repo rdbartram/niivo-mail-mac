@@ -35,7 +35,7 @@ final class PromisesModel {
     }
 
     /// Lock / wipe / settings change: memory goes; the sealed table stays with the store.
-    func reset() { open = []; byConversation = [:]; configKey = ""; lastGen = -1; PromisesTodoBridge.shared.cancel() }   // PLATFORM02-HOOK
+    func reset() { open = []; byConversation = [:]; configKey = ""; lastGen = -1; PromisesTodoBridge.shared.cancel(); ContextPanelHub.shared.reset() }   // PLATFORM02-HOOK, CONTEXT-HOOK
 
     private func configure() -> PromiseLedger? {
         guard let ai, let mail = ai.mail, mail.started, let store = mail.store else { return nil }

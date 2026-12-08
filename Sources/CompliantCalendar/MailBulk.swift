@@ -241,6 +241,7 @@ extension MailModel {
         switch v {
         case .today:   // TODAY-HOOK: one snapshot, no paging (TodayViews.swift)
             return before == nil ? TodayModel.shared.rows(mail: self) : []
+        case .allAccounts: return []   // MULTI-ACCOUNT step 4: AllInboxesModel owns the rows (AllInboxes.swift)
         case .unifiedInbox:
             return UnifiedInbox.page(store: store, folderIds: UnifiedInbox.inboxes(store: store, mailboxes: mailboxes),
                                      before: before, limit: limit)

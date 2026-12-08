@@ -76,14 +76,14 @@ do {
 // MARK: MIP metadata
 section("MIP metadata parsing")
 let raw = "MSIP_Label_A1F0C4E2-0000-4000-8000-000000000003_Enabled=true; MSIP_Label_A1F0C4E2-0000-4000-8000-000000000003_SiteId=72f988bf; MSIP_Label_A1F0C4E2-0000-4000-8000-000000000003_Method=Standard"
-check(MIPMetadata.activeLabelId(in: raw) == "a1f0c4e2-0000-4000-8000-000000000003", "extracts enabled label GUID")
-check(MIPMetadata.activeLabelId(in: "MSIP_Label_abc_Enabled=false") == nil, "ignores disabled label")
+check(MIPMetadata.activeLabelId(in: raw, scope: .none) == "a1f0c4e2-0000-4000-8000-000000000003", "extracts enabled label GUID")
+check(MIPMetadata.activeLabelId(in: "MSIP_Label_abc_Enabled=false", scope: .none) == nil, "ignores disabled label")
 do {
     let ours = "MSIP_Label_aaaa-1_Enabled=true; MSIP_Label_aaaa-1_SiteId=home-t; MSIP_Label_aaaa-1_Method=Standard"
     let theirs = "MSIP_Label_bbbb-2_Enabled=true; MSIP_Label_bbbb-2_SiteId=other-t; MSIP_Label_bbbb-2_Method=Privileged"
-    check(MIPMetadata.activeLabelId(in: theirs, homeTenant: "home-t") == nil, "another organisation's label is ignored (SiteId ≠ home tenant)")
-    check(MIPMetadata.activeLabelId(in: theirs + "; " + ours, homeTenant: "HOME-T") == "aaaa-1", "our label picked when both orgs labelled the mail")
-    check(MIPMetadata.activeLabelId(in: theirs, homeTenant: nil) == "bbbb-2", "tenant unknown: previous behaviour (first enabled)")
+    check(MIPMetadata.activeLabelId(in: theirs, scope: LabelScope("home-t")) == nil, "another organisation's label is ignored (SiteId ≠ home tenant)")
+    check(MIPMetadata.activeLabelId(in: theirs + "; " + ours, scope: LabelScope("HOME-T")) == "aaaa-1", "our label picked when both orgs labelled the mail")
+    check(MIPMetadata.activeLabelId(in: theirs, scope: .none) == "bbbb-2", "tenant unknown: previous behaviour (first enabled)")
 }
 
 // MARK: Time parsing
@@ -230,11 +230,21 @@ await runSearchBenchmark()   // SEARCH (CC_BENCH=1)
 runE5Tests()
 await runStoryTests()   // STORIES
 runLifecycleTests()   // LIFECYCLE: mailto, CAE claims, Retry-After, sync health, notification filters, cadence
+await runCalendarAuthTests()   // LIFECYCLE-HOOK: calendar CAE claims challenge, 429 Retry-After, offline
+await runServicesClaimsTests()   // LIFECYCLE-HOOK: Drive / Groups / People CAE claims challenge, shared episode
 await runOrganiseTests()   // ORGANISE: bulk, undo remap, sweep, categories, smart views, scope, unified inbox
 await runOrg2Tests()   // ORG2-HOOK: favourites, ignore, trays, VIPs, quick steps, groups manage, find a time
 await runA11yTests()   // A11Y: view prefs, pane cycle, String Catalog, regional formats
 runLabelProvenanceTests()   // LABELS: foreign tenants, provenance, display rule, census
 await runAccountsTests()   // ACCOUNTS-HOOK: multiple accounts (docs/ACCOUNTS.md)
+await runAccounts03Tests()   // MULTI-ACCOUNT-PLAN §8 (step 1: T1)
+await runAccounts03SessionTests()   // step 2: AccountSession + SessionHub
+await runTenantPolicyTests()   // step 3: T3 per-tenant trust policy
+await runAccounts03HubTests()   // hubs follow the focused session (switch / sign-out / wipe)
+await runAccounts03ConcurrentTests()   // step 3: concurrent sessions (T8, T10)
+await runAccounts04Tests()   // step 4: All Inboxes + unified search (T2, T4)
+await runAccounts05Tests()   // step 5: From across accounts + forward gate (T6, T7)
+await runAccounts06Tests()   // step 6: sidebar groups, AI scope + router (T5), notifications (T11), shortcuts
 runListLayoutTests()   // LIST: Gmail-style rows, badges, density, clean list
 runComposeLayoutTests()   // COMPOSE-LAYOUT: pane takeover, compact header, inline AI, list label marks
 await runAIEditingTests()   // COMPOSE-LAYOUT: AI text in the editor, actions, undo, gate refusals, voice
@@ -258,6 +268,8 @@ await runPlatform02Tests()   // PLATFORM02-HOOK: text cap, diagnostics, sounds, 
 await runOrganise02Tests()   // ORG02: search folders, run rules, pins, screener, feed/paper trail, bundles, notes
 await runUI02Tests()   // UI02: customisable toolbar, list attachment thumbnails
 await runExtras02Tests()   // EXTRAS02: services, recall, ghost text, paperclip list, next meeting, settings export
+await runMailProbeTests()   // PROBE: MailReadProbe method allow-list (stub)
+await runContextPanelTests()   // CONTEXT-HOOK: context panel (docs/CONTEXT-PANEL-PLAN.md)
 await runStoryBenchmark()   // STORIES (CC_STORY_BENCH=1)
 
 // MARK: Benchmark
@@ -289,6 +301,8 @@ if CommandLine.arguments.contains("--bench") {
     for _ in 0..<200 { for d in 0..<7 { _ = DayLayout.place(wk, day: weekStart.addingTimeInterval(Double(d) * 86400)) } }
     print(String(format: "  layout 7 days: %.3f ms", Date().timeIntervalSince(t) * 1000 / 200))
 }
+
+noDiskCacheTests()
 
 print(failures == 0 ? "\nALL CHECKS PASSED" : "\n\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

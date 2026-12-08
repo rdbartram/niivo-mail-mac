@@ -25,13 +25,13 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
     private let beta = URL(string: "https://graph.microsoft.com/beta")!
     /// Mailboxes where the user is a delegate (configured — Graph has no "list my delegations" API).
     private let delegatedMailboxes: [String]
-    /// ACCOUNTS-HOOK: owning account's tenant for label parsing (docs/ACCOUNTS.md A9); nil = default-account shim.
-    public let accountTenant: String?
-    var labelTenant: String? { MIPMetadata.tenant(forAccount: accountTenant) }
+    /// ACCOUNTS-HOOK: owning account's tenant for label parsing (docs/ACCOUNTS.md A9). Required, no fallback.
+    public let labelScope: LabelScope
 
     public init(token: @escaping TokenProvider, delegatedMailboxes: [String] = [], session: URLSession = .shared,
-                scopedToken: ScopedTokenProvider? = nil, accountTenant: String? = nil) {
-        self.accountTenant = accountTenant?.lowercased()
+                scopedToken: ScopedTokenProvider? = nil, labelScope: LabelScope, claims: ClaimsEpisode) {
+        self.labelScope = labelScope
+        self.claimsEpisode = claims
         self.token = token
         self.scopedToken = scopedToken
         self.delegatedMailboxes = delegatedMailboxes
@@ -169,7 +169,7 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
                 // VERIFIED against a real tenant: calendarView/delta also returns seriesMaster items (alongside
                 // occurrences). The master's start/end is the first instance, so storing it would duplicate a slot.
                 if e.type == "seriesMaster" { continue }
-                if let ev = e.toModel(calendarId: cal.id, tenant: labelTenant) { upserts.append(ev) }
+                if let ev = e.toModel(calendarId: cal.id, scope: labelScope) { upserts.append(ev) }
             }
             if let n = page.nextLink, let u = URL(string: n) { next = u; continue }
             // Labels for changed items (delta can't $expand).
@@ -190,7 +190,7 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
         var events: [CalendarEvent] = []
         while true {
             let page: GPage<GEvent> = try await get(next, prefer: [#"outlook.timezone="UTC""#])
-            events += page.value.compactMap { $0.toModel(calendarId: cal.id, tenant: labelTenant) }
+            events += page.value.compactMap { $0.toModel(calendarId: cal.id, scope: labelScope) }
             guard let n = page.nextLink, let u = URL(string: n) else { break }
             next = u
         }
@@ -210,7 +210,7 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
             let resp: GBatchResponse = try await send(base.appending(path: "$batch"), method: "POST", body: body)
             for r in resp.responses where r.status == 200 {
                 guard let e = r.body, let raw = e.singleValueExtendedProperties?.first?.value,
-                      let label = MIPMetadata.activeLabelId(in: raw, homeTenant: labelTenant) else { continue }
+                      let label = MIPMetadata.activeLabelId(in: raw, scope: labelScope) else { continue }
                 out[e.id] = label
             }
         }
@@ -265,7 +265,7 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
                 e = try await send(url, method: "POST", body: plain, headers: prefer)
             }
         }
-        guard let model = e.toModel(calendarId: calendar.id, tenant: labelTenant) else { throw ServiceError.http(500, "bad event") }
+        guard let model = e.toModel(calendarId: calendar.id, scope: labelScope) else { throw ServiceError.http(500, "bad event") }
         return model
     }
 
@@ -299,7 +299,7 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
     public func fetch(calendar: CalendarInfo, eventId: String) async throws -> CalendarEvent {
         let url = itemURL(calendar, eventId)
         let e: GEvent = try await get(url, prefer: [#"outlook.timezone="UTC""#])
-        guard let model = e.toModel(calendarId: calendar.id, tenant: labelTenant) else { throw ServiceError.http(500, "bad event") }
+        guard let model = e.toModel(calendarId: calendar.id, scope: labelScope) else { throw ServiceError.http(500, "bad event") }
         return model
     }
 
@@ -311,7 +311,7 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
         // UNVERIFIED: weak ETag built from changeKey. Confirm a stale value yields 412 against a real mailbox.
         if let ifMatch { headers["If-Match"] = #"W/""# + ifMatch + #"""# }
         let e: GEvent = try await send(url, method: "PATCH", body: patch, headers: headers)
-        guard let model = e.toModel(calendarId: calendar.id, tenant: labelTenant) else { throw ServiceError.http(500, "bad event") }
+        guard let model = e.toModel(calendarId: calendar.id, scope: labelScope) else { throw ServiceError.http(500, "bad event") }
         return model
     }
 
@@ -333,7 +333,25 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
         return try await send(url, method: "GET", body: nil, headers: h)
     }
 
+    /// LIFECYCLE-HOOK: the account's CAE claims episode. Primary calendar requests leave a claims challenge to SyncEngine
+    /// (its one silent re-auth joins this episode via AppModel); the separately scoped sets (group calendars, group
+    /// membership, places, categories) join it here and retry once, like `GraphHTTP`, since their failures are
+    /// per-calendar / per-feature issues the engine never re-auths.
+    public var claimsEpisode: ClaimsEpisode
+
     func send<T: Decodable>(_ url: URL, method: String, body: Data?, headers: [String: String] = [:]) async throws -> T {
+        do { return try await attempt(url, method: method, body: body, headers: headers) }
+        catch ServiceError.claimsChallenge(let c) where scopedToken != nil && Self.scope(for: url) != .calendar {
+            guard await claimsEpisode.challenge(c) else { throw ServiceError.claimsChallenge(c) }
+            do { return try await attempt(url, method: method, body: body, headers: headers) }
+            catch ServiceError.claimsChallenge(let again) {
+                claimsEpisode.retryRefused(again)
+                throw ServiceError.claimsChallenge(again)
+            }
+        }
+    }
+
+    private func attempt<T: Decodable>(_ url: URL, method: String, body: Data?, headers: [String: String]) async throws -> T {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.httpBody = body
@@ -351,17 +369,17 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
                                            .cannotFindHost, .dataNotAllowed].contains(e.code) {
                 throw ServiceError.offline
             }
-            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let http = resp as? HTTPURLResponse
+            let status = http?.statusCode ?? 0
             switch status {
             case 200..<300:
                 if T.self == GraphEmpty.self { return GraphEmpty() as! T }   // 202/204 with no body
                 return try JSONDecoder().decode(T.self, from: data)
-            case 401: throw ServiceError.unauthorized
+            case 401: throw Self.unauthorized(http)
             case 410: throw ServiceError.syncStateInvalid
             case 412: throw ServiceError.conflict
             case 429, 503, 504:
-                let wait = Double((resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After") ?? "") ?? pow(2, Double(attempt))
-                try await Task.sleep(for: .seconds(min(wait, 30)))
+                try await Self.backOff(http, status: status, attempt: attempt, of: 4)
             default:
                 let msg = String(data: data, encoding: .utf8) ?? ""
                 if msg.contains("syncStateNotFound") || msg.contains("SyncStateNotFound") { throw ServiceError.syncStateInvalid }
@@ -369,6 +387,29 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
             }
         }
         throw ServiceError.http(429, "throttled")
+    }
+
+    /// 401: a CAE / Conditional Access claims challenge when `WWW-Authenticate` carries `insufficient_claims`
+    /// (the caller re-authenticates with the claims), else a plain refused token.
+    public static func unauthorized(_ http: HTTPURLResponse?) -> ServiceError {
+        ClaimsChallenge.claims(fromWWWAuthenticate: http?.value(forHTTPHeaderField: "WWW-Authenticate"))
+            .map(ServiceError.claimsChallenge) ?? .unauthorized
+    }
+
+    /// Longest `Retry-After` absorbed inside one request; anything longer surfaces as `.throttled(until:)` so the
+    /// sync status can say "until hh:mm" instead of the request hanging.
+    static let inlineBackOffMax: TimeInterval = 30
+
+    /// 429 / 503 / 504: short waits are slept here; a long `Retry-After` or the last attempt throws `.throttled`
+    /// (429, or any status with an explicit `Retry-After`). A bare 503/504 on the last attempt stays an HTTP error.
+    public static func backOff(_ http: HTTPURLResponse?, status: Int, attempt: Int, of attempts: Int, now: Date = Date()) async throws {
+        let header = http?.value(forHTTPHeaderField: "Retry-After")
+        let wait = RetryAfter.seconds(header, now: now, fallback: pow(2, Double(attempt)))
+        if wait > inlineBackOffMax || attempt == attempts - 1 {
+            if status == 429 || header != nil { throw ServiceError.throttled(until: now.addingTimeInterval(wait)) }
+            if attempt == attempts - 1 { throw ServiceError.http(status, "unavailable") }
+        }
+        try await Task.sleep(for: .seconds(min(wait, inlineBackOffMax)))
     }
 
     private func iso(_ d: Date) -> String { ISO8601DateFormatter().string(from: d) }
@@ -418,21 +459,13 @@ public enum MIPMetadata {
     /// UNVERIFIED for calendar items: confirmed only for mail; verify against a labelled meeting in a tenant.
     public static let extendedPropertyId = "String {00020386-0000-0000-C000-000000000046} Name msip_labels"
 
-    /// The signed-in tenant (from the MSAL home account id `<oid>.<tid>`). Set once at sign-in.
-    public static var homeTenantId: String? {
-        get { tenantLock.withLock { _homeTenant } }
-        set { tenantLock.withLock { _homeTenant = newValue?.lowercased() } }
-    }
-    nonisolated(unsafe) private static var _homeTenant: String?
-    private static let tenantLock = NSLock()
-
     /// Parses `MSIP_Label_<guid>_Enabled=true; MSIP_Label_<guid>_SiteId=<tenant>; …` and returns the enabled label of
     /// *our* tenant. Mail from another organisation carries that organisation's labels (SiteId = their tenant); those
     /// GUIDs are meaningless here, so like Outlook they are ignored instead of showing as an unknown (restricted)
     /// label (found live 2026-11-19). Labels without a SiteId, or when the home tenant isn't known yet, count as ours.
     /// Encryption is detected separately from the content, so ignoring a foreign label never hides protection.
-    public static func activeLabelId(in raw: String, homeTenant: String? = homeTenantId) -> String? {
-        read(raw, homeTenant: homeTenant).labelId   // LabelProvenance.swift
+    public static func activeLabelId(in raw: String, scope: LabelScope) -> String? {
+        read(raw, scope: scope).labelId   // LabelProvenance.swift
     }
 }
 
@@ -532,7 +565,7 @@ struct GEvent: Decodable {
              categories, responseStatus, allowNewTimeProposals, removed = "@removed"
     }
 
-    func toModel(calendarId: String, tenant: String? = MIPMetadata.homeTenantId) -> CalendarEvent? {
+    func toModel(calendarId: String, scope: LabelScope) -> CalendarEvent? {
         let allDay = isAllDay ?? false
         guard let s = start.flatMap({ GraphTime.parse($0.dateTime, allDay: allDay) }),
               let e = end.flatMap({ GraphTime.parse($0.dateTime, allDay: allDay) }) else { return nil }
@@ -545,7 +578,7 @@ struct GEvent: Decodable {
                                                          type: $0.type.flatMap { $0 == "required" ? nil : $0 }) },
             bodyPreview: bodyPreview, showAs: ShowAs(rawValue: showAs ?? "") ?? .unknown,
             legacySensitivity: LegacySensitivity(rawValue: sensitivity ?? "") ?? .normal,
-            labelId: singleValueExtendedProperties?.first?.value.flatMap { MIPMetadata.activeLabelId(in: $0, homeTenant: tenant) },
+            labelId: singleValueExtendedProperties?.first?.value.flatMap { MIPMetadata.activeLabelId(in: $0, scope: scope) },
             changeKey: changeKey, isCancelled: isCancelled ?? false,
             onlineMeetingURL: MeetingLink.extract(joinUrl: onlineMeeting?.joinUrl,
                                                   location: location?.displayName, body: body?.content),

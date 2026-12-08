@@ -210,8 +210,8 @@ extension MailModel {
 
     /// Attachment gate for a composer: its label merged with the original's (AttachmentGate).
     func attachGateReason(_ c: ComposerState) -> String? {
-        var p = labelPolicy(labelId: c.labelId)
-        if let o = c.original { p = p.merged(with: policy(for: o, mailbox: store?.mailbox(forFolder: o.folderId) ?? "me")) }
+        var p = composeLabelPolicy(c)   // MULTI-ACCOUNT step 5: the draft's / original's own account
+        if let op = originalPolicy(c) { p = p.merged(with: op) }
         return AttachmentGate.blockReason(p)
     }
 

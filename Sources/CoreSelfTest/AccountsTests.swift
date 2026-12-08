@@ -60,26 +60,23 @@ func runAccountsTests() async {
     // 3. Per-account label provenance: same label GUID is ours in A, foreign in B.
     let guid = "c0ffee00-0000-4000-8000-000000000001"
     let hdrA = "MSIP_Label_\(guid)_Enabled=true; MSIP_Label_\(guid)_SiteId=\(tA)"
-    check(MIPMetadata.read(hdrA, homeTenant: MIPMetadata.tenant(forAccount: a.tenantId)).origin == .home, "A's label is ours in A")
-    check(MIPMetadata.read(hdrA, homeTenant: MIPMetadata.tenant(forAccount: b.tenantId)).origin == .foreign
-          && MIPMetadata.read(hdrA, homeTenant: b.tenantId).labelId == nil, "the same label is foreign in B")
-    // Service level: the global shim says A; B's Graph service still parses B's label as B's own.
-    let savedHome = MIPMetadata.homeTenantId
-    MIPMetadata.homeTenantId = tA
+    check(MIPMetadata.read(hdrA, scope: LabelScope(account: a)).origin == .home, "A's label is ours in A")
+    check(MIPMetadata.read(hdrA, scope: LabelScope(account: b)).origin == .foreign
+          && MIPMetadata.read(hdrA, scope: LabelScope(b.tenantId)).labelId == nil, "the same label is foreign in B")
+    // Service level: each account's service parses against its own tenant (no process-wide default since step 1).
     let hdrB = "MSIP_Label_\(guid)_Enabled=true; MSIP_Label_\(guid)_SiteId=\(tB)"
     GraphStub.handler = { _ in
         (200, #"{"id":"m1","subject":"s","receivedDateTime":"2026-11-20T08:00:00Z","parentFolderId":"inbox","conversationId":"c1","singleValueExtendedProperties":[{"id":"String {00020386-0000-0000-C000-000000000046} Name msip_labels","value":"\#(hdrB)"}]}"#)
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [GraphStub.self]
-    let svcB = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), accountTenant: tB)
-    let svcDefault = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+    let svcB = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: LabelScope(account: b))
+    let svcA = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: LabelScope(account: a))
     let mB = try? await svcB.message(id: "m1", mailbox: "me")
-    let mShim = try? await svcDefault.message(id: "m1", mailbox: "me")
-    check(mB?.labelId == guid && mB?.labelOrigin == .home, "B's service reads B's label as B's own while the shim says A")
-    check(mShim != nil && mShim?.labelId == nil, "the default-account shim (A) treats B's label as foreign")
+    let mA = try? await svcA.message(id: "m1", mailbox: "me")
+    check(mB?.labelId == guid && mB?.labelOrigin == .home, "B's service reads B's label as B's own")
+    check(mA != nil && mA?.labelId == nil && mA?.labelOrigin == .foreign, "A's service treats B's label as foreign")
     GraphStub.handler = nil
-    MIPMetadata.homeTenantId = savedHome
 
     // 4. Store isolation: writes for A never land in B.
     let dir = FileManager.default.temporaryDirectory.appending(path: "acct-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -139,23 +136,26 @@ func runAccountsTests() async {
                     attachments: att, labelId: label)
     }
     let a2 = Account(id: "33333333-3333-4333-8333-333333333333.\(tA)", tenantId: tA, username: "other@a.example")
-    check(CrossAccountForward.evaluate(original: msg(enc.id), sourceAccount: a, sourceTree: treeA, sending: a2) == .allow,
+    let openFP = ForwardPolicy(allowCopyOut: true, allowAttachmentsDownload: true)
+    func ev(_ m: MailMessage, _ to: Account) -> CrossAccountForward.Verdict {
+        CrossAccountForward.evaluate(original: m, sourceAccount: a, sourceTree: treeA, treeSynced: true, sending: to,
+                                     carriesAttachments: true, sourcePolicy: openFP, sendingPolicy: openFP)
+    }
+    check(ev(msg(enc.id), a2) == .allow,
           "same tenant, other account: not cross-tenant (label floor as usual)")
-    check(CrossAccountForward.evaluate(original: msg(nil), sourceAccount: a, sourceTree: treeA, sending: b) == .allow,
+    check(ev(msg(nil), b) == .allow,
           "unlabelled mail may go via another tenant")
-    if case .confirm(let w) = CrossAccountForward.evaluate(original: msg(conf.id), sourceAccount: a, sourceTree: treeA, sending: b) {
-        check(w.contains("Confidential"), "unprotected label → confirm, warning names the label")
+    if case .confirm(let w) = ev(msg(conf.id), b) {
+        check(w.code == .labelledLeavesTenant && w.args.first == "Confidential", "unprotected label → confirm, reason names the label")
     } else { check(false, "unprotected label → confirm") }
-    if case .block = CrossAccountForward.evaluate(original: msg(enc.id), sourceAccount: a, sourceTree: treeA, sending: b) {
+    if case .block = ev(msg(enc.id), b) {
         check(true, "protected label → blocked across tenants")
     } else { check(false, "protected label → blocked across tenants") }
-    if case .block = CrossAccountForward.evaluate(original: msg(nil, att: [AttachmentInfo(id: "x", name: "message.rpmsg",
-                                                                                          contentType: "application/x-microsoft-rpmsg-message", size: 1)]),
-                                                  sourceAccount: a, sourceTree: treeA, sending: b) {
+    if case .block = ev(msg(nil, att: [AttachmentInfo(id: "x", name: "message.rpmsg",
+                                                                                          contentType: "application/x-microsoft-rpmsg-message", size: 1)]), b) {
         check(true, "encrypted (rpmsg) → blocked across tenants")
     } else { check(false, "encrypted (rpmsg) → blocked across tenants") }
-    if case .block = CrossAccountForward.evaluate(original: msg("deadbeef-0000-4000-8000-000000000000"), sourceAccount: a,
-                                                  sourceTree: treeA, sending: b) {
+    if case .block = ev(msg("deadbeef-0000-4000-8000-000000000000"), b) {
         check(true, "label not in the source tree → blocked (fail closed)")
     } else { check(false, "label not in the source tree → blocked (fail closed)") }
     // Reply From defaults to the receiving account.

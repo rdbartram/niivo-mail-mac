@@ -180,8 +180,9 @@ Pre-reqs and the build you'll actually run:
   `vendor/mip/lib/libniivo_mipbridge.dylib`. `scripts/bundle.sh` does **not** copy it (or the `libmip_*` / glib … dylibs)
   into `Contents/Frameworks`; the app finds it through the checkout path compiled in (`#filePath`), so it only works on
   the Mac that built it. `NIIVO_MIPBRIDGE=/abs/path/libniivo_mipbridge.dylib` overrides.
-* Live mail needs the **signed** bundle (ad-hoc builds run fixtures only: MSAL keychain -34018; the `CC_TOKEN_FILE`
-  dev path starts the calendar only, so there's no coordinator). The signed bundle is signed with
+* Live mail needs the **signed** bundle (ad-hoc builds can't sign in: MSAL keychain -34018; `--fixtures` and the
+  `CC_TOKEN_FILE` dev path exist only in debug builds, and the latter starts the calendar only, so there's no
+  coordinator). The signed bundle is signed with
   `--options runtime` (hardened runtime) and **without** `com.apple.security.cs.disable-library-validation`, so
   library validation will most likely refuse to `dlopen` the ad-hoc-signed bridge and the Microsoft-signed SDK dylibs
   (different team). Expected symptom: Settings → Mail → Protected messages shows

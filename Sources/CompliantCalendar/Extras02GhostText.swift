@@ -84,7 +84,7 @@ final class GhostTextHub {
 
     private func suggest(_ tv: ComposerTextView, box b: Box, generation g: Int) async {
         guard let e = tv.editorState, let mail = MentionHub.shared.mail, eligible(tv),
-              let c = mail.openComposers.first(where: { $0.editor === e }) else { return }
+              let c = mail.openComposers.first(where: { $0.editor === e }), mail.isFocusedDraft(c) else { return }   // MULTI-ACCOUNT step 5 (A5)
         if MentionHub.shared.box(for: c).isOpen { return }
         let ai = mail.ai, t = ai.trustPolicy
         let allowed = t.allowedAIProviders.map { Set($0.compactMap(AIProviderID.init(rawValue:))) }

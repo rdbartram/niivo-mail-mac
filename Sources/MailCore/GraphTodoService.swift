@@ -126,8 +126,8 @@ public final class GraphTodoService: TodoService, @unchecked Sendable {
     static let taskSelect = "id,title,status,importance,dueDateTime,reminderDateTime,isReminderOn,createdDateTime"
 
     /// `token`: Tasks.ReadWrite (`Auth.todoScopes`), silent only.
-    public init(token: @escaping GraphHTTP.TokenProvider, session: URLSession = .shared) {
-        http = GraphHTTP(token: token, session: session)
+    public init(token: @escaping GraphHTTP.TokenProvider, session: URLSession = .shared, claims: ClaimsEpisode) {
+        http = GraphHTTP(token: token, session: session, claims: claims)
     }
 
     public func lists() async throws -> [TodoList] {

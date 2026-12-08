@@ -37,6 +37,26 @@ public struct BulkPlan: Sendable, Hashable {
     public var removesFromList: Bool
 }
 
+/// Which messages a list action (delete, archive, flag, mark read, move, snooze, categorise) applies to.
+/// Every entry point (keys, menus, toolbar, context menu) resolves through this, so a ⌘/⇧-click selection is never
+/// collapsed to the last-clicked row.
+public enum BulkSelection {
+    /// The marked ids still in the list (list order) when more than one remains, else the selected id.
+    /// Marks no longer in the list (folder switch, filter) don't count, so they can't swallow a single action.
+    public static func targets(marked: Set<String>, selected: String?, visible: [String]) -> [String] {
+        if marked.count > 1 {
+            let live = visible.filter { marked.contains($0) }
+            if live.count > 1 { return live }
+        }
+        return selected.map { [$0] } ?? []
+    }
+
+    /// True when an action takes the bulk path (one plan, one toast, one ⌘Z).
+    public static func isBulk(marked: Set<String>, selected: String?, visible: [String]) -> Bool {
+        targets(marked: marked, selected: selected, visible: visible).count > 1
+    }
+}
+
 public enum BulkPlanner {
     /// `folder(wellKnown, mailbox)` resolves Archive / Deleted Items for each target's own mailbox.
     public static func plan(_ op: BulkOp, targets: [BulkTarget],
@@ -188,6 +208,8 @@ public enum SmartView: String, CaseIterable, Codable, Sendable, Identifiable {
 /// Virtual list ids carried in `selectedFolderId` (never a Graph folder id: those never contain ":" + this prefix).
 public enum VirtualFolder: Sendable, Hashable {
     case unifiedInbox
+    /// MULTI-ACCOUNT-PLAN step 4: every account's inboxes (its own list + reader surface, AllInboxesModel).
+    case allAccounts
     case smart(SmartView, mailbox: String)
     /// ORG2-HOOK: person / category / VIP / tray lists (MailOrganise2.swift).
     case list(FilterList)
@@ -201,6 +223,7 @@ public enum VirtualFolder: Sendable, Hashable {
         switch self {
         case .today: Self.prefix + "today"
         case .unifiedInbox: Self.prefix + "unified"
+        case .allAccounts: Self.prefix + "all-accounts"
         case .smart(let v, let mb): Self.prefix + "smart:\(v.rawValue):\(mb)"
         case .list(let l): l.id
         case .promises: Self.prefix + "promises"
@@ -211,6 +234,7 @@ public enum VirtualFolder: Sendable, Hashable {
         if let l = FilterList(id: id) { self = .list(l); return }
         let rest = id.dropFirst(Self.prefix.count)
         if rest == "unified" { self = .unifiedInbox; return }
+        if rest == "all-accounts" { self = .allAccounts; return }
         if rest == "promises" { self = .promises; return }   // PROMISES-HOOK
         if rest == "today" { self = .today; return }   // TODAY-HOOK
         let parts = rest.split(separator: ":", maxSplits: 2).map(String.init)
@@ -219,7 +243,7 @@ public enum VirtualFolder: Sendable, Hashable {
     }
     public var title: String {
         switch self {
-        case .unifiedInbox: "All Inboxes"
+        case .unifiedInbox, .allAccounts: "All Inboxes"
         case .today: "Today"
         case .smart(let v, _): v.title
         case .list(let l): l.title

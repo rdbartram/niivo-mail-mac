@@ -488,7 +488,7 @@ struct TrustSettings: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let t = app.trust
-        let p = t.effectivePolicy
+        let p = t.effectivePolicy(forAccount: app.focusedAccountId)   // step 3: the focused account's policy
         Form {
             Section(L("Profile")) {
                 LabeledContent(L("Device profile")) { Text(p.profile == .byod ? L("Personal Mac (BYOD, unmanaged)") : L("Managed Mac")) }

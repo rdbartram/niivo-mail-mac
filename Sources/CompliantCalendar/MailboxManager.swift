@@ -1,6 +1,8 @@
 import Foundation
 import Observation
 import MailCore
+import CalendarCore
+import AccountSessions
 
 /// "Add mailbox…" and the per-mailbox sidebar controls (collapse, reorder, remove). State lives here, not in views
 /// (no `@State` under CLT). The mailbox list itself stays on `MailModel.mailboxes`; changes go through
@@ -8,9 +10,12 @@ import MailCore
 @MainActor @Observable
 final class MailboxManager {
     @ObservationIgnored weak var mail: MailModel?
-    @ObservationIgnored private var directory: MailboxDirectory?
+    /// The focused session's directory (SessionBinder `.mailboxDirectory`): no stored copy.
+    private var directory: MailboxDirectory? { SessionBinder.shared.value(.mailboxDirectory, as: MailboxDirectoryBinding.self)?.directory }
     /// Live only: interactive consent for directory lookup (People.Read, User.ReadBasic.All).
-    @ObservationIgnored var grantDirectory: (() async throws -> Void)?
+    var grantDirectory: (() async throws -> Void)? {
+        SessionBinder.shared.value(.mailboxDirectory, as: MailboxDirectoryBinding.self)?.grant
+    }
 
     var showAdd = false
     var query = "" { didSet { if oldValue != query { scheduleSearch() } } }
@@ -18,13 +23,13 @@ final class MailboxManager {
     private(set) var suggestions: [EmailAddress] = []
     private(set) var validating = false
     private(set) var error: String?
-    private(set) var directoryAvailable = false
+    var directoryAvailable: Bool { SessionBinder.shared.value(.mailboxDirectory, as: MailboxDirectoryBinding.self)?.lookup ?? false }
     @ObservationIgnored private var searchTask: Task<Void, Never>?
 
-    func configure(directory: MailboxDirectory, lookup: Bool, grant: (() async throws -> Void)? = nil) {
-        self.directory = directory
-        directoryAvailable = lookup
-        grantDirectory = grant
+    /// SessionBinder detach: no suggestion or validation of the previous session.
+    func detach() {
+        searchTask?.cancel(); searchTask = nil
+        showAdd = false; suggestions = []; validating = false; error = nil
     }
 
     func beginAdd() {
@@ -123,36 +128,4 @@ final class MailboxManager {
     func error(for mailbox: String) -> String? { mail?.status.mailboxErrors[mailbox] }
 }
 
-// MAILBOXES-HOOK / GROUPS-HOOK: wiring called from AppModel.startMailIfNeeded.
-extension MailModel {
-    /// Fixtures: synthetic directory + groups (never the network).
-    func configureFixtureExtras() {
-        mailboxManager.configure(directory: FixtureMailboxDirectory(), lookup: true)
-        groups.configure(service: FixtureGroupsService())
-        DriveHub.shared.configure(service: FixtureDriveService())   // ONEDRIVE-HOOK (DrivePicker.swift)
-        configureComposeFixtures()   // COMPOSE-HOOK (ComposerAssistModel.swift)
-        configurePeopleFixtures()   // PEOPLE-HOOK (PeopleHub.swift)
-    }
-
-    /// Live: the access check uses the mail token; directory lookup and Groups each have their own incremental
-    /// consent (Auth.directoryScopes / groupReadScopes / groupWriteScopes), so a missing consent never breaks Mail.
-    func configureLiveExtras(auth: Auth) async {
-        let lookup = (try? await auth.directoryToken()) != nil
-        mailboxManager.configure(
-            directory: GraphMailboxDirectory(mailToken: { try await auth.mailToken() },
-                                             directoryToken: { try await auth.directoryToken() }),
-            lookup: lookup, grant: { try await auth.grantAccess(scopes: Auth.directoryScopes) })
-        groups.configure(
-            service: GraphGroupsService(readToken: { try await auth.groupToken(write: false) },
-                                        writeToken: { try await auth.groupToken(write: true) }),
-            grant: { write in try await auth.grantAccess(scopes: write ? Auth.groupWriteScopes : Auth.groupReadScopes) })
-        configureComposeLive(auth: auth)   // COMPOSE-HOOK: autocomplete + MailTips + draft attachments
-        GroupManage.shared.filesToken = { try await auth.driveToken() }   // ORG2-HOOK: group files link
-        FindTimeHub.shared.configure(auth: auth)   // ORG2-HOOK: Find a time
-        // ONEDRIVE-HOOK: own incremental consent set (Auth.driveScopes), asked on first use.
-        DriveHub.shared.configure(
-            service: GraphDriveService(token: { try await auth.driveToken() }, labelToken: { try await auth.driveToken() }),
-            grant: { try await auth.grantAccess(scopes: Auth.driveScopes) })
-        configurePeopleLive(auth: auth)   // PEOPLE-HOOK (PeopleHub.swift): own consent sets, silent tokens
-    }
-}
+// MAILBOXES-HOOK / GROUPS-HOOK: the directory and Groups services are built in AppModel.bindSessionHubs (SessionBinder).

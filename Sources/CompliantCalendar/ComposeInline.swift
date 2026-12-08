@@ -49,7 +49,9 @@ struct InlineReplyPane: View {
     var allowCopy: Bool
     var body: some View {
         // The pane's own reader doubles as the expanded original when it is the message being answered.
-        let paneOriginal = composer.original?.id == reader.header.id ? reader : nil
+        // MULTI-ACCOUNT step 5: and only when it is the same ACCOUNT's message (the same id can exist in two stores).
+        let sameAccount = composer.sourceAccountId == nil || reader.accountId == nil || composer.sourceAccountId == reader.accountId
+        let paneOriginal = sameAccount && composer.original?.id == reader.header.id ? reader : nil
         ComposerView(composer: composer, inline: true, paneOriginal: paneOriginal, paneAllowCopy: allowCopy)
     }
 }
@@ -69,7 +71,10 @@ struct ComposeContextStripView: View {
         let mail = app.mail
         let c = composer
         if let o = c.original {
-            let p = mail.policy(for: o, mailbox: mail.store?.mailbox(forFolder: o.folderId) ?? "me")
+            let p = mail.originalPolicy(c) ?? MailContentPolicy.failClosed(for: o)   // MULTI-ACCOUNT step 5: the original's own account
+            // The original's reader path (protected bodies, inline images) is the focused account's: another account's
+            // original isn't expanded here (it stays readable in All Inboxes / its account).
+            let canExpand = c.sourceAccountId == nil || c.sourceAccountId == mail.session?.accountId
             let subject = p.redactDetails ? L("Private message") : (c.subject.isEmpty ? (o.subject.isEmpty ? L("(no subject)") : o.subject) : c.subject)
             let who = p.redactDetails ? L("Private") : (o.from?.display ?? L("(no sender)"))
             HStack(spacing: 8) {
@@ -79,7 +84,7 @@ struct ComposeContextStripView: View {
                     .font(skin.brand ? skin.sans(NV.Size.bodySm) : .callout).foregroundStyle(.secondary).lineLimit(1)
                 LabelPill(policy: p, origin: o.labelOrigin)   // the original's label stays visible
                 Spacer(minLength: 6)
-                if !originalInStack {
+                if !originalInStack && canExpand {
                     Button(ui.strip.expanded ? L("Hide original") : L("Show original")) { toggle(o) }
                         .nvButton(skin, .quiet).font(skin.brand ? skin.mono(NV.Size.labelSm) : .caption)
                         .help(L("Show the message you're replying to (read-only). Esc hides it."))
@@ -127,7 +132,7 @@ struct ComposeOriginalView: View {
     var body: some View {
         if let r = reader {
             let p = r.policy
-            let copy = allowCopy ?? (p.allowCopy && app.trust.effectivePolicy.allowCopyOut)
+            let copy = allowCopy ?? (p.allowCopy && app.trust.effectivePolicy(forAccount: r.accountId).allowCopyOut)
             VStack(spacing: 0) {
                 if let h = LabelDisplay.visibleMarking(p, origin: r.header.labelOrigin) {
                     HeaderMarking(text: h, color: p.label.map { Color(hex: $0.hexColor, fallback: .red) })
@@ -158,8 +163,8 @@ struct ComposerCompactHeader: View {
     var body: some View {
         @Bindable var c = composer
         let mail = app.mail
-        let tree = mail.compliance.labelTree()
-        let ids = mail.settings.identities
+        let tree = mail.composeEngine(c).labelTree()   // MULTI-ACCOUNT step 5: the draft account's labels
+        let fromCount = FromChoices.all(mail.fromChoiceGroups()).count
         let cc = ComposeLayout.showsCcBcc(revealed: c.showCcBcc, ccCount: c.cc.count, bccCount: c.bcc.count,
                                           pendingText: !c.ccText.isEmpty || !c.bccText.isEmpty)
         HStack(alignment: .top, spacing: 8) {
@@ -177,25 +182,12 @@ struct ComposerCompactHeader: View {
             }
             // Compliance: the draft's label, always visible; click → the Outlook-structured picker (LabelPicker.swift).
             SensitivityLabelPicker(tree: tree, currentId: c.labelId, floorLabelId: c.floorLabelId, compact: true) {
-                c.setLabel($0, engine: mail.compliance)
+                c.setLabel($0, engine: mail.composeEngine(c))
             }
-            if ComposeLayout.showsFrom(identityCount: ids.count) {
-                Menu {
-                    ForEach(ids, id: \.self) { i in
-                        Toggle(ComposerFromRow.describe(i), isOn: Binding(get: { c.from == i }, set: { if $0 { c.from = i } }))
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        if let f = c.from, f.mode != .selfSend { MailboxBadge(mailbox: f.mailbox, size: 14) }
-                        Text(L("From")).foregroundStyle(.secondary)
-                        Text(c.from.map { $0.mode == .selfSend ? $0.address : ComposerFromRow.describe($0) } ?? L("Choose")).lineLimit(1)
-                    }
-                    .font(skin.brand ? skin.sans(NV.Size.bodySm) : .caption)
-                }
-                .menuStyle(.borderlessButton).fixedSize()
-                .help(c.from.map(ComposerFromRow.describe) ?? L("From"))
-                .accessibilityLabel(L("From"))
+            if ComposeLayout.showsFrom(identityCount: fromCount) {
+                ComposerFromMenu(composer: c)   // MULTI-ACCOUNT step 5: grouped by account
             }
+            ComposerAccountChip(composer: c)
             ComposerMoreMenu(composer: c, ui: ui)
         }
         .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 6)
@@ -265,7 +257,7 @@ struct ComposerMoreMenu: View {
             Toggle(L("Formatting Bar"), isOn: Binding(get: { ui.formatPinned }, set: { ui.formatPinned = $0 }))
             ComposerMoreMenu02(composer: c)   // COMPOSE02: text direction, image size, emoji (Composer02.swift)
             Divider()
-            if DriveHub.shared.isConfigured {
+            if DriveHub.shared.isConfigured && mail.isFocusedDraft(c) {   // MULTI-ACCOUNT step 5: the focused account's OneDrive
                 Button(L("Attach from OneDrive…")) { DriveHub.shared.open(for: c) }.disabled(blocked != nil)
             }
             Button(L("Encryption: niivo can't encrypt yet — encrypting labels are sent from Outlook")) {}.disabled(true)

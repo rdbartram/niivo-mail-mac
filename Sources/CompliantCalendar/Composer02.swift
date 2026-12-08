@@ -480,8 +480,8 @@ struct ComposerLibraryTransferRow: View {
             HStack {
                 // Export writes sealed data to a plain file: the device policy's copy-out switch governs it (fail closed).
                 Button(L("Export Signatures & Templates…")) { m.export(mail: app.mail) }
-                    .disabled(!app.trust.effectivePolicy.allowCopyOut)
-                    .help(app.trust.effectivePolicy.allowCopyOut ? "" : L("Your organisation's policy doesn't allow copying content out of niivo."))
+                    .disabled(!app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut)
+                    .help(app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut ? "" : L("Your organisation's policy doesn't allow copying content out of niivo."))
                 Button(L("Import…")) { m.import(mail: app.mail) }
                 if m.busy { ProgressView().controlSize(.small) }
             }

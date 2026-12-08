@@ -114,7 +114,7 @@ func runMailGraphStubTests() async {
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
     let monitor = ThrottleMonitor()
-    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), throttle: monitor)
+    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), throttle: monitor, labelScope: .none)
     do {
         let store = try mailStore()
         try store.replace(folders: [MailFolder(id: "inbox-id", displayName: "Inbox", wellKnown: .inbox)], mailbox: "me")

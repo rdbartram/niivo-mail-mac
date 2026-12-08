@@ -147,7 +147,7 @@ func runBodyPrefetchTests() async {
         ]}
         """)
     }
-    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg))
+    let svc = GraphMailService(token: { "t" }, session: URLSession(configuration: cfg), labelScope: .none)
     do {
         let b = try await svc.bodyTexts(ids: ["m0", "m1", "m2", "m3"], mailbox: "shared@contoso.example")
         let reqs = ((try? JSONSerialization.jsonObject(with: Data(seen.value.utf8))) as? [String: Any])?["requests"] as? [[String: Any]] ?? []

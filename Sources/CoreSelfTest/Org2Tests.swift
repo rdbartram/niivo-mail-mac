@@ -199,7 +199,7 @@ private let wk: @Sendable (WellKnownFolder, String) -> String? = { w, mb in
     }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.protocolClasses = [MailStub.self]
-    let gsvc = GraphGroupsService(readToken: { "r" }, writeToken: { "w" }, session: URLSession(configuration: cfg))
+    let gsvc = GraphGroupsService(readToken: { "r" }, writeToken: { "w" }, session: URLSession(configuration: cfg), claims: ClaimsEpisode(), labelScope: .none)
     do {
         let mem = try await gsvc.members(groupId: "g1", top: 100)
         check(mem.map(\.displayName) == ["Amy", "Zed"] && mem.first?.jobTitle == "PM" && flags.count("readTok") == 1, "members (users only, sorted) on the read token")

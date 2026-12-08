@@ -53,12 +53,26 @@ public struct LoopSummary: Sendable, Hashable, Identifiable {
     public var created: Date
     /// From the newest member conversation's direction (metadata): my message last → them, theirs → me.
     public var waitingOn: LoopWaitingOn
+    /// Open but snoozed until this date (nil: not snoozed). Compare with the current time; a past date means awake.
+    public var snoozedUntil: Date?
+    /// Set when `title` is nil because every visible source is shown as metadata only (the UI shows a neutral title
+    /// such as "Protected conversation" with the people and date). Never stored, never offered as a rename value.
+    public var neutralTitle: LoopNeutralTitle?
+    /// Why the loop exists, as codes plus arguments (counts, display names, dates, anchor kind; never mail text). The
+    /// app localises them. Empty for AI tiers.
+    public var why: [LoopWhy]
+    /// Member conversations with at least one message visible (metadata) for the user. A suggested loop with none is
+    /// left out of every list (it would have nothing to show).
+    public var visibleConversationCount: Int
     public init(id: String, title: String?, state: LoopState, due: Date?, confirmed: Bool, conversationCount: Int,
                 confirmedCount: Int, people: [String], organisations: [String], lastActivity: Date?, created: Date,
-                waitingOn: LoopWaitingOn = .none) {
+                waitingOn: LoopWaitingOn = .none, snoozedUntil: Date? = nil, neutralTitle: LoopNeutralTitle? = nil,
+                why: [LoopWhy] = [], visibleConversationCount: Int? = nil) {
         self.id = id; self.title = title; self.state = state; self.due = due; self.confirmed = confirmed
         self.conversationCount = conversationCount; self.confirmedCount = confirmedCount; self.people = people
         self.organisations = organisations; self.lastActivity = lastActivity; self.created = created; self.waitingOn = waitingOn
+        self.snoozedUntil = snoozedUntil; self.neutralTitle = neutralTitle; self.why = why
+        self.visibleConversationCount = visibleConversationCount ?? conversationCount
     }
     /// The People surface's stand-in initialiser (stubs and tests): a free-form state string.
     public init(id: String, title: String?, state: String, due: Date? = nil, waitingOn: LoopWaitingOn = .none) {
@@ -67,6 +81,30 @@ public struct LoopSummary: Sendable, Hashable, Identifiable {
                   organisations: [], lastActivity: nil, created: .distantPast, waitingOn: waitingOn)
     }
     public var isOpen: Bool { state == .open }
+    public func isSnoozed(at now: Date = Date()) -> Bool { state == .open && (snoozedUntil.map { $0 > now } ?? false) }
+}
+
+/// The neutral stand-in when no source of a loop may show its subject (`ContextPanelRules.display` is not `.full`).
+public enum LoopNeutralTitle: String, Sendable, Hashable, Codable {
+    /// Encrypted, no EXTRACT, watermarked or capture-protected sources.
+    case protected
+    /// The user's own private mail.
+    case privateMessage
+    /// A label id the synced policy doesn't know.
+    case unknownLabel
+}
+
+/// One reason a loop exists, built from the signals the engine used. Content-free: the app localises it.
+public enum LoopWhy: Sendable, Hashable {
+    /// `count` visible member conversations with these people (display names, most involved first; `morePeople` not
+    /// listed), the first of them on `since`.
+    case conversations(count: Int, people: [String], morePeople: Int, since: Date?)
+    /// The suggestion came from this kind of shared anchor (reference number, project name, file, subject stem).
+    case shared(StoryAnchor.Kind)
+    /// Their message is the newest one in the loop: the reply is yours, open since `since`.
+    case yourReply(since: Date)
+    /// Member conversations where my message is the newest one (waiting on them).
+    case waitingOnThem(count: Int)
 }
 
 /// Why a loop is proposed for a conversation (content-free structure; the UI formats it).
