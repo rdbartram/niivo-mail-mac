@@ -20,6 +20,12 @@ import Foundation
 // (a forced `profile = managed` doesn't switch them to the managed defaults). A tenant without a document — or whose
 // document is rejected — gets the shipped strict default (`TrustPolicy.byodDefault`, tightened by prefs), never
 // something looser.
+//
+// **Device-document floor (0.3 security review).** Unless MDM forces `tenantPolicyTenantId` and that tenant is the
+// home tenant, which tenant is "home" comes from a user-writable record or from the first account added, so it can be
+// pointed at a personal account. A tenant without an applied document of its own therefore also gets the device
+// (legacy) document as a floor: tighten-only, never the device's relaxations, and with its own wipe group (a group id
+// from another tenant means nothing there). Moving the home pointer can't take the device document off a tenant.
 
 extension TenantPolicySource {
     public static let tenantDocumentsKey = "tenantPolicyDocuments"
@@ -118,7 +124,8 @@ extension TenantPolicySource {
         guard let m, let tid else {
             let loaded = PolicyLoader(prefs: effectivePrefs, pinnedKeys: PinnedPolicyKeys(keys: [:]), now: now)
                 .load(tenantJSON: nil, tenantSignature: nil)
-            return (loaded, "default")
+            return withDeviceFloor(loaded, origin: "default", homeTenant: homeTenant, prefs: prefs, directory: directory,
+                                   store: store, now: now)
         }
         let vKey = isHome ? maxVersionKey : maxVersionKey(forTenant: tid)
         let minVersion = store.data(forKey: vKey).flatMap { Int(String(decoding: $0, as: UTF8.self)) } ?? 0
@@ -131,7 +138,43 @@ extension TenantPolicySource {
         if applied, loaded.policy.version > minVersion {
             store.set(Data(String(loaded.policy.version).utf8), forKey: vKey)
         }
+        if !applied {   // other tenant, its document rejected: strict default + the device-document floor
+            return withDeviceFloor(loaded, origin: "tenant:" + m.origin, homeTenant: homeTenant, prefs: prefs,
+                                   directory: directory, store: store, now: now)
+        }
         return (loaded, "tenant:" + m.origin)
+    }
+
+    /// The device-document floor of a non-home tenant without an applied document of its own (see the header).
+    /// `base` is that tenant's strict-default load; the result is `base` tightened by the verified device document
+    /// (origin + "+device"), or `base` unchanged when the home tenant is the MDM-forced one or there is no valid
+    /// device document. Reads the legacy anti-rollback counter, never writes it (only the home load advances it).
+    static func withDeviceFloor(_ base: LoadedPolicy, origin: String, homeTenant: String?, prefs: ManagedPreferencesReading,
+                                directory: URL?, store: TrustStateStore, now: @escaping TrustNow) -> (loaded: LoadedPolicy, origin: String) {
+        let forced = prefs.isForced(key: tenantKey) ? normalizedTenant(prefs.value(forKey: tenantKey) as? String) : nil
+        if let forced, forced == normalizedTenant(homeTenant) { return (base, origin) }
+        let legacy = read(prefs: prefs, directory: directory)   // real prefs: the pinned keys are forced ones
+        guard legacy.json != nil || legacy.signature != nil else { return (base, origin) }
+        let minVersion = store.data(forKey: maxVersionKey).flatMap { Int(String(decoding: $0, as: UTF8.self)) } ?? 0
+        var floored = PolicyLoader(prefs: TightenOnlyPreferences(base: prefs), pinnedKeys: legacy.pinned, now: now,
+                                   minimumTenantVersion: minVersion)
+            .load(tenantJSON: legacy.json, tenantSignature: legacy.signature)
+        guard floored.sources.contains(where: { $0.source == .tenantSigned && $0.applied }) else { return (base, origin) }
+        floored.policy.wipeGroupId = base.policy.wipeGroupId
+        floored.policy.wipeGroupCheckMinutes = base.policy.wipeGroupCheckMinutes
+        return (floored, origin + "+device")
+    }
+}
+
+extension AppLockPolicy {
+    /// One app lock for the whole app, strictest across the device load and every loaded tenant (0.3 security
+    /// review): any policy that requires the lock turns it on, and the idle timeout is the shortest positive one among
+    /// the policies that require it (0 = lock only on launch / sleep / policy change, the loosest). No policy requires
+    /// the lock → the first one (the device load) unchanged.
+    public static func strictest(_ ps: [AppLockPolicy]) -> AppLockPolicy {
+        let req = ps.filter(\.requireBiometric)
+        guard !req.isEmpty else { return ps.first ?? AppLockPolicy(requireBiometric: false, idleMinutes: 0) }
+        return AppLockPolicy(requireBiometric: true, idleMinutes: req.map(\.idleMinutes).filter { $0 > 0 }.min() ?? 0)
     }
 }
 
@@ -186,6 +229,11 @@ public struct TenantPolicies: Sendable {
         if let tid, let l = byTenant[tid] { return l.policy }
         if let tid, tid == homeTenant { return device }
         return strictDefault
+    }
+
+    /// The app lock: strictest across the device load and every loaded tenant (the lock is app-wide).
+    public var appLock: AppLockPolicy {
+        AppLockPolicy.strictest([device.appLock] + byTenant.keys.sorted().compactMap { byTenant[$0]?.policy.appLock })
     }
 
     /// Per account (A1): each account id → its own tenant's policy. Never merged.

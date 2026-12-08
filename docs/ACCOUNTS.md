@@ -147,7 +147,8 @@ focused session is live. Calendar follows the focused account (no merged calenda
   snooze wake, outbox, a 5-min full pass incl. calendar and labels). After unlock the focused session opens first, the
   others one by one after its first pass (`SessionSyncPlan.order`, `StaggeredOpener`). Focus: sidebar group, View →
   Account, Settings, ⌥⇧⌘1…9; persisted as `lastFocusedId` in the sealed registry. Locks, sign-in-again state, CAE
-  and wipe are per account; the app lock (Touch ID / idle) stays global. Notifications carry their account (subtitle,
+  and wipe are per account; the app lock (Touch ID / idle) stays global, set to the strictest across the device load
+  and every loaded tenant (a tenant that turns it on locks the app once; 0.3 security review). Notifications carry their account (subtitle,
   payload) and the dock count is the sum.
 - **All Inboxes** (sidebar, more than one account, both skins): rows of every open, unlocked account keyed by
   (account, id), keyset-paged across the local stores (`UnifiedInbox.page(accounts:)`, `AccountCursor`), each with its
@@ -180,6 +181,9 @@ focused session is live. Calendar follows the focused account (no merged calenda
   legacy document in force. **Any other tenant without its own document gets the shipped strict default
   (`TrustPolicy.byodDefault`)**, including the BYOD offline grace of **3 days** and offline wipe at **14 days**; the
   device's forced MDM keys only tighten it. A rejected document falls back to the defaults, never to something looser.
+  **Device-document floor (0.3 security review):** unless MDM forces `tenantPolicyTenantId` and that tenant is home,
+  such a tenant also gets the device document, tighten-only and with its own wipe group (origin `…+device`), because
+  the home pointer is otherwise a user-writable record or the first account added.
   Every per-item check goes through `trust.effectivePolicy(forAccount:)` (the bare property is deleted); the focused
   account's policy drives the rest of the UI. Window capture and window-level copy-out are the strictest across the
   visible accounts (A4: focused account, standalone reader / composer windows, All Inboxes accounts, open drafts and

@@ -249,4 +249,79 @@ import TrustCore
               "T3/T4: row shielding stays per account (A's rows not shielded by B)")
         check(acct.policy(for: idA) == loose && acct.policy(for: "unknown") == strict, "T3: account → own tenant policy; unknown → strict")
     }
+
+    // 0.3 security review: the device document can't be dodged by moving the home pointer (tenant not MDM-forced).
+    do {
+        section("Accounts 0.3: device-document floor + app lock across tenants (security review)")
+        let (lj, ls) = doc(keyLegacy, tenant: tA, version: 7) {
+            $0.allowCopyOut = false; $0.cacheWindowMaxDays = 30; $0.wipeGroupId = "11111111-1111-4111-8111-111111111111"
+            $0.appLockIdleMinutes = 2
+        }
+        let dir = tmp()
+        try? lj.write(to: dir.appending(path: TenantPolicySource.fileName))
+        try? ls.write(to: dir.appending(path: TenantPolicySource.signatureFileName))
+        // Keys forced, tenant NOT forced, plus forced device relaxations the floor must not carry over.
+        let unbound = StaticManagedPreferences(values: [TenantPolicySource.pinnedKeysKey: [pin(keyLegacy)], "profile": "managed",
+                                                        "offlineGraceDays": 60],
+                                               forced: [TenantPolicySource.pinnedKeysKey, "profile", "offlineGraceDays"])
+        // The user pointed home at their personal tenant B: work tenant A is now "another tenant".
+        let st = InMemoryTrustStore()
+        let (w, wo) = TenantPolicySource.load(forTenant: tA, homeTenant: tB, prefs: unbound, directory: dir, store: st, now: now)
+        check(applied(w) && wo == "default+device", "floor: a non-home tenant gets the device document (origin \(wo))")
+        check(!w.policy.allowCopyOut && w.policy.cacheWindowMaxDays == 30 && w.policy.appLock.idleMinutes == 2,
+              "floor: the device document's restrictions hold on the work tenant after the home pointer moved")
+        check(w.policy.profile == .byod && w.policy.offlineGraceDays == strict.offlineGraceDays,
+              "floor: never the device's MDM relaxations (profile stays BYOD, grace not relaxed)")
+        check(w.policy.wipeGroupId == nil, "floor: the device document's wipe group stays off another tenant")
+        check(st.data(forKey: "trust.policy.maxVersion") == nil, "floor: the legacy anti-rollback counter is only read")
+        // A non-home tenant whose own keyed document is rejected falls back to strict default + the floor.
+        let bad = tmp()
+        try? lj.write(to: bad.appending(path: TenantPolicySource.fileName)); try? ls.write(to: bad.appending(path: TenantPolicySource.signatureFileName))
+        write(doc(keyB, tenant: tA, version: 1) { $0.allowPrint = false }, tenant: tA, to: bad)   // signed by a key nobody pinned for A
+        let (r, ro) = TenantPolicySource.load(forTenant: tA, homeTenant: tB, prefs: unbound, directory: bad, store: InMemoryTrustStore(), now: now)
+        check(ro == "tenant:file+device" && !r.policy.allowCopyOut && r.policy.allowPrint,
+              "floor: rejected keyed document → strict default + device document (origin \(ro))")
+        // Anti-rollback still applies to the floor.
+        let rb = InMemoryTrustStore(); rb.set(Data("9".utf8), forKey: "trust.policy.maxVersion")
+        let (old, oo) = TenantPolicySource.load(forTenant: tA, homeTenant: tB, prefs: unbound, directory: dir, store: rb, now: now)
+        check(old.policy == strict && oo == "default", "floor: a rolled-back device document isn't used as a floor")
+        // MDM forces the tenant and it is home: another tenant is genuinely another tenant, no floor (unchanged design).
+        let bound = StaticManagedPreferences(values: [TenantPolicySource.pinnedKeysKey: [pin(keyLegacy)], TenantPolicySource.tenantKey: tA],
+                                             forced: [TenantPolicySource.pinnedKeysKey, TenantPolicySource.tenantKey])
+        let (b, bo) = TenantPolicySource.load(forTenant: tB, homeTenant: tA, prefs: bound, directory: dir, store: InMemoryTrustStore(), now: now)
+        check(b.policy == strict && bo == "default", "floor: none when the home tenant is the MDM-forced one")
+        // Forced tenant that isn't home (guest account, or home pinned elsewhere): the floor applies.
+        let (g, go) = TenantPolicySource.load(forTenant: tA, homeTenant: tB, prefs: bound, directory: dir, store: InMemoryTrustStore(), now: now)
+        check(go == "default+device" && !g.policy.allowCopyOut, "floor: applies when the forced tenant isn't the home tenant")
+        // No device document at all: strict default, as before.
+        let (n, no) = TenantPolicySource.load(forTenant: tA, homeTenant: tB, prefs: unbound, directory: tmp(), store: InMemoryTrustStore(), now: now)
+        check(n.policy == strict && no == "default", "floor: no device document → strict default")
+    }
+
+    // App lock: strictest across the device load and every loaded tenant.
+    do {
+        let off = AppLockPolicy(requireBiometric: false, idleMinutes: 0)
+        check(AppLockPolicy.strictest([off, off]) == off, "app lock: nobody requires it → device value")
+        check(AppLockPolicy.strictest([off, .init(requireBiometric: true, idleMinutes: 10)]) == .init(requireBiometric: true, idleMinutes: 10),
+              "app lock: one tenant requiring it turns it on")
+        check(AppLockPolicy.strictest([.init(requireBiometric: true, idleMinutes: 0), .init(requireBiometric: true, idleMinutes: 15),
+                                       .init(requireBiometric: false, idleMinutes: 1)]) == .init(requireBiometric: true, idleMinutes: 15),
+              "app lock: shortest positive idle among the tenants that require the lock (0 is the loosest)")
+        var dev = strict; dev.appLock = off
+        var tight = strict; tight.appLock = .init(requireBiometric: true, idleMinutes: 3)
+        var p = TenantPolicies(device: dev, homeTenant: tA)
+        check(p.appLock == off, "app lock: device only before any tenant loads")
+        p.set(TenantPolicyLoad(tenantId: tB, loaded: LoadedPolicy(policy: tight, sources: []), origin: "tenant:file"))
+        check(p.appLock == tight.appLock, "app lock: another tenant's stricter lock applies app-wide")
+
+        struct Yes: LocalAuthenticating { func authenticate(reason: String) async -> Bool { true } }
+        let l = AppLock(policy: off, authenticator: Yes())
+        l.adopt(.init(requireBiometric: false, idleMinutes: 0))
+        check(!l.isLocked, "adopt: same policy → nothing happens")
+        l.adopt(.init(requireBiometric: true, idleMinutes: 5))
+        check(l.isLocked && l.policy.requireBiometric, "adopt: a tenant turning the lock on locks the app now")
+        _ = await l.unlock()
+        l.adopt(.init(requireBiometric: true, idleMinutes: 2))
+        check(!l.isLocked && l.policy.idleMinutes == 2, "adopt: a shorter idle timeout applies without a fresh unlock")
+    }
 }

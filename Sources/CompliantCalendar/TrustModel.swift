@@ -124,9 +124,11 @@ final class TrustModel {
             enforcer = SessionEnforcer(store: stateStore)
         }
         reloadPolicy()
-        var lockPolicy = (loaded?.policy ?? .byodDefault).appLock   // app lock stays global: the device load
+        // One app-wide lock, strictest across the device load and every loaded tenant (`TenantPolicies.appLock`);
+        // tenants loaded later tighten it through `applyAppLock`.
+        var lockPolicy = policies.appLock
         // Fixture demo aid only (synthetic data): skip the launch lock for screenshots/automation.
-        if fixtures, ProcessInfo.processInfo.environment["CC_DEMO_NO_LOCK"] == "1" { lockPolicy.requireBiometric = false }
+        if fixtures, ProcessInfo.processInfo.environment["CC_DEMO_NO_LOCK"] == "1" { lockPolicy.requireBiometric = false; demoNoLock = true }
         let l = AppLock(policy: lockPolicy, authenticator: LocalAuthenticationAuthenticator())
         l.onChange = { [weak self] s in
             guard let self else { return }
@@ -158,7 +160,19 @@ final class TrustModel {
         for t in policies.byTenant.keys { next.set(loadTenant(t, home: next.homeTenant, prefs: prefs)) }
         policies = next
         lastRefresh = .now
-        if changed { lock?.policyChanged(new.policy.appLock) }
+        if !demoNoLock, changed || lock?.policy != policies.appLock { lock?.policyChanged(policies.appLock) }
+    }
+
+    private var demoNoLock = false
+
+    /// A tenant loaded at session open can only tighten the app lock. Applied on the next main-actor turn, so a lock it
+    /// causes runs `onLocked` after `openSession` has finished, the same as any other lock of an open session.
+    private func applyAppLock() {
+        guard !demoNoLock, let lock, lock.policy != policies.appLock else { return }
+        Task { @MainActor [weak self] in
+            guard let self, let lock = self.lock else { return }
+            lock.adopt(self.policies.appLock)
+        }
     }
 
     /// Step 3: loads (or reloads) one tenant's policy before its session opens. The home tenant is resolved and
@@ -168,6 +182,7 @@ final class TrustModel {
         let prefs = CFManagedPreferences(bundleId: AppConfig.bundleId)
         resolveHomeTenant(opening: t, prefs: prefs)
         policies.set(loadTenant(t, home: policies.homeTenant, prefs: prefs))
+        applyAppLock()
     }
 
     /// Re-resolves a provisional home tenant (decided from the opening session before the registry was readable) once
@@ -186,6 +201,7 @@ final class TrustModel {
         guard r.tenant != policies.homeTenant else { return }
         policies.homeTenant = r.tenant
         for k in policies.byTenant.keys { policies.set(loadTenant(k, home: r.tenant, prefs: prefs)) }
+        applyAppLock()
     }
 
     /// One account's policy for enforcement: loads its tenant first if no session of it opened this run (inactive-
