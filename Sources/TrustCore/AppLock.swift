@@ -97,6 +97,13 @@ public final class AppLock {
     /// Call whenever the effective `TrustPolicy` changes (any field, not just the lock settings): re-locks so the new
     /// rules apply behind a fresh unlock. A policy that disables the lock never unlocks a locked app by itself;
     /// it takes one successful authentication first.
+    /// A stricter app lock from a tenant loaded at session open: turning the lock on locks now (`policyChanged`);
+    /// a shorter idle timeout only replaces the policy, so adding an account doesn't force a fresh unlock.
+    public func adopt(_ new: AppLockPolicy) {
+        guard new != policy else { return }
+        if new.requireBiometric, !policy.requireBiometric { policyChanged(new) } else { policy = new }
+    }
+
     public func policyChanged(_ new: AppLockPolicy) {
         policy = new
         if isLocked { if new.requireBiometric { set(.locked(.policyChanged)) } }
