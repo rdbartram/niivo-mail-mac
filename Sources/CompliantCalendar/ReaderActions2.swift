@@ -115,6 +115,16 @@ final class RSVPState {
     }
     var target: Target?
     var show = false
+    /// One sheet per origin, so a window that shows both a calendar and a mail reader (the Desk) never stacks two:
+    /// the mail invite card presents replies that carry a message id, the calendar hosts present the rest.
+    var showFromMail: Bool {
+        get { show && target?.messageId != nil }
+        set { show = newValue }
+    }
+    var showFromCalendar: Bool {
+        get { show && target?.messageId == nil }
+        set { show = newValue }
+    }
     var response: InviteResponse = .accept
     var comment = ""
     var sendResponse = true
@@ -207,17 +217,25 @@ struct RSVPSheet: View {
 struct EventRSVPButtons: View {
     @Environment(AppModel.self) private var model
     var event: CalendarEvent
+    /// The reply target for an attendee's copy, or nil when replying isn't offered (organiser, no attendees, cancelled,
+    /// read-only or group calendar, redacted). Shared with the event context menu (MeetingLauncher.swift).
+    static func target(_ event: CalendarEvent, _ model: AppModel) -> RSVPState.Target? {
+        guard model.removeMode(for: event) == .decline, !event.isCancelled, !model.policy(for: event).redactDetails,
+              let cal = model.calendar(for: event), cal.canEdit, !cal.isGroup else { return nil }   // CALENDAR: group events have no per-member RSVP path
+        return RSVPState.Target(eventId: event.id, mailboxPath: cal.mailboxPath, calendarId: cal.id, subject: event.subject,
+                                start: event.start, end: event.end, allowProposals: event.allowNewTimeProposals ?? true, messageId: nil)
+    }
+
     var body: some View {
-        if model.removeMode(for: event) == .decline, !event.isCancelled, let cal = model.calendar(for: event), cal.canEdit, !cal.isGroup {   // CALENDAR: group events have no per-member RSVP path
-            let t = RSVPState.Target(eventId: event.id, mailboxPath: cal.mailboxPath, calendarId: cal.id, subject: event.subject,
-                                     start: event.start, end: event.end, allowProposals: true, messageId: nil)
+        if let t = Self.target(event, model) {
             Button { RSVPState.shared.begin(t, response: .accept) } label: { NLabel(L("Accept"), systemImage: "checkmark.circle") }
                 .modifier(BrandButton())
             Button { RSVPState.shared.begin(t, response: .tentativelyAccept) } label: { NLabel(L("Tentative"), systemImage: "questionmark.circle") }
                 .modifier(BrandButton())
             Button { RSVPState.shared.begin(t, response: .tentativelyAccept, propose: true) } label: { NLabel(L("Propose New Time"), systemImage: "clock.arrow.2.circlepath") }
                 .modifier(BrandButton())
-                .sheet(isPresented: Bindable(RSVPState.shared).show) { RSVPSheet().environment(model).skinned(model.skin) }
+            // The RSVP sheet hangs off the calendar root (CompliantCalendarApp.calendarSplit), so the event context
+            // menu can open it without the inspector.
         }
     }
 }
@@ -236,7 +254,7 @@ struct InviteCard: View {
             }
         }
         .task(id: reader.header.id) { await extras.load(reader, mail: app.mail) }
-        .sheet(isPresented: Bindable(RSVPState.shared).show) { RSVPSheet().environment(app).skinned(app.skin) }
+        .sheet(isPresented: Bindable(RSVPState.shared).showFromMail) { RSVPSheet().environment(app).skinned(app.skin) }
     }
 
     @ViewBuilder private func card(_ inv: MeetingInvite) -> some View {

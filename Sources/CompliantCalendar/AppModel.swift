@@ -1159,6 +1159,12 @@ final class AppModel {
     }
 
     func editSelected() { if let e = selectedEvent, canEdit(e) { edit(e) } }
+    /// Double-click / Open on an event: its details in the inspector, plus the full editor when you may edit it.
+    /// Never joins the meeting (Join is in the inspector, ⌘J and the context menu).
+    func open(_ e: CalendarEvent) {
+        selectedEventId = e.id
+        if canEdit(e) { edit(e) }
+    }
     func edit(_ e: CalendarEvent) {
         editorDraft = EventDraft(e); editorOriginal = e; attendeeDraft = ""; editorScope = .occurrence
         editorFreeBusy = [:]; editorFreeBusyKey = ""; showEditor = true

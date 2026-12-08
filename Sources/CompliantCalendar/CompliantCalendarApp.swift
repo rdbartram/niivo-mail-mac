@@ -228,6 +228,7 @@ struct RootView: View {
                 .toolbar { MainToolbar() }
                 .sheet(isPresented: Bindable(model).showEditor) { EventEditor() }
                 .sheet(item: Bindable(model).removal) { e in RemoveSheet(event: e) }
+                .sheet(isPresented: Bindable(RSVPState.shared).showFromCalendar) { RSVPSheet().environment(model).skinned(model.skin) }   // inspector + event context menu
                 .modifier(CalendarExtrasSheets())   // CALENDAR-HOOK
                 .alert(L("Couldn’t complete that"), isPresented: Binding(get: { model.writeError != nil }, set: { if !$0 { model.writeError = nil } })) {
                     Button(L("OK")) { model.writeError = nil }
