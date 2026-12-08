@@ -56,9 +56,23 @@ public protocol ProbeNetwork: Sendable {
 public struct URLSessionProbeNetwork: ProbeNetwork {
     public init() {}
     public func send(_ request: URLRequest) async throws -> (Data, Int) {
-        let (d, r) = try await URLSession.shared.data(for: request)
+        // Ephemeral, no cache, and redirects refused: a 3xx would otherwise be followed to another host without
+        // passing ProbeGuard again. The 3xx status itself is reported.
+        let (d, r) = try await Self.session.data(for: request, delegate: NoRedirect())
         return (d, (r as? HTTPURLResponse)?.statusCode ?? 0)
     }
+
+    public static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil; c.httpCookieStorage = nil; c.httpShouldSetCookies = false; c.urlCredentialStorage = nil
+        return URLSession(configuration: c)
+    }()
+}
+
+/// Refuses every redirect (the completion handler gets nil, so the 3xx response is returned as is).
+public final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
+    public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                           newRequest request: URLRequest) async -> URLRequest? { nil }
 }
 
 public struct ProbeResponse: @unchecked Sendable {

@@ -302,5 +302,7 @@ if CommandLine.arguments.contains("--bench") {
     print(String(format: "  layout 7 days: %.3f ms", Date().timeIntervalSince(t) * 1000 / 200))
 }
 
+noDiskCacheTests()
+
 print(failures == 0 ? "\nALL CHECKS PASSED" : "\n\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)
