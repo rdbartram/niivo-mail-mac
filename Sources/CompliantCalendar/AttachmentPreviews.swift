@@ -285,7 +285,7 @@ struct AttachmentPreviewTile: View {
             }
             Text(a.name).lineLimit(1).truncationMode(.middle)
                 .font(app.theme.brand ? app.skin.sans(NV.Size.labelSm) : .caption)
-            Text(ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file))
+            Text(A11yPrefs.shared.regional.byteCount(Int64(a.size)))
                 .font(app.theme.brand ? app.skin.mono(NV.Size.labelSm) : .caption2).foregroundStyle(.secondary)
         }
         .frame(width: 132)
@@ -293,7 +293,7 @@ struct AttachmentPreviewTile: View {
         .onTapGesture { store.activate(a, reader, app) }
         .help(help(d))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(a.name), \(ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file))")
+        .accessibilityLabel("\(a.name), \(A11yPrefs.shared.regional.byteCount(Int64(a.size)))")
         .accessibilityAddTraits(.isButton)
     }
 

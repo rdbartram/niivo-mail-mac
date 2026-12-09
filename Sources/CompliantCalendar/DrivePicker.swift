@@ -285,7 +285,7 @@ struct DrivePickerSheet: View {
             Text(i.name).lineLimit(1).truncationMode(.middle)
             Spacer()
             if i.isFolder { Text(i.childCount.map { L("%lld items", $0) } ?? "").foregroundStyle(.secondary).font(.caption) }
-            else { Text(AttachmentUpload.formattedSize(i.size)).foregroundStyle(.secondary).font(.caption) }
+            else { Text(A11yPrefs.shared.regional.byteCount(i.size)).foregroundStyle(.secondary).font(.caption) }
         }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { if i.isFolder { Task { await model.open(i) } } }
@@ -367,7 +367,7 @@ struct CloudAttachmentRow: View {
                     if let l = e.cloudCopyLabels[n] { labelWarnings(name: n, label: l, scope: .organization) }
                 }
                 ForEach(big) { a in
-                    offer(L("%1$@ is %2$@: large attachments are often refused.", a.name, AttachmentUpload.formattedSize(a.size))) {
+                    offer(L("%1$@ is %2$@: large attachments are often refused.", a.name, A11yPrefs.shared.regional.byteCount(a.size))) {
                         Task { if await hub.uploadAndShare(name: a.name, data: a.data, in: composer) { e.remove(a.id) } }
                     }
                 }

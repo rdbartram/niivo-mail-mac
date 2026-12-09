@@ -241,7 +241,7 @@ struct AttachmentList: View {
                             NSymbol(Self.symbol(a.contentType))
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(a.name).lineLimit(1)
-                                Text(ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file))
+                                Text(A11yPrefs.shared.regional.byteCount(Int64(a.size)))
                                     .font(.caption2).foregroundStyle(.secondary)
                             }
                         }

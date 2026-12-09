@@ -390,7 +390,7 @@ struct NiivoSidebar: View {
                 FolderName(folder: f, font: skin.sans(NV.Size.body, selected ? .medium : .regular), color: skin.ink)
                 Spacer(minLength: 4)
                 // Server counts (`unreadItemCount`), never a local COUNT(*).
-                if f.unreadCount > 0 { Text("\(f.unreadCount)").font(skin.mono(NV.Size.label, .medium)).foregroundStyle(selected ? skin.accentInk : skin.muted) }
+                if f.unreadCount > 0 { Text(A11yPrefs.shared.regional.count(f.unreadCount)).font(skin.mono(NV.Size.label, .medium)).foregroundStyle(selected ? skin.accentInk : skin.muted) }
             }
             .padding(.leading, 16 + CGFloat(row?.depth ?? 0) * 14).padding(.trailing, 14).padding(.vertical, 6)
             .contentShape(Rectangle())

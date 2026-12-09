@@ -212,7 +212,7 @@ struct KnowledgeAnswerCard: View {
     private func pick(_ c: KnowledgeCandidate) { KnowledgeHub.shared.open(person: c.key, mail: app.mail, openWindow: openWindow) }
 
     static func range(_ a: Date, _ b: Date) -> String {
-        let f = MailRegionalFormat(nil)
+        let f = MailRegionalFormat.shared
         let x = f.shortDate(a), y = f.shortDate(b)
         return x == y ? x : x + " – " + y
     }

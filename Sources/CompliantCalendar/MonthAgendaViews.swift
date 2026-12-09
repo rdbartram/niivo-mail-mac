@@ -45,9 +45,8 @@ struct MonthView: View {
     }
 
     static func weekdaySymbols() -> [String] {
-        let c = Calendar.current
-        let s = c.shortWeekdaySymbols
-        return (0..<7).map { s[(c.firstWeekday - 1 + $0) % 7] }
+        // Mailbox-locale names; the order stays with the calendar the month grid uses.
+        A11yPrefs.shared.regional.weekdaySymbols(firstWeekday: Calendar.current.firstWeekday)
     }
 }
 

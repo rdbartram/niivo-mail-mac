@@ -22,8 +22,9 @@ import MailCore
             if oldValue.readerZoom != prefs.readerZoom { MailFocus.shared.applyZoom(prefs.readerZoom) }
         }
     }
-    /// Date / time formats from the signed-in mailbox's `mailboxSettings` (system formats until read).
-    var regional = MailRegionalFormat(nil)
+    /// Date / time / number formats from the signed-in mailbox's `mailboxSettings` (system formats until read).
+    /// The one source: views read this; non-view helpers read `MailRegionalFormat.shared`, kept in step here.
+    var regional = MailRegionalFormat(nil) { didSet { MailRegionalFormat.shared = regional } }
     /// CAL02-HOOK: the whole mailbox settings (working hours shade the calendar grid).
     var mailboxSettings: MailboxRegionalSettings?
 
@@ -39,6 +40,13 @@ import MailCore
     func loadRegional(_ mail: MailModel) async {
         guard let sync = mail.sync, let r = try? await sync.regionalSettings() else { return }
         regional = MailRegionalFormat(r); mailboxSettings = r
+    }
+}
+
+extension View {
+    /// Event date pickers in the mailbox's locale and 12 / 24-hour clock. No mailbox locale → untouched (system).
+    @MainActor @ViewBuilder func mailboxPickerLocale() -> some View {
+        if let l = A11yPrefs.shared.regional.pickerLocale { environment(\.locale, l) } else { self }
     }
 }
 

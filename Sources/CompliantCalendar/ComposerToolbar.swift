@@ -134,7 +134,7 @@ struct ComposerAttachmentChips: View {
                     }
                     let total = editor.attachments.reduce(0) { $0 + $1.size }
                     if total > 25 * 1024 * 1024 {
-                        NLabel(L("%@ in total — your organisation's message size limit (often 35 MB) may refuse it.", AttachmentUpload.formattedSize(total)),
+                        NLabel(L("%@ in total — your organisation's message size limit (often 35 MB) may refuse it.", A11yPrefs.shared.regional.byteCount(total)),
                                systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                     }
                 }
@@ -150,7 +150,7 @@ struct ComposerAttachmentChips: View {
         HStack(spacing: 5) {
             Image(nsImage: NSWorkspace.shared.icon(for: .init(mimeType: a.contentType) ?? .data)).resizable().frame(width: 16, height: 16)
             Text(a.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180, alignment: .leading)
-            Text(AttachmentUpload.formattedSize(a.size)).foregroundStyle(.secondary)
+            Text(A11yPrefs.shared.regional.byteCount(a.size)).foregroundStyle(.secondary)
             if let p = editor.progress[a.id], p < 1 { ProgressView(value: p).frame(width: 40).controlSize(.mini) }
             Button { editor.remove(a.id) } label: { NSymbol("xmark").font(.caption2) }.buttonStyle(.borderless).help(L("Remove"))
         }

@@ -210,7 +210,7 @@ struct MailSyncBadge: View {
             case .idle:
                 // Quiet when all is well (Ryan 2026-11-19: a ticking "12 sec ago" counter is noise). Time on hover.
                 NSymbol("checkmark.icloud", size: 10, label: L("Synced")).foregroundStyle(.green)
-                if let d = s.lastSync { Text(d.formatted(date: .omitted, time: .shortened)).textCase(skin.brand ? .uppercase : nil) }
+                if let d = s.lastSync { Text(A11yPrefs.shared.regional.shortTime(d)).textCase(skin.brand ? .uppercase : nil) }
             }
             if !s.throttledUntil.isEmpty { NSymbol("tortoise", size: 10, label: L("Throttled")).help(L("Exchange is throttling; backing off")) }
             if app.mail.isFixtures {
@@ -358,7 +358,7 @@ struct FolderRow: View {
             Spacer()
             // Server counts (`unreadItemCount`), never a local COUNT(*).
             if folder.unreadCount > 0 {
-                Text("\(folder.unreadCount)").font(skin.brand ? skin.mono(NV.Size.label) : .caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text(A11yPrefs.shared.regional.count(folder.unreadCount)).font(skin.brand ? skin.mono(NV.Size.label) : .caption.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
     }
