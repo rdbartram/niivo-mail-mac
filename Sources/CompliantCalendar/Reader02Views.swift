@@ -479,7 +479,7 @@ struct EMLViewerView: View {
                 HStack {
                     NSymbol(a.isNestedMessage ? "envelope" : "paperclip", size: 11)
                     Text(a.name).lineLimit(1)
-                    if !a.isNestedMessage { Text(AttachmentUpload.formattedSize(a.size)).font(.caption).foregroundStyle(.secondary) }
+                    if !a.isNestedMessage { Text(A11yPrefs.shared.regional.byteCount(a.size)).font(.caption).foregroundStyle(.secondary) }
                     Spacer()
                     Button(L("Save…")) { save(a) }
                         .disabled(why != nil || a.isNestedMessage || a.data.isEmpty)

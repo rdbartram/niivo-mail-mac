@@ -225,7 +225,7 @@ struct SidebarAccountRows: View {
                 FolderName(folder: f, font: skin.brand ? skin.sans(NV.Size.body) : .body, color: skin.ink)
                 Spacer(minLength: 4)
                 if f.unreadCount > 0 {
-                    Text("\(f.unreadCount)").font(skin.brand ? skin.mono(NV.Size.label, .medium) : .caption.monospacedDigit()).foregroundStyle(skin.muted)
+                    Text(A11yPrefs.shared.regional.count(f.unreadCount)).font(skin.brand ? skin.mono(NV.Size.label, .medium) : .caption.monospacedDigit()).foregroundStyle(skin.muted)
                 }
             }
             .padding(.leading, skin.brand ? 16 : 0).padding(.trailing, skin.brand ? 14 : 0).padding(.vertical, skin.brand ? 6 : 2)

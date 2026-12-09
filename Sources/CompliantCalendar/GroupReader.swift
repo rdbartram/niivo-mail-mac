@@ -96,7 +96,7 @@ enum GroupThreadHTML {
     static func render(_ t: GroupThreadState) -> String {
         t.posts.map { post in
             let who = escape(post.from?.display ?? post.sender?.display ?? L("Unknown sender"))
-            let when = post.received.map { escape(MailRegionalFormat(nil).dateTime($0)) } ?? ""
+            let when = post.received.map { escape(MailRegionalFormat.shared.dateTime($0)) } ?? ""
             var onBehalf = ""
             if let s = post.sender, let f = post.from, s.address.lowercased() != f.address.lowercased() { onBehalf = L(" (sent by %@)", escape(s.display)) }
             let att = post.hasAttachments ? L(" · attachments in Outlook on the web") : ""

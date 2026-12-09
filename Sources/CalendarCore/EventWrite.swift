@@ -21,10 +21,24 @@ public struct EventDraft: Sendable, Equatable {
     public var categories: [String] = []
     /// Room mailbox picked in the room finder: sent as `location.locationEmailAddress` (+ conferenceRoom type).
     public var locationEmail: String = ""
-    /// PURVIEW-HOOK: label for a NEW meeting and its msip_labels value (written as the extended property on POST only;
-    /// existing events keep their label, see EventEditor).
+    /// PURVIEW-HOOK: the meeting's label. New meeting: the picked label, its msip_labels value in `labelHeader`
+    /// (written on POST). Existing meeting: starts as the cached label; only `labelWrite` changes the server.
     public var labelId: String?
     public var labelHeader: String?
+    /// Existing meeting the user organises: the label change to PATCH (set by `MeetingLabelRules.write` after the edit
+    /// gate). nil = the item's label is left alone. Explicit on purpose: a series master is fetched without its label,
+    /// so a `labelId` diff would mis-write series edits.
+    public var labelWrite: LabelWrite?
+
+    public enum LabelWrite: Sendable, Equatable {
+        /// New msip_labels value.
+        case set(String)
+        /// Label removed: overwrite with `MIPMetadata.clearedValue` (Graph can't delete an extended property).
+        case clear
+        public var value: String {
+            switch self { case .set(let h): h; case .clear: MIPMetadata.clearedValue }
+        }
+    }
 
     public enum Repeat: String, CaseIterable, Sendable {
         case never, daily, weekdays, weekly, monthly
@@ -48,6 +62,7 @@ public struct EventDraft: Sendable, Equatable {
                   isPrivate: e.legacySensitivity == .private, isOnlineMeeting: e.onlineMeetingURL != nil,
                   attendees: e.attendees)
         categories = e.categories ?? []
+        labelId = e.labelId
     }
 
     /// Graph JSON. `old == nil` → full body for POST. Otherwise only what changed (PATCH), never `body`.
@@ -76,12 +91,17 @@ public struct EventDraft: Sendable, Equatable {
         }
         if old == nil {
             if !notes.isEmpty { j["body"] = ["contentType": "text", "content": notes] }
-            if let h = labelHeader, !h.isEmpty {   // PURVIEW-HOOK
+            if case .set(let h)? = labelWrite, !h.isEmpty {   // PURVIEW-HOOK: a still-queued create edited
+                j["singleValueExtendedProperties"] = [["id": MIPMetadata.extendedPropertyId, "value": h]]
+            } else if labelWrite == nil, let h = labelHeader, !h.isEmpty {   // PURVIEW-HOOK
                 j["singleValueExtendedProperties"] = [["id": MIPMetadata.extendedPropertyId, "value": h]]
             }
             if isOnlineMeeting { j["isOnlineMeeting"] = true; j["onlineMeetingProvider"] = "teamsForBusiness" }
         } else if changed(\.isOnlineMeeting), isOnlineMeeting {
             j["isOnlineMeeting"] = true; j["onlineMeetingProvider"] = "teamsForBusiness"
+        }
+        if old != nil, let w = labelWrite {   // PURVIEW-HOOK: organiser changed / removed the label
+            j["singleValueExtendedProperties"] = [["id": MIPMetadata.extendedPropertyId, "value": w.value]]
         }
         return j
     }
@@ -112,6 +132,7 @@ public struct EventDraft: Sendable, Equatable {
         e.attendees = attendees
         e.categories = categories.isEmpty ? nil : categories
         if e.bodyPreview == nil, !notes.isEmpty { e.bodyPreview = notes }
+        if labelWrite != nil { e.labelId = labelId }
         e.pendingSync = true
         return e
     }

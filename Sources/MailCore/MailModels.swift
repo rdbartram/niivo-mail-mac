@@ -232,6 +232,10 @@ public struct MailDraft: Codable, Sendable, Hashable {
     /// PURVIEW-HOOK: the msip_labels value to stamp (LabelMetadata). nil = nothing stamped (no label, no tenant, or
     /// the kill switch). Optional so older encodings still decode.
     public var labelHeader: String?
+    /// PURVIEW-HOOK: the label was removed from a draft the server already holds labelled → the update PATCH
+    /// overwrites msip_labels with `MIPMetadata.clearedValue` (Graph can't delete it). Set by `DraftSession` only;
+    /// never on a create. Optional so older encodings still decode.
+    public var clearsLabel: Bool?
     /// READER02: Graph `isReadReceiptRequested`. nil = not sent (server keeps its value); set by `DraftSession`.
     public var isReadReceiptRequested: Bool?
     public init(kind: Kind = .new, replyTo: String? = nil, to: [EmailAddress] = [], cc: [EmailAddress] = [],

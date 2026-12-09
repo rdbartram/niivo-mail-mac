@@ -10,3 +10,5 @@ _nmb_label_compute
 _nmb_label_plan_free
 _nmb_inspect_rpmsg_attachments
 _nmb_attachments_free
+_nmb_protect_eml
+_nmb_buffer_free

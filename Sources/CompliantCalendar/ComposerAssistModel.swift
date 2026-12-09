@@ -40,7 +40,7 @@ struct ComposerExtrasRow: View {
         HStack(spacing: 5) {
             Image(nsImage: NSWorkspace.shared.icon(for: .init(mimeType: a.contentType) ?? .data)).resizable().frame(width: 16, height: 16)
             Text(a.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180, alignment: .leading)
-            if a.size > 0 { Text(AttachmentUpload.formattedSize(a.size)).foregroundStyle(.secondary) }
+            if a.size > 0 { Text(A11yPrefs.shared.regional.byteCount(a.size)).foregroundStyle(.secondary) }
             Button { app.mail.removeServerAttachment(a, from: composer) } label: { NSymbol("xmark").font(.caption2) }
                 .buttonStyle(.borderless).help(L("Remove from the draft"))
         }

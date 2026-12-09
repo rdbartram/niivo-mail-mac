@@ -161,7 +161,7 @@ struct MailCacheSettings: View {
                     ForEach(Self.bodySizes, id: \.self) { s in Text(s >= 1024 ? L("%lld GB", s / 1024) : L("%lld MB", s)).tag(s) }
                 }
                 LabeledContent(L("In use")) {
-                    Text(ByteCountFormatter.string(fromByteCount: Int64(mail.bodyCacheUsed), countStyle: .file))
+                    Text(A11yPrefs.shared.regional.byteCount(Int64(mail.bodyCacheUsed)))
                 }
                 Text(L("Bodies are encrypted and evicted oldest-first. Labelled mail that may not be stored offline is never cached."))
                     .font(.caption).foregroundStyle(.secondary)

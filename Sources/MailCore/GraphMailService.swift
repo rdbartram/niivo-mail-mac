@@ -321,6 +321,10 @@ public final class GraphMailService: MailService, @unchecked Sendable {
     private func updateDraft(_ id: String, draft: MailDraft, fields base: [String: Any], mailbox: String) async throws -> MailMessage? {
         let mbPath = p(mailbox)
         var fields = base
+        // PURVIEW-HOOK: label removed from a draft the server holds labelled → overwrite the property (no Graph delete).
+        if draft.clearsLabel == true, (draft.labelId ?? "").isEmpty, fields["singleValueExtendedProperties"] == nil {
+            fields["singleValueExtendedProperties"] = [["id": Self.labelProp, "value": MIPMetadata.clearedValue]]
+        }
         switch draft.kind {
         case .new:
             fields["body"] = ["contentType": "HTML", "content": draft.bodyHTML]

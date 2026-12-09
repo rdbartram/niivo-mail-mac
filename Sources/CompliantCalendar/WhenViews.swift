@@ -76,11 +76,11 @@ enum WhenText {
         m < 60 ? L("%lld min", m) : (m % 60 == 0 ? L("%lld h", m / 60) : L("%1$lld h %2$lld", m / 60, m % 60))
     }
     static func slot(_ s: DateInterval) -> String {
-        let day = MailRegionalFormat(nil).template(s.start, "EEE")
-        return L("%1$@ %2$@ to %3$@", day, MailRegionalFormat(nil).shortTime(s.start), MailRegionalFormat(nil).shortTime(s.end))
+        let day = MailRegionalFormat.shared.template(s.start, "EEE")
+        return L("%1$@ %2$@ to %3$@", day, MailRegionalFormat.shared.shortTime(s.start), MailRegionalFormat.shared.shortTime(s.end))
     }
     static func due(_ d: Date) -> String {
-        Calendar.current.isDateInToday(d) ? L("due today") : L("due %@", MailRegionalFormat(nil).template(d, "EEE"))
+        Calendar.current.isDateInToday(d) ? L("due today") : L("due %@", MailRegionalFormat.shared.template(d, "EEE"))
     }
 }
 

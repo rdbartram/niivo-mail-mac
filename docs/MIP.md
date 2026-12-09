@@ -177,20 +177,17 @@ with **Open in Outlook**.
 Pre-reqs and the build you'll actually run:
 
 * Build the bridge in the checkout the app is built from: `scripts/build-mipbridge.sh` →
-  `vendor/mip/lib/libniivo_mipbridge.dylib`. `scripts/bundle.sh` does **not** copy it (or the `libmip_*` / glib … dylibs)
-  into `Contents/Frameworks`; the app finds it through the checkout path compiled in (`#filePath`), so it only works on
-  the Mac that built it. `NIIVO_MIPBRIDGE=/abs/path/libniivo_mipbridge.dylib` overrides.
+  `vendor/mip/lib/libniivo_mipbridge.dylib`. A **signed** `scripts/bundle.sh` run copies the bridge and every SDK
+  runtime dylib into `Contents/Frameworks` and re-signs them with our Developer ID (`BUNDLE_MIP`, default 1;
+  `release.sh` forces 0 until the IPIA). `NIIVO_MIPBRIDGE=/abs/path/libniivo_mipbridge.dylib` overrides the lookup.
 * Live mail needs the **signed** bundle (ad-hoc builds can't sign in: MSAL keychain -34018; `--fixtures` and the
-  `CC_TOKEN_FILE` dev path exist only in debug builds, and the latter starts the calendar only, so there's no
-  coordinator). The signed bundle is signed with
-  `--options runtime` (hardened runtime) and **without** `com.apple.security.cs.disable-library-validation`, so
-  library validation will most likely refuse to `dlopen` the ad-hoc-signed bridge and the Microsoft-signed SDK dylibs
-  (different team). Expected symptom: Settings → Mail → Protected messages shows
-  `Not available in this build (bridge-unavailable(dlopen))` (vs `bridge-unavailable(not-found)` when the dylib isn't
-  there at all, `…(abi)` for a stale bridge). **UNVERIFIED** — not run here. Two ways forward, your call (neither is
-  done in this change): (a) for local testing only, add `com.apple.security.cs.disable-library-validation` to the
-  entitlements `bundle.sh` writes; (b) copy the bridge + SDK dylibs into `Contents/Frameworks` and re-sign them with
-  your Developer ID (same team → passes library validation; check the MIP SDK licence on re-signing redistributables).
+  `CC_TOKEN_FILE` dev path exist only in debug builds). The bundle is hardened runtime **without**
+  `com.apple.security.cs.disable-library-validation`; library validation passes because every dylib carries our team
+  ID (UNVERIFIED item 7, PASS 2026-12-09, see "0.4 spike results"). Status row symptoms if it ever breaks:
+  `bridge-unavailable(dlopen)` (refused), `bridge-unavailable(not-found)` (not bundled), `…(abi)` (stale bridge).
+* The spike bundle has the **same bundle ID** as the installed app: quit `/Applications/niivo mail.app` before
+  launching `build/niivo mail.app`, and don't run both. The decrypt switch (`ProtectedContentDecryptEnabled`) is shared
+  with the installed app; a release build without the bridge just shows "not available", so leaving it on is harmless.
 * To see the `[MIP]` log lines, launch the signed app's binary from Terminal:
   `"build/niivo mail.app/Contents/MacOS/CompliantCalendar" 2>&1 | grep '\[MIP\]'` (Finder launches drop stderr).
 
@@ -251,7 +248,7 @@ resolves them with `dlsym` and treats them as optional — an older bridge simpl
 * **Justification**: Outlook's three choices ("Previous label no longer applies", "Previous label was incorrect", "Other").
   The text goes only to `nmb_label_compute(commit: 1)` after the send is queued; it is never logged or stored. Without the
   bridge (Graph fallback) the policy doesn't ask, so nothing is recorded — niivo doesn't pretend to audit.
-  **UNVERIFIED** that the commit's audit event reaches Purview with audit *discovery* off (we pass `false`).
+  **UNVERIFIED** that the commit's audit event reaches Purview (audit discovery is on since 2026-12-09).
 * **msip_labels** (`LabelMetadata`, CalendarCore/LabelPolicy.swift), per
   [concept-mip-metadata#email](https://learn.microsoft.com/information-protection/develop/concept-mip-metadata#email):
   `MSIP_Label_<guid>_Enabled=true; …_SetDate=<ISO 8601>; …_Method=Privileged|Standard; …_SiteId=<tenant>; …_ContentBits=0`,
@@ -311,8 +308,9 @@ resolves them with `dlsym` and treats them as optional — an older bridge simpl
   macOS, but `libmip_file_sdk` loads glib/gio/gobject/gmodule/gthread, gmime, gsf, gpgme/assuan/gpg-error, intl,
   idn2, unistring, pcre2, libssl/libcrypto (see `ThirdPartyNotice.txt`). Shipping those needs clarification (or a
   Protection-SDK-only design, which needs our own rpmsg parser).
-* **Audit:** we currently disable audit discovery; §2.b.ii requires calling the audit API for distributed apps.
-  Turn on discovery (`isAuditDiscoveryEnabled`) before any distribution.
+* **Audit:** §2.b.ii requires calling the audit API for distributed apps. Audit discovery is **on** since 2026-12-09
+  (`isAuditDiscoveryEnabled` and `isGetSensitivityLabelAuditDiscoveryEnabled` true on both rpmsg file handlers and the
+  policy handler, `native/mipbridge/niivo_mipbridge.cpp`). Whether the events show up in Purview is UNVERIFIED item 9.
 * **IPIA:** a signed Information Protection Integration Agreement is required before releasing an MIP app publicly
   (not for internal use) — [setup-configure-mip#request-an-ipia](https://learn.microsoft.com/information-protection/develop/setup-configure-mip#request-an-information-protection-integration-agreement-ipia).
 * Proxies on macOS: transparent only — [concept-mip-proxies](https://learn.microsoft.com/information-protection/develop/concept-mip-proxies).
@@ -331,3 +329,22 @@ resolves them with `dlsym` and treats them as optional — an older bridge simpl
 10. `msip_labels` named property → header on send; read back by Outlook / Purview; on meetings.
 11. `MsgInspector::GetAttachments()` content under container option `Top`.
 12. Unlabelled protected invites expose `message.rpmsg` on `/events/{id}/attachments`.
+
+## 0.4 spike results (started 2026-12-09)
+
+Build: local Developer-ID bundle, `BUNDLE_MIP=1`, `VERSION=0.4.0-spike`, bridge rebuilt against SDK 1.18.148, not
+notarised, not installed. Live items need the owner signed in with a real protected message (runbook: "Testing with
+your encrypted message" above).
+
+| # | Item | Result | Evidence |
+|---|---|---|---|
+| 7 | Library validation when bundled in the signed app | **PASS** | A hardened-runtime harness signed with our team `dlopen`s `Contents/Frameworks/libniivo_mipbridge.dylib` (which pulls `libmip_*`, OpenSSL, glib … from the same folder): `abi=1 sdk=1.18.148`. Control: the ad-hoc `vendor/mip/lib` copy is refused by the same harness, so validation is active. No `disable-library-validation` entitlement needed. |
+| 1 | Graph delivery shape of the rpmsg (mail) | **PASS** | Live 2026-12-09: `fetch ok via attachment`, 22 238 bytes (rpmsg magic `76e80460`). Events: pending. |
+| 2 | Protection-only engine enough with only the RMS token | **PASS** | Decrypt succeeded on the protection-only engine with 1 token call. |
+| 3 | RMS token audience / scope accepted | **PASS** | Same run: the token callback ran once and RMS accepted it (no claims challenge, no auth error). |
+| 4 | `GetProtection()` non-null on the inspection handler | **PASS** | `rights … source licence` (NMB_RIGHTS_PROTECTION_HANDLER), full rights list returned. The test message was owner-protected (OWNER right), so rights *restriction* is still untested: needs a message protected by someone else (Do Not Forward / view-only). |
+| 5 | Body type in practice | **PASS (HTML)** | `decrypt ok, html 234 bytes` from a 294-byte body. RTF path still untested live. |
+| 6 | No plaintext in the state dir during an online decrypt | **PASS** | `NoDiskPlaintextGuard` runs after every call and fails closed; the decrypt completed, so the dir was empty. |
+| 8 | Policy engine load with the sync token | **PASS (load)** | `label policy loaded (Purview policy (MIP SDK): default set, mandatory no, justification yes)` at launch. Matching each value against the tenant's Purview policy: owner check. |
+| 9–12 | Audit in Purview, `msip_labels` header, protected attachments, protected invites | Pending | Owner run: check Activity explorer for AipDiscover / label events; send a labelled mail; a protected message with attachments; a protected invite. |
+| 0c | Encrypt on send (EML → `SetLabel` + `Commit` → `sendMail`) | Built, run pending | Bridge `nmb_protect_eml` (optional symbol, in-memory streams, buffers zeroed) + `ProtectedContentService.protectEML` + `MIPProbe --protect-eml --label <id> [--send]`. Without `--send` it only reports sizes and MIME markers (`Content-Class: rpmsg.message`, `message.rpmsg`); `--send` mails the protected .eml to yourself via MIME `sendMail` (needs Mail.Send on the dev token and a go-ahead). Pass = Outlook opens it as protected. |

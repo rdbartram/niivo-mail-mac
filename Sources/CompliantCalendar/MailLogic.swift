@@ -349,7 +349,7 @@ enum TriageUndo {
         case .categorize: L("Categories updated")
         case .move: L("Moved")
         case .delete: L("Deleted")
-        case .snooze(let d): L("Snoozed until %@", MailRegionalFormat(nil).dateTime(d))
+        case .snooze(let d): L("Snoozed until %@", MailRegionalFormat.shared.dateTime(d))
         case .unsnooze: L("Unsnoozed")
         }
     }

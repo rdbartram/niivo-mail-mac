@@ -503,7 +503,7 @@ struct ContextPanel: View {
                     Image(systemName: "doc").font(.system(size: 9)).foregroundStyle(.secondary)
                     Text(f.name).font(.caption).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
-                    Text(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file)).font(.caption2).foregroundStyle(.secondary)
+                    Text(A11yPrefs.shared.regional.byteCount(Int64(f.size))).font(.caption2).foregroundStyle(.secondary)
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { app.openMailMessage(f.sourceMessageId, raise: false) }

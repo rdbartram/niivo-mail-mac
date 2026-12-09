@@ -47,8 +47,10 @@ struct EventEditor: View {
                 Toggle(L("All day"), isOn: $m.editorDraft.isAllDay)
                 DatePicker(L("Starts"), selection: $m.editorDraft.start,
                            displayedComponents: model.editorDraft.isAllDay ? [.date] : [.date, .hourAndMinute])
+                    .mailboxPickerLocale()
                 DatePicker(L("Ends"), selection: $m.editorDraft.end, in: model.editorDraft.start...,
                            displayedComponents: model.editorDraft.isAllDay ? [.date] : [.date, .hourAndMinute])
+                    .mailboxPickerLocale()
                 if isNew {
                     Picker(L("Repeat"), selection: $m.editorDraft.repeats) {
                         ForEach(EventDraft.Repeat.allCases, id: \.self) { Text(L($0.title)).tag($0) }
@@ -140,10 +142,10 @@ struct EventEditor: View {
             } else if model.editorSendsMail {
                 notice("paperplane", isNew ? L("Attendees will get an invitation.") : L("Attendees will get an update."))
             }
-            if let l = policy?.label {
-                notice("shield.lefthalf.filled", L("Sensitivity label “%@” is kept. Changing labels needs the Purview SDK.", l.name))
-            } else if isNew && !model.compliance.availableLabels().isEmpty {
-                PurviewMeetingLabelRow()   // PURVIEW-HOOK: label for a new meeting (default from the policy)
+            // PURVIEW-HOOK: new meeting → picker (policy default); organiser's edit → picker from the current label with
+            // the composer's downgrade justification; otherwise the label is shown read-only.
+            if !model.compliance.availableLabels().isEmpty || policy?.label != nil {
+                PurviewMeetingLabelRow(access: model.editorLabelAccess)
             }
             if model.editorScope == .series {
                 notice("repeat", L("Changes every occurrence. Times shift by the same amount; moving the series to another day is done in Outlook."))

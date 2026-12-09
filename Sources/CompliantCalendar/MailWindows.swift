@@ -237,11 +237,11 @@ struct InlineEventEditor: View {
             NField(L("Title"), text: $e.draft.subject, label: L("Title"), style: .underline)
             HStack(spacing: 8) {
                 MonoLabel(L("Starts"), size: NV.Size.labelSm).frame(width: 46, alignment: .leading)
-                DatePicker(L("Starts"), selection: $e.draft.start).labelsHidden().datePickerStyle(.compact)
+                DatePicker(L("Starts"), selection: $e.draft.start).labelsHidden().datePickerStyle(.compact).mailboxPickerLocale()
             }
             HStack(spacing: 8) {
                 MonoLabel(L("Ends"), size: NV.Size.labelSm).frame(width: 46, alignment: .leading)
-                DatePicker(L("Ends"), selection: $e.draft.end, in: ed.draft.start...).labelsHidden().datePickerStyle(.compact)
+                DatePicker(L("Ends"), selection: $e.draft.end, in: ed.draft.start...).labelsHidden().datePickerStyle(.compact).mailboxPickerLocale()
             }
             NField(L("Location"), text: $e.draft.location, label: L("Location"), style: .underline)
             HStack(spacing: 8) {

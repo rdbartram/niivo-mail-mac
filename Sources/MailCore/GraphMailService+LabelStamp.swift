@@ -12,7 +12,8 @@ extension GraphMailService {
             return try await send(u, method: method, mailbox: mailbox, json: f, prefer: prefer)
         } catch MailServiceError.http(let s, let m) where f["singleValueExtendedProperties"] != nil
                     && LabelStampGuard.isRejection(status: s, message: m) {
-            LabelStampGuard.noteRejected(status: s)
+            // A refused *clear* says nothing about stamping labels: the stamp stays on for the session.
+            if !LabelStampGuard.isClearing(properties: f["singleValueExtendedProperties"]) { LabelStampGuard.noteRejected(status: s) }
             f["singleValueExtendedProperties"] = nil
             return try await send(u, method: method, mailbox: mailbox, json: f, prefer: prefer)
         }

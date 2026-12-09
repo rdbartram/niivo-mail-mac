@@ -93,6 +93,11 @@ public final class DraftSession {
         if lastSaved != nil { lastSaved?.isReadReceiptRequested = on ? true : nil }
     }
 
+    /// PURVIEW-HOOK: the reopened draft carried a label of ours on the server (its msip_labels property).
+    public private(set) var serverHadLabel = false
+    /// Reopened draft: the label read from the server (nil = none of ours). Removing it later clears the property.
+    public func adoptServerLabel(_ id: String?) { serverHadLabel = !(id ?? "").isEmpty }
+
     public init(draftId: String? = nil, loading: Bool = false) { self.draftId = draftId; self.loading = loading }
 
     /// The draft as it goes to the server: the read-receipt toggle applied. Off after on sends `false` once (so the
@@ -101,6 +106,12 @@ public final class DraftSession {
         var d = d
         if requestReadReceipt { d.isReadReceiptRequested = true }
         else if lastSaved?.isReadReceiptRequested != nil { d.isReadReceiptRequested = false }
+        // PURVIEW-HOOK: no label now, but the server draft may hold one (reopened labelled, or stamped by an earlier
+        // save of this session) → the PATCH clears it. Stays set while unlabelled, so it's stable across saves.
+        if (d.labelId ?? "").isEmpty, draftId != nil,
+           serverHadLabel || lastSaved?.labelHeader != nil || lastSaved?.clearsLabel == true {
+            d.clearsLabel = true
+        }
         return d
     }
 

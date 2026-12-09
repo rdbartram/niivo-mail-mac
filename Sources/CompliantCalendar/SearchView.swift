@@ -24,7 +24,7 @@ struct SearchResultsView: View {
                                     .onTapGesture { model.reveal(e) }
                             }
                         } header: {
-                            Text(d, format: .dateTime.weekday(.wide).day().month(.wide).year())
+                            Text(A11yPrefs.shared.regional.template(d, "EEEEdMMMMyyyy"))
                                 .font(.headline)
                                 .foregroundStyle(Calendar.current.isDateInToday(d) ? model.theme.accent : .primary)
                         }

@@ -289,6 +289,7 @@ public actor SyncEngine {
         if let create = queued.first(where: { $0.kind == .create }) {
             var full = try JSONSerialization.jsonObject(with: create.body) as? [String: Any] ?? [:]
             full.merge(d.graphJSON()) { _, new in new }
+            if d.labelWrite == .clear { full["singleValueExtendedProperties"] = nil }   // PURVIEW-HOOK: never posted labelled
             try store.replaceOutboxBody(seq: create.seq, body: try JSONSerialization.data(withJSONObject: full))
         } else {
             var patch = queued.first(where: { $0.kind == .update })

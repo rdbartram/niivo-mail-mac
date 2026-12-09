@@ -76,7 +76,7 @@ struct ProtectedAttachmentRow: View {
             HStack {
                 NSymbol(item.isItselfProtected ? "lock.doc" : "doc").foregroundStyle(.secondary)
                 Text(item.name).font(.callout).lineLimit(1)
-                Text(ByteCountFormatter.string(fromByteCount: Int64(item.data.count), countStyle: .file))
+                Text(A11yPrefs.shared.regional.byteCount(Int64(item.data.count)))
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if allowed.preview && item.preview != .none {

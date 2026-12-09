@@ -260,8 +260,8 @@ struct MainToolbar: ToolbarContent {
         @Bindable var model = model
         ToolbarItem(placement: .navigation) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(model.viewMode.isTimeGrid ? model.weekStart : model.anchorDate,
-                     format: .dateTime.month(.wide).year()).font(.title2.weight(.semibold))
+                Text(A11yPrefs.shared.regional.template(model.viewMode.isTimeGrid ? model.weekStart : model.anchorDate, "MMMMyyyy"))
+                    .font(.title2.weight(.semibold))
                 Text(model.viewMode == .month ? L("Month") : model.viewMode == .agenda ? L("Next %lld days", Int(AppModel.agendaDays))
                      : model.dayCount >= 5 ? L("Week %lld", Calendar.current.component(.weekOfYear, from: model.weekStart))
                                          : A11yPrefs.shared.regional.template(model.weekStart, "EEEEd"))
