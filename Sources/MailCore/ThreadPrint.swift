@@ -42,12 +42,12 @@ public struct ThreadPrintJob: Sendable, Equatable {
     /// one watermark — the single-message builder (`PrintDocument`) with several sections.
     public var html: String {
         let content = members.map {
-            "<div class=\"msg\">" + PrintDocument.section(bodyHTML: $0.bodyHTML ?? "", subject: $0.subject, from: $0.from,
+            "<div class=\"nvp-msg\">" + PrintDocument.section(bodyHTML: $0.bodyHTML ?? "", subject: $0.subject, from: $0.from,
                                                           to: $0.to, date: $0.date) + "</div>"
         }.joined()
         return PrintDocument.page(content: content, headerMarking: marking.headerMarking,
                                   footerMarking: marking.footerMarking, watermark: marking.watermark,
-                                  extraCSS: ".msg+.msg{border-top:2px solid #555;margin-top:18px;padding-top:12px}")
+                                  extraCSS: ".nvp-msg+.nvp-msg{border-top:2px solid #555;margin-top:18px;padding-top:12px}")
     }
 }
 

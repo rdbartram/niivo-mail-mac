@@ -349,6 +349,15 @@ public enum ReaderGates {
 
 // MARK: - Print document
 
+/// Print / PDF documents. The body is mail-controlled HTML (already through `HTMLSanitizer`, which keeps `<style>`,
+/// `style=`, `class` / `id` and unbalanced markup), so the label markings must not depend on it:
+///  * header marking and watermark come BEFORE any body markup; the footer marking comes after every body, and each
+///    body is tag-balanced inside its own container, so an unclosed tag, stray end tag, comment or raw-text element
+///    can't swallow, hide or re-parent a marking or the next message (`isolate`);
+///  * body `<style>` blocks, `class` / `id` and `!important` are removed, so no body rule can select a marking;
+///  * every body container clips its own painting (`overflow:hidden`, `isolation:isolate`) and forces its
+///    descendants to `position:static` / `transform:none`, so no overlay (fixed, absolute, negative margins) leaves it;
+///  * markings use `nvp-` classes with `!important` display / visibility / opacity / position rules.
 public enum PrintDocument {
     static func esc(_ s: String) -> String {
         s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
@@ -364,26 +373,26 @@ public enum PrintDocument {
              headerMarking: headerMarking, footerMarking: footerMarking, watermark: watermark)
     }
 
-    /// One message: its header block (subject / from / to / date) and its sanitised body fragment.
+    /// One message: its header block (subject / from / to / date) and its body, isolated (`isolate`).
     static func section(bodyHTML: String, subject: String, from: String, to: String, date: String) -> String {
         let meta = """
-        <div class="meta"><div class="subj">\(esc(subject.isEmpty ? "(no subject)" : subject))</div>
+        <div class="nvp-meta"><div class="nvp-subj">\(esc(subject.isEmpty ? "(no subject)" : subject))</div>
         <div><b>From:</b> \(esc(from))</div>\(to.isEmpty ? "" : "<div><b>To:</b> \(esc(to))</div>")<div><b>Date:</b> \(esc(date))</div></div>
         """
-        return "\(meta)<div class=\"body\">\(bodyHTML)</div>"
+        return "\(meta)<div class=\"nvp-body\">\(isolate(bodyHTML))</div>"
     }
 
     /// The page around one or more sections: ONE label header marking first, ONE footer marking last, ONE watermark
-    /// overlay. `extraCSS` is appended to the page's own style sheet (thread print's message separators).
+    /// overlay (before any body markup). `extraCSS` is appended to the page's own style sheet.
     static func page(content: String, headerMarking: String?, footerMarking: String?, watermark: String?,
                      extraCSS: String = "") -> String {
         var top = ""
-        if let h = headerMarking, !h.isEmpty { top += "<div class=\"mk mk-h\">\(esc(h))</div>" }
+        if let h = headerMarking, !h.isEmpty { top += "<div class=\"nvp-mk nvp-mk-h\">\(esc(h))</div>" }
         var bottom = ""
-        if let f = footerMarking, !f.isEmpty { bottom += "<div class=\"mk mk-f\">\(esc(f))</div>" }
+        if let f = footerMarking, !f.isEmpty { bottom += "<div class=\"nvp-mk nvp-mk-f\">\(esc(f))</div>" }
         var wm = ""
         if let w = watermark, !w.isEmpty {
-            wm = "<div class=\"wm\" aria-hidden=\"true\">" + String(repeating: "<span>\(esc(w))</span>", count: 12) + "</div>"
+            wm = "<div class=\"nvp-wm\" aria-hidden=\"true\">" + String(repeating: "<span>\(esc(w))</span>", count: 12) + "</div>"
         }
         let csp = "default-src 'none'; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; font-src data:; img-src data: cid:; style-src 'unsafe-inline'"
         return """
@@ -391,17 +400,72 @@ public enum PrintDocument {
         <meta http-equiv="Content-Security-Policy" content="\(csp)">
         <style>
         html,body{margin:0;padding:0;background:#fff;color:#111;font:12pt -apple-system,system-ui,sans-serif;line-height:1.45;word-wrap:break-word}
-        .meta{border-bottom:1px solid #999;padding-bottom:8px;margin-bottom:12px;font-size:10pt}
-        .subj{font-size:15pt;font-weight:600;margin-bottom:4px}
-        .mk{font-weight:600;text-align:center;font-size:10pt;padding:4px 0}
-        .mk-h{border-bottom:1px solid #c00;color:#c00;margin-bottom:8px}
-        .mk-f{border-top:1px solid #c00;color:#c00;margin-top:12px}
-        \(ReaderCSS.images) table{max-width:100%}
-        .wm{position:fixed;inset:0;display:flex;flex-wrap:wrap;align-content:space-around;justify-content:space-around;
-            pointer-events:none;opacity:.12;transform:rotate(-30deg);font-size:28pt;font-weight:700;color:#000;z-index:9999}
-        .wm span{padding:40px}\(extraCSS)
-        </style></head><body>\(top)\(content)\(bottom)\(wm)</body></html>
+        .nvp-meta{border-bottom:1px solid #999;padding-bottom:8px;margin-bottom:12px;font-size:10pt}
+        .nvp-subj{font-size:15pt;font-weight:600;margin-bottom:4px}
+        .nvp-body{overflow:hidden;isolation:isolate;position:relative}
+        .nvp-body *{position:static!important;transform:none!important}
+        \(ReaderCSS.images) table{max-width:100%}\(extraCSS)
+        .nvp-mk{display:block!important;visibility:visible!important;opacity:1!important;position:static!important;transform:none!important;
+            font-weight:600;text-align:center;font-size:10pt;padding:4px 0;color:#c00!important}
+        .nvp-mk-h{border-bottom:1px solid #c00;margin-bottom:8px}
+        .nvp-mk-f{border-top:1px solid #c00;margin-top:12px}
+        .nvp-wm{position:fixed!important;inset:0;display:flex!important;visibility:visible!important;flex-wrap:wrap;align-content:space-around;
+            justify-content:space-around;pointer-events:none;opacity:.12!important;transform:rotate(-30deg)!important;font-size:28pt;
+            font-weight:700;color:#000;z-index:2147483647!important}
+        .nvp-wm span{padding:40px;display:inline!important;visibility:visible!important}
+        </style></head><body>\(wm)\(top)\(content)\(bottom)</body></html>
         """
+    }
+
+    // MARK: Body isolation
+
+    private static let void: Set<String> = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
+                                            "param", "source", "track", "wbr"]
+    private static func re(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p, options: [.caseInsensitive]) }
+    private static let dropWithContent = re("<(style|title|script)\\b[^>]*>[\\s\\S]*?(</\\1\\s*>|$)")
+    private static let comments = re("<!--[\\s\\S]*?(-->|$)|<![^>]*>|<\\?[^>]*>")
+    private static let tagRe = re("<(/?)([a-z][a-z0-9:-]*)((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>")
+    private static let classId = re("\\s(class|id)\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)")
+    private static let important = re("!\\s*important")
+    /// Tags dropped (content kept as ordinary markup): document structure and raw-text / template containers.
+    private static let dropTag: Set<String> = ["html", "head", "body", "frameset", "frame", "textarea", "xmp", "plaintext",
+                                               "noembed", "noframes", "template", "noscript", "iframe", "object", "dialog"]
+
+    /// The body fragment made safe to sit next to markings: no `<style>` / `<title>` / comments, no document-structure
+    /// or raw-text tags, no `class` / `id` / `!important`, stray end tags dropped, unclosed elements closed at the end.
+    /// A stray `<` that isn't a tag is escaped.
+    public static func isolate(_ html: String) -> String {
+        func sub(_ r: NSRegularExpression, _ s: String, _ t: String) -> String {
+            r.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: t)
+        }
+        let s = sub(comments, sub(dropWithContent, html, ""), "")
+        let ns = s as NSString
+        var out = "", stack: [String] = [], last = 0
+        func text(_ t: String) -> String { t.replacingOccurrences(of: "<", with: "&lt;") }
+        for m in tagRe.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            out += text(ns.substring(with: NSRange(location: last, length: m.range.location - last)))
+            last = m.range.location + m.range.length
+            let closing = ns.substring(with: m.range(at: 1)) == "/"
+            let name = ns.substring(with: m.range(at: 2)).lowercased()
+            if dropTag.contains(name) { continue }
+            if closing {
+                guard let i = stack.lastIndex(of: name) else { continue }   // stray end tag: dropped
+                for open in stack[i...].reversed() { out += "</\(open)>" }
+                stack.removeSubrange(i...)
+                continue
+            }
+            var attrs = sub(classId, ns.substring(with: m.range(at: 3)), "")
+            attrs = sub(important, attrs, "")
+            // `<div/>` is an OPEN tag in HTML; only foreign content (SVG / MathML) honours the self-closing slash.
+            let foreign = stack.contains("svg") || stack.contains("math")
+            if attrs.hasSuffix("/") && !(foreign && !void.contains(name)) { attrs.removeLast() }
+            let selfClosed = attrs.hasSuffix("/")
+            out += "<\(name)\(attrs)>"
+            if !void.contains(name) && !selfClosed { stack.append(name) }
+        }
+        out += text(ns.substring(from: last))
+        for open in stack.reversed() { out += "</\(open)>" }
+        return out
     }
 }
 
