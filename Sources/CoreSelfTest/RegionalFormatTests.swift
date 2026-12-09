@@ -73,7 +73,10 @@ func runRegionalFormatTests() {
     check(!none.hasMailboxLocale && none.pickerLocale == nil, "no settings: no mailbox locale, pickers untouched")
     check(none.shortTime(d) == tf.string(from: d) && none.shortDate(d) == df.string(from: d), "no settings: system short date / time")
     check(none.byteCount(1_534_000) == ByteCountFormatter.string(fromByteCount: 1_534_000, countStyle: .file)
-          && none.count(1234) == 1234.formatted(.number), "no settings: sizes / counts on the system locale")
+          && none.count(1_234_567) == "1,234,567", "no settings: sizes / counts on the system locale")
+    let ui = Locale(identifier: "de")
+    check(none.formatLocale(ui: ui) == ui && String(format: "%lld", locale: ch.formatLocale(ui: ui), 1_234_567 as Int64) == chN,
+          "string-format counts: mailbox locale when known, else the UI language")
     let partial = MailRegionalFormat(MailboxRegionalSettings(timeZone: "UTC"), fallbackLocale: sys, timeZone: utc)
     check(!partial.hasMailboxLocale && partial.datePattern == nil && partial.pickerLocale == nil, "time zone only (personal / offline) → fallback")
 

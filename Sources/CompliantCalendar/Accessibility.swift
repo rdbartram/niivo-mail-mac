@@ -88,7 +88,8 @@ func L(_ key: String, _ args: CVarArg...) -> String {
     } else {
         format = cat.string(key, language: Loc.language)
     }
-    return String(format: format, locale: Loc.locale, arguments: args)
+    // §14: counts in strings group in the mailbox locale when known, else the UI language as before.
+    return String(format: format, locale: MailRegionalFormat.shared.formatLocale(ui: Loc.locale), arguments: args)
 }
 
 private func pluralCount(_ a: CVarArg) -> Int? {

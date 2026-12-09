@@ -305,6 +305,5 @@ if CommandLine.arguments.contains("--bench") {
 noDiskCacheTests()
 
 runRegionalFormatTests()   // §14: regional date / time / number formats + fallback
-
 print(failures == 0 ? "\nALL CHECKS PASSED" : "\n\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

@@ -98,9 +98,10 @@ public extension MailRegionalFormat {
     }
 
     /// A count with grouping ("1'234" de-CH, "1,234" en-US): mailbox locale when known, else the system locale.
-    func count(_ n: Int) -> String {
-        hasMailboxLocale ? n.formatted(.number.locale(locale)) : n.formatted(.number)
-    }
+    func count(_ n: Int) -> String { n.formatted(.number.locale(locale)) }
+
+    /// Locale for `String(format:)` arguments (`%lld` groups per locale): the mailbox locale when known, else `ui`.
+    func formatLocale(ui: Locale) -> Locale { hasMailboxLocale ? locale : ui }
 
     /// A file / attachment / cache size ("1.5 MB", "1.5 Mo"). Without a mailbox locale it is exactly the system
     /// `ByteCountFormatter` output used before.
