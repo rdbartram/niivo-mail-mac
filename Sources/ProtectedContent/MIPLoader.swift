@@ -90,7 +90,13 @@ final class MIPBridgeLibrary: @unchecked Sendable {
                                               UnsafeMutablePointer<nmb_attachments>?) -> Int32
     typealias FnAttachmentsFree = @convention(c) (UnsafeMutablePointer<nmb_attachments>?) -> Void
     struct PolicyFns { let load: FnPolicyLoad; let free: FnPolicyFree; let compute: FnLabelCompute; let planFree: FnPlanFree }
+    typealias FnProtectEML = @convention(c) (OpaquePointer?, UnsafePointer<CChar>?, UnsafePointer<UInt8>?, Int, Int32,
+                                             UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?, UnsafeMutablePointer<Int>?,
+                                             UnsafeMutablePointer<Int32>?) -> Int32
+    typealias FnBufferFree = @convention(c) (UnsafeMutablePointer<UInt8>?, Int) -> Void
     struct AttachmentFns { let inspect: FnAttachments; let free: FnAttachmentsFree }
+    /// Encrypt-on-send probe (docs/MIP.md "0.4 spike results" 0c). nil on an older bridge.
+    struct ProtectFns { let protectEML: FnProtectEML; let free: FnBufferFree }
 
     let path: String
     let sdkVersion: String
@@ -100,6 +106,7 @@ final class MIPBridgeLibrary: @unchecked Sendable {
     let destroy: FnDestroy
     var policy: PolicyFns?
     var attachments: AttachmentFns?
+    var protect: ProtectFns?
     private let handle: UnsafeMutableRawPointer
 
     private static let lock = NSLock()
@@ -154,6 +161,9 @@ final class MIPBridgeLibrary: @unchecked Sendable {
         if let i = sym("nmb_inspect_rpmsg_attachments", FnAttachments.self),
            let f = sym("nmb_attachments_free", FnAttachmentsFree.self) {
             lib.attachments = AttachmentFns(inspect: i, free: f)
+        }
+        if let p = sym("nmb_protect_eml", FnProtectEML.self), let f = sym("nmb_buffer_free", FnBufferFree.self) {
+            lib.protect = ProtectFns(protectEML: p, free: f)
         }
         return .success(lib)
     }

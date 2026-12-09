@@ -156,6 +156,13 @@ NMB_API int nmb_inspect_rpmsg_attachments(nmb_ctx* ctx, const uint8_t* data, siz
                                           nmb_attachments* out);
 NMB_API void nmb_attachments_free(nmb_attachments* a);
 
+/// Encrypt-on-send probe (optional symbol): labels + protects a whole .eml with `label_id` (needs a full engine,
+/// protection_only = 0). Returns the committed bytes in `*out` (free with nmb_buffer_free, which zeroes them).
+/// In memory only; never a path. `stage` gets NMB_STAGE_* on failure.
+NMB_API int nmb_protect_eml(nmb_ctx* ctx, const char* label_id, const uint8_t* data, size_t len, int timeout_sec,
+                            uint8_t** out, size_t* out_len, int* stage);
+NMB_API void nmb_buffer_free(uint8_t* p, size_t len);
+
 /// Shuts the MipContext down and frees everything.
 NMB_API void nmb_destroy(nmb_ctx* ctx);
 

@@ -208,3 +208,36 @@ extension RPMSGFetcher {
         return page.value.contains { RPMSG.isRPMSGAttachment(name: $0.name, contentType: $0.contentType) }
     }
 }
+
+// MARK: - Encrypt-on-send probe (docs/MIP.md "0.4 spike results" 0c)
+
+extension ProtectedContentService {
+    /// Optional symbol present? (no network)
+    public static var supportsProtectEML: Bool { (try? library())?.protect != nil }
+
+    /// Labels + protects a whole RFC 822 message with `labelId` and returns the committed bytes. Memory only; the
+    /// bridge zeroes its buffers. Needs a full engine (`protectionOnly: false`): SetLabel needs the label policy.
+    /// Probe-only for now: the app still blocks encrypting labels on send until this is proven against Outlook.
+    public func protectEML(_ eml: Data, labelId: String, userEmail: String,
+                           tokens provider: @escaping MIPTokenProvider) async throws -> Data {
+        let lib = try Self.library()
+        guard let fns = lib.protect else { throw MIPBridgeError.bridgeUnavailable("protect-symbols") }
+        guard !configuration.protectionOnly else { throw MIPBridgeError.bridgeUnavailable("protection-only-engine") }
+        return try await onQueue {
+            try self.withContext(lib, userEmail, provider) {
+                var outPtr: UnsafeMutablePointer<UInt8>?
+                var outLen = 0
+                var stage: Int32 = 0
+                let rc: Int32 = labelId.withCString { lid in
+                    eml.withUnsafeBytes { buf in
+                        fns.protectEML(self.ctx, lid, buf.bindMemory(to: UInt8.self).baseAddress, buf.count,
+                                       self.configuration.timeoutSeconds, &outPtr, &outLen, &stage)
+                    }
+                }
+                defer { fns.free(outPtr, outLen) }
+                guard rc == 0, let p = outPtr else { throw MIPBridgeError.from(code: rc, stage: stage) }
+                return Data(bytes: p, count: outLen)
+            }
+        }
+    }
+}
