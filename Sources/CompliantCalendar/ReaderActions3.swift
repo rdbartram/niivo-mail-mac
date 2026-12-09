@@ -144,7 +144,12 @@ final class ReaderPrint: NSObject, WKNavigationDelegate {
             to: (m.toRecipients + m.ccRecipients).map(\.display).joined(separator: ", "),
             date: A11yPrefs.shared.regional.dateTime(m.received),
             headerMarking: p.headerMarking, footerMarking: p.footerMarking, watermark: p.watermark)
-        active = ReaderPrint(html: html, title: m.subject, window: NSApp.keyWindow ?? NSApp.mainWindow)
+        start(html: html, title: m.subject)
+    }
+
+    /// Hands a finished print document to the offscreen web view (memory only; THREAD-PRINT uses it too).
+    static func start(html: String, title: String) {
+        active = ReaderPrint(html: html, title: title, window: NSApp.keyWindow ?? NSApp.mainWindow)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { run() }
@@ -287,8 +292,8 @@ struct ReaderCommands: Commands {
     var model: AppModel
     var body: some Commands {
         CommandGroup(replacing: .printItem) {
-            Button(L("Print Message…")) {
-                if model.section == .mail, let r = model.mail.reader { ReaderPrint.print(r, app: model) } else { NSSound.beep() }
+            Button(ConversationHub.shared.isOpenThread(mail: model.mail) ? L("Print Conversation…") : L("Print Message…")) {
+                ReaderPrint.printCurrent(app: model)   // THREAD-PRINT: the whole conversation when one is open
             }
             .keyboardShortcut("p", modifiers: .command)
         }

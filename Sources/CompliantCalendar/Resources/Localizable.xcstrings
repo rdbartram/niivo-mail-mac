@@ -40895,6 +40895,28 @@
         }
       }
     },
+    "Print Conversation…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konversation drucken…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imprimer la conversation…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stampa conversazione…"
+          }
+        }
+      }
+    },
     "Print the open message (⌘P)": {
       "localizations": {
         "de": {

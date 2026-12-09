@@ -117,6 +117,7 @@ struct UI02ToolbarButton: View {
         case .archive, .delete, .flag, .toggleRead, .categorise, .move: return !hasSel
         case .print:
             guard n <= 1, let r = mail.reader else { return true }
+            if ConversationHub.shared.isOpenThread(mail: mail) { return false }   // THREAD-PRINT: gated per member on click
             if ReaderGates.print(r.policy, devicePrint: app.trust.effectivePolicy(forAccount: r.accountId).allowPrint) != nil { return true }
             return r.body == nil && InlineImageStore.shared.signedBody(r.header.id) == nil
         case .rules: return app.trust.hidesContent
@@ -140,7 +141,7 @@ struct UI02ToolbarButton: View {
             let ids = chrome.targets(mail)
             if !ids.isEmpty { MailListUI.shared.moving = ids }
         case .print:
-            if let r = mail.reader { ReaderPrint.print(r, app: app) } else { NSSound.beep() }   // re-gated inside
+            ReaderPrint.printCurrent(app: app)   // re-gated inside; THREAD-PRINT in an open conversation
         case .rules:
             mail.settingsTab = .rules; mail.showSettings = true
             Task { await mail.loadRules() }

@@ -360,12 +360,25 @@ public enum PrintDocument {
     /// WebKit's print layout — UNVERIFIED on paper). `bodyHTML` must be the reader's sanitised fragment.
     public static func html(bodyHTML: String, subject: String, from: String, to: String, date: String,
                             headerMarking: String?, footerMarking: String?, watermark: String?) -> String {
-        var top = ""
-        if let h = headerMarking, !h.isEmpty { top += "<div class=\"mk mk-h\">\(esc(h))</div>" }
+        page(content: section(bodyHTML: bodyHTML, subject: subject, from: from, to: to, date: date),
+             headerMarking: headerMarking, footerMarking: footerMarking, watermark: watermark)
+    }
+
+    /// One message: its header block (subject / from / to / date) and its sanitised body fragment.
+    static func section(bodyHTML: String, subject: String, from: String, to: String, date: String) -> String {
         let meta = """
         <div class="meta"><div class="subj">\(esc(subject.isEmpty ? "(no subject)" : subject))</div>
         <div><b>From:</b> \(esc(from))</div>\(to.isEmpty ? "" : "<div><b>To:</b> \(esc(to))</div>")<div><b>Date:</b> \(esc(date))</div></div>
         """
+        return "\(meta)<div class=\"body\">\(bodyHTML)</div>"
+    }
+
+    /// The page around one or more sections: ONE label header marking first, ONE footer marking last, ONE watermark
+    /// overlay. `extraCSS` is appended to the page's own style sheet (thread print's message separators).
+    static func page(content: String, headerMarking: String?, footerMarking: String?, watermark: String?,
+                     extraCSS: String = "") -> String {
+        var top = ""
+        if let h = headerMarking, !h.isEmpty { top += "<div class=\"mk mk-h\">\(esc(h))</div>" }
         var bottom = ""
         if let f = footerMarking, !f.isEmpty { bottom += "<div class=\"mk mk-f\">\(esc(f))</div>" }
         var wm = ""
@@ -386,8 +399,8 @@ public enum PrintDocument {
         \(ReaderCSS.images) table{max-width:100%}
         .wm{position:fixed;inset:0;display:flex;flex-wrap:wrap;align-content:space-around;justify-content:space-around;
             pointer-events:none;opacity:.12;transform:rotate(-30deg);font-size:28pt;font-weight:700;color:#000;z-index:9999}
-        .wm span{padding:40px}
-        </style></head><body>\(top)\(meta)<div class="body">\(bodyHTML)</div>\(bottom)\(wm)</body></html>
+        .wm span{padding:40px}\(extraCSS)
+        </style></head><body>\(top)\(content)\(bottom)\(wm)</body></html>
         """
     }
 }
