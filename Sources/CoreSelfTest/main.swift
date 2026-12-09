@@ -304,6 +304,7 @@ if CommandLine.arguments.contains("--bench") {
 
 noDiskCacheTests()
 runThreadPrintTests()
+await runLabelGraphTests()   // 0.4 labels: nextLink paging, label removal, meeting label rules, response order
 
 runRegionalFormatTests()   // §14: regional date / time / number formats + fallback
 print(failures == 0 ? "\nALL CHECKS PASSED" : "\n\(failures) CHECK(S) FAILED")

@@ -137,8 +137,10 @@ public enum GraphLabelMapper {
             var x = l; x.displayOrder = out.count
             out.append(x)
         }
+        var unranked = Set<String>()   // synthesised parents whose nested copy carried no `sensitivity`
         for l in raw {
             if let p = l.parent, index[p.id.lowercased()] == nil {
+                if p.sensitivity == nil { unranked.insert(p.id.lowercased()) }
                 add(SensitivityLabel(id: p.id, name: p.name ?? "", tooltip: nonEmpty(p.tooltip) ?? nonEmpty(p.description),
                                      hexColor: nonEmpty(p.color), priority: p.sensitivity ?? l.sensitivity ?? 0,
                                      isActive: p.isActive ?? false, hasProtection: p.hasProtection ?? false,
@@ -149,6 +151,13 @@ public enum GraphLabelMapper {
                                  hexColor: nonEmpty(l.color) ?? parentColour, priority: l.sensitivity ?? 0,
                                  isActive: l.isActive ?? true, hasProtection: l.hasProtection ?? false,
                                  parentId: l.parent?.id, isAppliable: l.isAppliable))
+        }
+        // Without its own rank a synthesised parent would take the first-listed child's, so the floor of every sibling
+        // would depend on response order. Use the lowest child rank instead (order-independent; a top-level copy with
+        // a real `sensitivity` replaced the synthesised one and is left alone).
+        for (i, l) in out.enumerated() where unranked.contains(l.id.lowercased()) && !raw.contains(where: { $0.id.lowercased() == l.id.lowercased() }) {
+            let kids = out.filter { $0.parentId?.lowercased() == l.id.lowercased() }.map(\.priority)
+            if let m = kids.min() { out[i].priority = m }
         }
         return out
     }
