@@ -1,6 +1,7 @@
 #include <cxxabi.h>
 #include <cstdio>
 #include <cstdlib>
+#include <sstream>
 // niivo MIP bridge implementation. See niivo_mipbridge.h for the contract and docs/MIP.md for the design.
 //
 // Learn references:
@@ -22,6 +23,8 @@
 #include <mip/stream_utils.h>
 #include <mip/file/file_engine.h>
 #include <mip/file/file_handler.h>
+#include <mip/file/labeling_options.h>
+#include <mip/file/protection_settings.h>
 #include <mip/file/file_profile.h>
 #include <mip/file/msg_inspector.h>
 #include <mip/protection/protection_handler.h>
@@ -39,6 +42,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <sstream>
 #include <cstring>
 #include <future>
 #include <memory>
@@ -123,6 +127,12 @@ public:
     }
     void OnInspectFailure(const std::exception_ptr& e, const std::shared_ptr<void>& c) override {
         std::static_pointer_cast<Promise<mip::FileInspector>>(c)->set_exception(e);
+    }
+    void OnCommitSuccess(bool committed, const std::shared_ptr<void>& c) override {
+        std::static_pointer_cast<Promise<bool>>(c)->set_value(std::make_shared<bool>(committed));
+    }
+    void OnCommitFailure(const std::exception_ptr& e, const std::shared_ptr<void>& c) override {
+        std::static_pointer_cast<Promise<bool>>(c)->set_exception(e);
     }
 };
 
@@ -396,9 +406,11 @@ int nmb_inspect_rpmsg(nmb_ctx* ctx, const uint8_t* data, size_t len, int timeout
         auto hp = std::make_shared<Promise<mip::FileHandler>>();
         auto hf = hp->get_future();
         // The name is only used for format detection / audit; ".rpmsg" routes it to the MSG inspector.
-        // Audit discovery off: we don't want our app to emit per-item AipDiscover events in this spike.
-        ctx->engine->CreateFileHandlerAsync(stream, "message.rpmsg", /*isAuditDiscoveryEnabled*/ false, obs, hp,
-                                            nullptr, /*isGetSensitivityLabelAuditDiscoveryEnabled*/ false);
+        // Audit discovery on: the MIP SDK licence (§2.b.ii) requires a distributed app to call the audit API, and it
+        // gives the tenant an AipDiscover event in Purview for each protected item opened. Events go to the
+        // user's own tenant only.
+        ctx->engine->CreateFileHandlerAsync(stream, "message.rpmsg", /*isAuditDiscoveryEnabled*/ true, obs, hp,
+                                            nullptr, /*isGetSensitivityLabelAuditDiscoveryEnabled*/ true);
         auto handler = await(hf, timeout_sec);
 
         st = NMB_STAGE_INSPECT;
@@ -530,8 +542,8 @@ int nmb_label_compute(nmb_ctx* ctx, const char* new_label_id, const char* existi
         st.method = privileged ? mip::AssignmentMethod::PRIVILEGED : mip::AssignmentMethod::STANDARD;
         st.contentId = content_id ? content_id : "";
         if (justification && *justification) { st.justified = true; st.justification = justification; }
-        // Audit discovery stays off; NotifyCommittedActions is the documented audit hook for the label change.
-        auto handler = ctx->policyEngine->CreatePolicyHandler(/*isAuditDiscoveryEnabled*/ false, false);
+        // Audit discovery on (MIP SDK licence §2.b.ii); NotifyCommittedActions is still the audit hook for the change.
+        auto handler = ctx->policyEngine->CreatePolicyHandler(/*isAuditDiscoveryEnabled*/ true, false);
         std::string add, remove;
         for (const auto& a : handler->ComputeActions(st)) {
             if (!a) continue;
@@ -588,7 +600,8 @@ int nmb_inspect_rpmsg_attachments(nmb_ctx* ctx, const uint8_t* data, size_t len,
         auto obs = std::make_shared<HandlerObserver>();
         auto hp = std::make_shared<Promise<mip::FileHandler>>();
         auto hf = hp->get_future();
-        ctx->engine->CreateFileHandlerAsync(stream, "message.rpmsg", false, obs, hp, nullptr, false);
+        ctx->engine->CreateFileHandlerAsync(stream, "message.rpmsg", /*isAuditDiscoveryEnabled*/ true, obs, hp, nullptr,
+                                            /*isGetSensitivityLabelAuditDiscoveryEnabled*/ true);
         auto handler = await(hf, timeout_sec);
         st = NMB_STAGE_INSPECT;
         auto ip = std::make_shared<Promise<mip::FileInspector>>();
@@ -664,3 +677,64 @@ void nmb_destroy(nmb_ctx* ctx) {
 }
 
 } // extern "C"
+
+// ---- Encrypt-on-send probe (optional symbol, docs/MIP.md "0.4 spike results" 0c) ----------------------------------
+//
+// Labels and protects a whole RFC 822 message (.eml, SDK 1.17+) with `label_id` and returns the committed bytes in
+// a heap buffer (nmb_buffer_free zeroes it). Input and output stay in memory: the output stream is a stringstream,
+// never a path. Needs a full (not protection-only) engine, because SetLabel needs the label policy. Whether Graph
+// sendMail keeps the result openable in Outlook is exactly what the probe has to find out.
+int nmb_protect_eml(nmb_ctx* ctx, const char* label_id, const uint8_t* data, size_t len, int timeout_sec,
+                    uint8_t** out, size_t* out_len, int* stage) {
+    if (stage) *stage = NMB_STAGE_NONE;
+    if (!out || !out_len) return NMB_ERR_BAD_ARG;
+    *out = nullptr; *out_len = 0;
+    if (!ctx || !ctx->engine || !label_id || !*label_id || !data || len == 0) return NMB_ERR_BAD_ARG;
+    ctx->auth->reset();
+    int st = NMB_STAGE_HANDLER;
+    auto bytes = std::make_shared<std::vector<uint8_t>>(data, data + len);
+    auto sink = std::make_shared<std::stringstream>(std::ios::in | std::ios::out | std::ios::binary);
+    auto wipeSink = [&]() { std::string s = sink->str(); if (!s.empty()) std::memset(&s[0], 0, s.size()); sink->str(std::string()); };
+    try {
+        auto stream = mip::CreateStreamFromBuffer(bytes->data(), static_cast<int64_t>(bytes->size()));
+        auto obs = std::make_shared<HandlerObserver>();
+        auto hp = std::make_shared<Promise<mip::FileHandler>>();
+        auto hf = hp->get_future();
+        ctx->engine->CreateFileHandlerAsync(stream, "message.eml", /*isAuditDiscoveryEnabled*/ true, obs, hp,
+                                            nullptr, /*isGetSensitivityLabelAuditDiscoveryEnabled*/ true);
+        auto handler = await(hf, timeout_sec);
+
+        st = NMB_STAGE_LABEL;
+        auto label = ctx->engine->GetLabelById(label_id);
+        if (!label) { if (stage) *stage = st; zero(*bytes); return NMB_ERR_BAD_ARG; }
+        mip::LabelingOptions lo(mip::AssignmentMethod::PRIVILEGED);
+        handler->SetLabel(label, lo, mip::ProtectionSettings());
+
+        st = NMB_STAGE_COMMIT;
+        auto outStream = mip::CreateStreamFromStdStream(std::static_pointer_cast<std::iostream>(sink));
+        auto cp = std::make_shared<Promise<bool>>();
+        auto cf = cp->get_future();
+        handler->CommitAsync(outStream, cp);
+        auto committed = await(cf, timeout_sec);
+        zero(*bytes);
+        if (!committed || !*committed) { if (stage) *stage = st; wipeSink(); return NMB_ERR_INTERNAL; }
+        const std::string s = sink->str();
+        *out = static_cast<uint8_t*>(std::malloc(s.size() ? s.size() : 1));
+        if (!*out) { wipeSink(); return NMB_ERR_INTERNAL; }
+        if (!s.empty()) std::memcpy(*out, s.data(), s.size());
+        *out_len = s.size();
+        wipeSink();
+        return NMB_OK;
+    } catch (...) {
+        if (stage) *stage = st;
+        zero(*bytes);
+        wipeSink();
+        return classify(std::current_exception(), ctx->auth.get());
+    }
+}
+
+void nmb_buffer_free(uint8_t* p, size_t len) {
+    if (!p) return;
+    std::memset(p, 0, len);
+    std::free(p);
+}
