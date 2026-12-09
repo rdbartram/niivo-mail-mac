@@ -91,6 +91,8 @@ struct ConversationReader: View {
                         Divider()
                         Toggle(L("Newest on Top"), isOn: Binding(get: { hub.newestOnTop }, set: { hub.newestOnTop = $0 }))
                         Toggle(L("Group by Conversation"), isOn: Binding(get: { mail.groupConversations }, set: { mail.groupConversations = $0 }))
+                        Divider()
+                        Button(L("Print Conversation…")) { ReaderPrint.printThread(reader, app: app) }   // THREAD-PRINT
                     } label: { NSymbol("ellipsis.circle", size: 14) }
                         .menuStyle(.borderlessButton).fixedSize().accessibilityLabel(L("Conversation options"))
                 }
@@ -265,7 +267,7 @@ struct ConversationBody: View {
                             allowPrint: p.allowPrint && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowPrint,
                             allowExport: p.allowExport && app.trust.effectivePolicy(forAccount: app.focusedAccountId).allowCopyOut,
                             onKey: { e in MailKeys.handle(e, mail: mail) },
-                            onPrint: { ReaderPrint.print(reader, app: app) },
+                            onPrint: { ReaderPrint.printCurrent(app: app) },   // THREAD-PRINT: ⌘P in a card = the conversation
                             onHeight: { h in hub.heights[id] = h })
                     .frame(height: min(max(hub.heights[id] ?? 320, 48), 40_000))
                 if parts.hasQuoted {
