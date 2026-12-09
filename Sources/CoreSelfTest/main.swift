@@ -303,6 +303,7 @@ if CommandLine.arguments.contains("--bench") {
 }
 
 noDiskCacheTests()
+await runLabelGraphTests()   // 0.4 labels: nextLink paging, label removal, meeting label rules, response order
 
 print(failures == 0 ? "\nALL CHECKS PASSED" : "\n\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

@@ -174,19 +174,24 @@ final class PurviewPolicy {
     /// Fired after the undo window: an undone send (`sendUndone`) is not audited. Send Later commits at this point
     /// too, before the message actually leaves (known gap, docs/MIP.md).
     func committed(_ c: ComposerState) {
-        let s = state(c)
+        commit(state(c), label: c.labelId, justification: needsJustification(c) ? state(c).justification : nil,
+               contentId: "niivo mail", delay: Self.commitDelay)
+    }
+
+    /// Shared by mail (after the undo window) and meeting edits (no undo: at once).
+    private func commit(_ s: ComposerLabelState, label: String?, justification: String?, contentId: String, delay: UInt64) {
         s.pendingCommit = true
         guard let provider, settings.source == .mipPolicy else { return }
-        let label = c.labelId, baseline = s.baseline, justification = needsJustification(c) ? s.justification : nil
+        let baseline = s.baseline
         let privileged = !s.isDefault
         let old = baseline.flatMap { b in Self.header(labelId: b, privileged: true, setAt: Date(), settings: settings, tenant: accountTenant) }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: Self.commitDelay * 1_000_000_000)
+            if delay > 0 { try? await Task.sleep(nanoseconds: delay * 1_000_000_000) }
             guard s.pendingCommit else { return }   // undone
             s.pendingCommit = false
             do {
                 let p = try await provider.plan(labelId: label, existingHeader: old, privileged: privileged,
-                                                justification: justification, contentId: "niivo mail",
+                                                justification: justification, contentId: contentId,
                                                 commit: true)
                 FileHandle.standardError.write(Data("[MIP] label commit \(p.committed ? "audited" : "not audited")\n".utf8))
             } catch {
@@ -212,6 +217,33 @@ final class PurviewPolicy {
     func meetingBlock(labelId: String?, tree: LabelTree) -> LabelSendBlock? {
         LabelGate.sendBlock(labelId: labelId, baseline: nil, justification: nil, settings: settings, tree: tree)
     }
+
+    /// The event editor's label state (one editor at a time): the same bookkeeping a composer has, so a meeting edit
+    /// uses the composer's downgrade rule, justification choices and Purview commit.
+    private(set) var meeting = ComposerLabelState()
+
+    /// Editor opened. `baseline` = the meeting's current label (nil for a new meeting).
+    func beginMeeting(baseline: String?) {
+        let s = ComposerLabelState(); s.baseline = baseline; meeting = s
+    }
+    /// PURVIEW-HOOK from the editor's picker: a user choice (Privileged).
+    func meetingLabelPicked(_ labelId: String?) {
+        meeting.isDefault = false; meeting.setAt = Date()
+        if !meetingNeedsJustification(labelId: labelId) { meeting.justificationChoice = nil; meeting.justificationText = "" }
+    }
+    func meetingNeedsJustification(labelId: String?, tree: LabelTree? = nil) -> Bool {
+        settings.justificationRequired && LabelGate.isDowngrade(from: meeting.baseline, to: labelId, tree: tree ?? self.tree())
+    }
+    /// Gate for saving an edited meeting (only a changed label is gated). nil = may save.
+    func meetingEditBlock(labelId: String?, tree: LabelTree) -> LabelSendBlock? {
+        MeetingLabelRules.editBlock(labelId: labelId, baseline: meeting.baseline, justification: meeting.justification,
+                                    settings: settings, tree: tree)
+    }
+    /// PURVIEW-HOOK after an edited meeting's label change was queued: the same Purview commit as mail.
+    func meetingCommitted(labelId: String?) {
+        commit(meeting, label: labelId, justification: meetingNeedsJustification(labelId: labelId) ? meeting.justification : nil,
+               contentId: "niivo calendar", delay: 0)
+    }
 }
 
 // MARK: - Composer notices (mandatory / encrypts / justification)
@@ -236,40 +268,67 @@ struct PurviewComposerNotices: View {
                        systemImage: "lock.trianglebadge.exclamationmark")
                     .font(.caption).foregroundStyle(skin.danger)
             }
-            if policy.needsJustification(composer, tree: tree) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L("Justify the label change")).font(.callout.weight(.medium))
-                    Text(L("Your organisation needs a reason to lower or remove a label. It's recorded with Microsoft Purview."))
-                        .font(.caption).foregroundStyle(.secondary)
-                    ForEach(PurviewPolicy.JustificationChoice.allCases) { c in
-                        Button { st.justificationChoice = c } label: {
-                            NLabel(L(c.title), systemImage: st.justificationChoice == c ? "largecircle.fill.circle" : "circle")
-                        }
-                        .buttonStyle(.plain).font(.caption)
-                    }
-                    if st.justificationChoice == .other {
-                        TextField(L("Reason"), text: $st.justificationText).textFieldStyle(.roundedBorder).font(.caption)
-                    }
-                }
-                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.orange.opacity(0.10), in: skin.rounded)
-            }
+            if policy.needsJustification(composer, tree: tree) { PurviewJustificationPicker(state: st) }
         }
     }
 }
 
-// MARK: - New meeting label row (event editor)
+/// Outlook's downgrade justification (three choices + free text). One view for the composer and the event editor.
+struct PurviewJustificationPicker: View {
+    @Environment(\.skin) private var skin
+    @Bindable var state: PurviewPolicy.ComposerLabelState
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(L("Justify the label change")).font(.callout.weight(.medium))
+            Text(L("Your organisation needs a reason to lower or remove a label. It's recorded with Microsoft Purview."))
+                .font(.caption).foregroundStyle(.secondary)
+            ForEach(PurviewPolicy.JustificationChoice.allCases) { c in
+                Button { state.justificationChoice = c } label: {
+                    NLabel(L(c.title), systemImage: state.justificationChoice == c ? "largecircle.fill.circle" : "circle")
+                }
+                .buttonStyle(.plain).font(.caption)
+            }
+            if state.justificationChoice == .other {
+                TextField(L("Reason"), text: $state.justificationText).textFieldStyle(.roundedBorder).font(.caption)
+            }
+        }
+        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.10), in: skin.rounded)
+    }
+}
 
+// MARK: - Meeting label row (event editor)
+
+/// New meeting: picker with the policy default. Edit of a meeting the user organises: picker from the current label,
+/// downgrade justification as in the composer. Otherwise (`MeetingLabelRules.Access.readOnly`) the label is shown only.
 struct PurviewMeetingLabelRow: View {
     @Environment(AppModel.self) private var app
+    var access: MeetingLabelRules.Access
     var body: some View {
         @Bindable var m = app
         let tree = app.compliance.labelTree()
         let policy = PurviewPolicy.shared
         VStack(alignment: .leading, spacing: 4) {
-            SensitivityLabelPicker(tree: tree, currentId: m.editorDraft.labelId, floorLabelId: nil) { m.editorDraft.labelId = $0 }
-            if let b = policy.meetingBlock(labelId: m.editorDraft.labelId, tree: tree) {
-                NLabel(b.message, systemImage: "exclamationmark.shield").font(.caption).foregroundStyle(.orange)
+            switch access {
+            case .readOnly:
+                if let p = tree.path(m.editorDraft.labelId) {
+                    NLabel(L("Sensitivity label: %@", p), systemImage: "shield.lefthalf.filled").font(.caption).foregroundStyle(.secondary)
+                }
+            case .pick:
+                SensitivityLabelPicker(tree: tree, currentId: m.editorDraft.labelId, floorLabelId: nil) { m.editorDraft.labelId = $0 }
+                if let b = policy.meetingBlock(labelId: m.editorDraft.labelId, tree: tree) {
+                    NLabel(b.message, systemImage: "exclamationmark.shield").font(.caption).foregroundStyle(.orange)
+                }
+            case .pickFromBaseline:
+                SensitivityLabelPicker(tree: tree, currentId: m.editorDraft.labelId, floorLabelId: nil) {
+                    m.editorDraft.labelId = $0; policy.meetingLabelPicked($0)
+                }
+                if let b = policy.meetingEditBlock(labelId: m.editorDraft.labelId, tree: tree), b != .justificationNeeded {
+                    NLabel(b.message, systemImage: "exclamationmark.shield").font(.caption).foregroundStyle(.orange)
+                }
+                if policy.meetingNeedsJustification(labelId: m.editorDraft.labelId, tree: tree) {
+                    PurviewJustificationPicker(state: policy.meeting)
+                }
             }
         }
     }

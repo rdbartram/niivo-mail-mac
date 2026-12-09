@@ -1150,12 +1150,23 @@ final class AppModel {
         guard let target = calendar.flatMap({ $0.canEdit ? $0 : nil }) ?? defaultWriteCalendar else { return }
         editorDraft = EventDraft(calendarId: target.id, start: s, end: end ?? s.addingTimeInterval(1800), isAllDay: allDay)
         editorDraft.labelId = PurviewPolicy.shared.defaultMeetingLabelId   // PURVIEW-HOOK
+        PurviewPolicy.shared.beginMeeting(baseline: nil)
         wlog("editor new in \(target.id) \(s.formatted(.iso8601))–\(editorDraft.end.formatted(.iso8601))")
         editorOriginal = nil
         attendeeDraft = ""
         editorScope = .occurrence
         editorFreeBusy = [:]; editorFreeBusyKey = ""
         showEditor = true
+    }
+
+    /// What the editor may do with the label (MeetingLabelRules): new → pick, organiser edit → pick from the current
+    /// label, otherwise read-only (not the organiser, or the item is encrypted).
+    var editorLabelAccess: MeetingLabelRules.Access {
+        guard let o = editorOriginal else { return .pick }
+        let prot = policy(for: o).bodyIsProtected || LabelGate.protection(of: o.labelId, settings: PurviewPolicy.shared.settings,
+                                                                           tree: compliance.labelTree()) != .none
+        let known = o.labelId.map { compliance.labelTree().label($0) != nil } ?? true
+        return MeetingLabelRules.access(isNew: false, isOrganizer: isOrganizer(o), isProtected: prot, baselineKnown: known)
     }
 
     func editSelected() { if let e = selectedEvent, canEdit(e) { edit(e) } }
@@ -1167,6 +1178,7 @@ final class AppModel {
     }
     func edit(_ e: CalendarEvent) {
         editorDraft = EventDraft(e); editorOriginal = e; attendeeDraft = ""; editorScope = .occurrence
+        PurviewPolicy.shared.beginMeeting(baseline: e.labelId)   // PURVIEW-HOOK: the current label is the downgrade baseline
         editorFreeBusy = [:]; editorFreeBusyKey = ""; showEditor = true
         refreshEditorFreeBusy()
     }
@@ -1195,6 +1207,17 @@ final class AppModel {
                                                                      settings: PurviewPolicy.shared.settings,
                                                                      tenant: session?.purviewTenant) }
             if PurviewPolicy.stampDisabled { d.labelHeader = nil }
+        } else if let o = editorOriginal, editorLabelAccess == .pickFromBaseline {   // PURVIEW-HOOK: organiser's label change
+            let tree = compliance.labelTree()
+            if let b = PurviewPolicy.shared.meetingEditBlock(labelId: d.labelId, tree: tree) { writeError = b.message; return }
+            let header = d.labelId.flatMap { PurviewPolicy.header(labelId: $0, privileged: true, setAt: Date(),
+                                                                  settings: PurviewPolicy.shared.settings, tenant: session?.purviewTenant) }
+            d.labelWrite = MeetingLabelRules.write(labelId: d.labelId, baseline: o.labelId, header: header,
+                                                   stampEnabled: !PurviewPolicy.stampDisabled)
+            if d.labelWrite == nil { d.labelId = o.labelId }   // nothing written: the meeting keeps its label
+            else { PurviewPolicy.shared.meetingCommitted(labelId: d.labelId) }
+        } else {
+            d.labelId = editorOriginal?.labelId; d.labelWrite = nil   // read-only: never touched
         }
         let original = editorOriginal, scope = editorScope
         showEditor = false

@@ -1429,6 +1429,9 @@ final class MailModel {
         c.to = d.toRecipients; c.cc = d.ccRecipients; c.subject = d.subject; c.importance = d.importance
         c.showCcBcc = !d.ccRecipients.isEmpty
         if let l = d.labelId { c.setLabel(l, engine: compliance) }
+        // PURVIEW-HOOK: the label the composer actually restored (not the raw id: an untouched reopen must write nothing);
+        // removing it later clears the server property.
+        if !PurviewPolicy.stampDisabled { c.session.adoptServerLabel(c.labelId) }
         PurviewPolicy.shared.adoptBaseline(c)   // PURVIEW-HOOK: the saved label is the baseline
         present(c)
         loadDraftExtras(c, id: id, mailbox: mb)   // COMPOSE-HOOK: server attachments as chips

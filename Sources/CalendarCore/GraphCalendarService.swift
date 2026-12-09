@@ -219,11 +219,23 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
 
     // MARK: Labels
 
+    /// Upper bound on label-list pages (a tenant's published labels fit in one page in every case seen so far).
+    static let maxLabelPages = 20
+
     public func sensitivityLabels() async throws -> [SensitivityLabel] {
         // beta-only today; v1.0 equivalent is under /security/dataSecurityAndGovernance (different scope).
-        let page: GPage<GLabel> = try await get(beta.appending(path: "me/security/informationProtection/sensitivityLabels"))
+        // Follows `@odata.nextLink` (bounded): every page is collected first and mapped once, because the nested-parent
+        // dedupe and `displayOrder` span pages. A failing page fails the whole list (never a partial policy).
+        var next: URL = beta.appending(path: "me/security/informationProtection/sensitivityLabels")
+        var raw: [GLabel] = []
+        for _ in 0..<Self.maxLabelPages {
+            let page: GPage<GLabel> = try await get(next)
+            raw += page.value
+            guard let n = page.nextLink, let u = URL(string: n) else { break }
+            next = u
+        }
         // Hierarchy, colour inheritance and ordering: GraphLabelMapper (LabelTree.swift).
-        var out = GraphLabelMapper.map(page.value)
+        var out = GraphLabelMapper.map(raw)
         for i in out.indices where out[i].hasProtection && out[i].isAppliable != false {
             out[i].rights = await labelRights(labelId: out[i].id)
         }
@@ -310,7 +322,19 @@ public final class GraphCalendarService: CalendarService, @unchecked Sendable {
         var headers: [String: String] = [:]
         // UNVERIFIED: weak ETag built from changeKey. Confirm a stale value yields 412 against a real mailbox.
         if let ifMatch { headers["If-Match"] = #"W/""# + ifMatch + #"""# }
-        let e: GEvent = try await send(url, method: "PATCH", body: patch, headers: headers)
+        // PURVIEW-HOOK: as on create, a rejected msip_labels property (label change / clear) never fails the edit.
+        let e: GEvent
+        if LabelStampGuard.isRejected, let plain = LabelStampGuard.stripped(patch) {
+            e = try await send(url, method: "PATCH", body: plain, headers: headers)
+        } else {
+            do { e = try await send(url, method: "PATCH", body: patch, headers: headers) }
+            catch ServiceError.http(let s, let m) where LabelStampGuard.isRejection(status: s, message: m) {
+                guard let plain = LabelStampGuard.stripped(patch) else { throw ServiceError.http(s, m) }
+                // A refused *clear* says nothing about stamping labels: don't switch the stamp off for the session.
+                if !LabelStampGuard.isClearing(patch) { LabelStampGuard.noteRejected(status: s) }
+                e = try await send(url, method: "PATCH", body: plain, headers: headers)
+            }
+        }
         guard let model = e.toModel(calendarId: calendar.id, scope: labelScope) else { throw ServiceError.http(500, "bad event") }
         return model
     }
@@ -458,6 +482,16 @@ public enum MIPMetadata {
     /// MIP labels are written into the item's `msip_labels` named property (PS_INTERNET_HEADERS namespace).
     /// UNVERIFIED for calendar items: confirmed only for mail; verify against a labelled meeting in a tenant.
     public static let extendedPropertyId = "String {00020386-0000-0000-C000-000000000046} Name msip_labels"
+
+    /// The value written to remove a label from an existing draft / meeting. Graph documents only Create and Get for
+    /// single-value extended properties (no delete:
+    /// https://learn.microsoft.com/graph/api/resources/singlevaluelegacyextendedproperty?view=graph-rest-1.0), so the
+    /// property is overwritten (PATCH, "create in an existing resource instance") with a value that carries no
+    /// `MSIP_Label_…` entry at all. Empty rather than `MSIP_Label_<old>_Enabled=false`: the concept-mip-metadata page says
+    /// DLP products "typically validate the existence of" the Enabled key to identify the label, so a key naming the old
+    /// GUID could still match a GUID-based transport rule. `read` gives `.none` for it in every scope.
+    /// UNVERIFIED live: that Graph accepts an empty value and what Exchange emits as the header on send.
+    public static let clearedValue = ""
 
     /// Parses `MSIP_Label_<guid>_Enabled=true; MSIP_Label_<guid>_SiteId=<tenant>; …` and returns the enabled label of
     /// *our* tenant. Mail from another organisation carries that organisation's labels (SiteId = their tenant); those

@@ -112,6 +112,49 @@ public enum LabelGate {
     }
 }
 
+// MARK: - Meeting label (event editor)
+
+/// The event editor's label rules (pure; the SwiftUI row and AppModel.saveEditor call these).
+public enum MeetingLabelRules {
+    public enum Access: Sendable, Equatable {
+        /// New meeting: picker, policy default preselected, gate = mandatory / encrypts.
+        case pick
+        /// Existing meeting the user organises: picker starting at the current label (the baseline); changes go
+        /// through the composer's gate (mandatory / encrypts / downgrade justification).
+        case pickFromBaseline
+        /// Not the organiser, or the item is encrypted (a new label wouldn't change its protection): shown, not editable.
+        case readOnly
+    }
+
+    /// `baselineKnown`: the current label is in the published tree (or there is none). An unknown label can't be
+    /// ranked, so a change from it couldn't be checked for a downgrade → read-only (fail closed).
+    public static func access(isNew: Bool, isOrganizer: Bool, isProtected: Bool, baselineKnown: Bool = true) -> Access {
+        if isNew { return .pick }
+        return isOrganizer && !isProtected && baselineKnown ? .pickFromBaseline : .readOnly
+    }
+
+    static func same(_ a: String?, _ b: String?) -> Bool {
+        (a?.lowercased()).flatMap { $0.isEmpty ? nil : $0 } == (b?.lowercased()).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Gate for saving an edited meeting. Only a *changed* label is gated, so an unlabelled meeting under a mandatory
+    /// policy, or one already carrying an encrypting label, can still be moved as before. nil = may save.
+    public static func editBlock(labelId: String?, baseline: String?, justification: String?,
+                                 settings: LabelPolicySettings, tree: LabelTree) -> LabelSendBlock? {
+        if same(labelId, baseline) { return nil }
+        return LabelGate.sendBlock(labelId: labelId, baseline: baseline, justification: justification, settings: settings, tree: tree)
+    }
+
+    /// What to PATCH after the gate passed. nil = nothing (unchanged, kill switch, or no stamp for the new label —
+    /// e.g. no tenant — in which case the item keeps its old label rather than going out unlabelled).
+    public static func write(labelId: String?, baseline: String?, header: String?, stampEnabled: Bool) -> EventDraft.LabelWrite? {
+        guard stampEnabled, !same(labelId, baseline) else { return nil }
+        guard let l = labelId, !l.isEmpty else { return .clear }
+        guard let h = header, !h.isEmpty else { return nil }
+        return .set(h)
+    }
+}
+
 // MARK: - msip_labels value
 
 /// Builds the `msip_labels` value written on outgoing mail and new meetings.
@@ -222,6 +265,17 @@ public enum LabelStampGuard {
 
     /// Tests / sign-out.
     public static func resetForSession() { lock.withLock { _rejected = false } }
+
+    /// The body only *clears* the label (`MIPMetadata.clearedValue`). A rejected clear is retried without it but
+    /// never switches the stamp off for the session.
+    public static func isClearing(_ body: Data) -> Bool {
+        guard let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return false }
+        return isClearing(properties: j["singleValueExtendedProperties"])
+    }
+    public static func isClearing(properties: Any?) -> Bool {
+        guard let a = properties as? [[String: Any]], !a.isEmpty else { return false }
+        return a.allSatisfy { ($0["id"] as? String) == MIPMetadata.extendedPropertyId && ($0["value"] as? String) == MIPMetadata.clearedValue }
+    }
 
     /// Removes the label property from a JSON body (event POST). nil if the body has none.
     public static func stripped(_ body: Data) -> Data? {
