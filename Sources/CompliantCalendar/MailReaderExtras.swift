@@ -486,7 +486,7 @@ struct AttachmentChips: View {
             else { NSymbol(previewReason == nil ? AttachmentList.symbol(a.contentType) : "lock", size: 13) }
             VStack(alignment: .leading, spacing: 0) {
                 Text(a.name).lineLimit(1)
-                Text(ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file))
+                Text(A11yPrefs.shared.regional.byteCount(Int64(a.size)))
                     .font(app.theme.brand ? app.skin.mono(NV.Size.labelSm) : .caption2).foregroundStyle(.secondary)
             }
         }

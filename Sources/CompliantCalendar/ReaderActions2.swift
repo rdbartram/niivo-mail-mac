@@ -191,8 +191,8 @@ struct RSVPSheet: View {
             }
             .pickerStyle(.segmented)
             if state.proposing {
-                DatePicker(L("Start"), selection: $state.proposedStart)
-                DatePicker(L("End"), selection: $state.proposedEnd)
+                DatePicker(L("Start"), selection: $state.proposedStart).mailboxPickerLocale()
+                DatePicker(L("End"), selection: $state.proposedEnd).mailboxPickerLocale()
                 if let t = state.target, !t.allowProposals {
                     Text(L("The organiser doesn't allow new time proposals.")).font(.caption).foregroundStyle(.orange)
                 }
@@ -361,10 +361,10 @@ struct InviteCard: View {
     }
 
     static func range(_ s: Date, _ e: Date, allDay: Bool) -> String {
-        if allDay { return MailRegionalFormat(nil).template(s, "EEEEdMMMMyyyy") + L(" · all day") }
+        if allDay { return MailRegionalFormat.shared.template(s, "EEEEdMMMMyyyy") + L(" · all day") }
         let sameDay = Calendar.current.isDate(s, inSameDayAs: e)
-        return (MailRegionalFormat(nil).template(s, "EEEEdMMMMyyyy") + " " + MailRegionalFormat(nil).shortTime(s)) + " – "
-            + (sameDay ? MailRegionalFormat(nil).shortTime(e) : MailRegionalFormat(nil).dateTime(e))
+        return (MailRegionalFormat.shared.template(s, "EEEEdMMMMyyyy") + " " + MailRegionalFormat.shared.shortTime(s)) + " – "
+            + (sameDay ? MailRegionalFormat.shared.shortTime(e) : MailRegionalFormat.shared.dateTime(e))
     }
 }
 

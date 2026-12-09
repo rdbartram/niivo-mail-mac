@@ -8,11 +8,14 @@ public struct MailRegionalFormat: Sendable {
     public let datePattern: String?
     public let timePattern: String?
     public let timeZone: TimeZone
+    /// True when `locale` came from the mailbox (`language.locale`), not the system fallback. Numbers, sizes and
+    /// date pickers only override the system formats when it's set.
+    public let hasMailboxLocale: Bool
 
     public init(_ s: MailboxRegionalSettings?, fallbackLocale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent) {
         if let id = s?.locale?.trimmingCharacters(in: .whitespaces), !id.isEmpty {
-            locale = Locale(identifier: id.replacingOccurrences(of: "-", with: "_"))
-        } else { locale = fallbackLocale }
+            locale = Locale(identifier: id.replacingOccurrences(of: "-", with: "_")); hasMailboxLocale = true
+        } else { locale = fallbackLocale; hasMailboxLocale = false }
         datePattern = s?.dateFormat.flatMap(Self.icuPattern)
         timePattern = s?.timeFormat.flatMap(Self.icuPattern)
         self.timeZone = timeZone
@@ -75,5 +78,53 @@ public struct MailRegionalFormat: Sendable {
             f.setLocalizedDateFormatFromTemplate("dMMM")
         }
         return f.string(from: d)
+    }
+}
+
+// MARK: - Shared instance, numbers, pickers
+
+public extension MailRegionalFormat {
+    private final class Box: @unchecked Sendable {
+        let lock = NSLock()
+        var value = MailRegionalFormat(nil)
+    }
+    private static let box = Box()
+
+    /// The app-wide format (system formats until the mailbox's settings are read). Set once by the app when
+    /// `mailboxSettings` arrives; readable from any thread, so non-view helpers don't build their own.
+    static var shared: MailRegionalFormat {
+        get { box.lock.lock(); defer { box.lock.unlock() }; return box.value }
+        set { box.lock.lock(); box.value = newValue; box.lock.unlock() }
+    }
+
+    /// A count with grouping ("1'234" de-CH, "1,234" en-US): mailbox locale when known, else the system locale.
+    func count(_ n: Int) -> String { n.formatted(.number.locale(locale)) }
+
+    /// Locale for `String(format:)` arguments (`%lld` groups per locale): the mailbox locale when known, else `ui`.
+    func formatLocale(ui: Locale) -> Locale { hasMailboxLocale ? locale : ui }
+
+    /// A file / attachment / cache size ("1.5 MB", "1.5 Mo"). Without a mailbox locale it is exactly the system
+    /// `ByteCountFormatter` output used before.
+    func byteCount(_ n: Int64) -> String {
+        hasMailboxLocale ? n.formatted(.byteCount(style: .file).locale(locale))
+            : ByteCountFormatter.string(fromByteCount: n, countStyle: .file)
+    }
+    func byteCount(_ n: Int) -> String { byteCount(Int64(n)) }
+
+    /// Short weekday symbols in the mailbox locale, starting at `firstWeekday` (1 = Sunday; the grid's calendar
+    /// decides the order, so headers and the month grid never disagree).
+    func weekdaySymbols(firstWeekday: Int) -> [String] {
+        let f = DateFormatter(); f.locale = locale
+        let s = f.shortWeekdaySymbols ?? Calendar(identifier: .gregorian).shortWeekdaySymbols
+        return (0..<7).map { s[(firstWeekday - 1 + $0 + 7) % 7] }
+    }
+
+    /// Locale for date pickers: the mailbox locale with its 12 / 24-hour clock (an en-US mailbox set to "HH:mm"
+    /// gets a 24-hour picker). nil → leave the pickers on the system locale.
+    var pickerLocale: Locale? {
+        guard hasMailboxLocale || timePattern != nil else { return nil }
+        var c = Locale.Components(locale: locale)
+        c.hourCycle = uses24Hour ? .zeroToTwentyThree : .oneToTwelve
+        return Locale(components: c)
     }
 }

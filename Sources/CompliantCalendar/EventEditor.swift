@@ -47,8 +47,10 @@ struct EventEditor: View {
                 Toggle(L("All day"), isOn: $m.editorDraft.isAllDay)
                 DatePicker(L("Starts"), selection: $m.editorDraft.start,
                            displayedComponents: model.editorDraft.isAllDay ? [.date] : [.date, .hourAndMinute])
+                    .mailboxPickerLocale()
                 DatePicker(L("Ends"), selection: $m.editorDraft.end, in: model.editorDraft.start...,
                            displayedComponents: model.editorDraft.isAllDay ? [.date] : [.date, .hourAndMinute])
+                    .mailboxPickerLocale()
                 if isNew {
                     Picker(L("Repeat"), selection: $m.editorDraft.repeats) {
                         ForEach(EventDraft.Repeat.allCases, id: \.self) { Text(L($0.title)).tag($0) }
