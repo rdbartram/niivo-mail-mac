@@ -537,3 +537,68 @@ Reconciled with the code on main at v0.2.0 (9956143). Facts below are from the c
 - Follow-up nudges beyond the triage view (the triage nudge exists, §1; no reminder / notification).
 - OfficeMCP is already bundled by `bundle.sh` (§16): what's left is a hand check that the Claude CLI agent reaches it
   from the signed app.
+
+## 0.4 plan (2026-12-09)
+
+Owner decision 2026-12-09: 0.4 takes **everything still open** from the four groups below — compliance, assistant /
+delegate, small gaps + live checks, and the P2 big bets. Order is fixed: the MIP spike first, because it decides how
+much of the compliance work can ship. Base: main at v0.3.0 (58ddb0c).
+
+**Release gate (read first).** The MIP SDK binaries may only be redistributed under Microsoft's licence terms and a
+signed **IPIA** (docs/MIP.md "Licence / redistribution"; `release.sh` sets `BUNDLE_MIP=0`). Phase 0 runs on a local
+dev build only. If the IPIA and the redist question (glib / gmime / OpenSSL etc. are not on `redist.txt`) are not
+settled by release time, 0.4 ships with decryption and the Policy SDK **unbundled**: labels still work from Graph
+(picker, stamp, floor), decrypt / default / mandatory / justification stay "needs the MIP SDK".
+
+### Phase 0 — before new code
+0a. **IPIA request + redist question to Microsoft** (owner action, start now: lead time). Also turn on audit discovery
+    (`isAuditDiscoveryEnabled`) — §2.b.ii requires the audit API for distributed apps.
+0b. **MIP live spike** on a local Developer-ID build with `BUNDLE_MIP=1`, bridge + SDK dylibs copied into
+    `Contents/Frameworks` and re-signed with our team (no `disable-library-validation` unless that fails). Run the
+    12 UNVERIFIED items in docs/MIP.md against a real protected message, a real labelled send and a protected invite.
+    Output: a table in MIP.md, item by item, PASS / FAIL / changed design.
+0c. **Encrypt-on-send probe** (MIP.md "Next probe"): EML → `SetLabel` + `Commit` → `sendMail` MIME to self → opens in
+    Outlook? Decides whether 0.4 can lift the "send it from Outlook" block.
+0d. **0.3 click-through** of what shipped UNVERIFIED (AI context panel, multiple accounts / All Inboxes / forward gate,
+    per-tenant policy, docs/CLICK-THROUGH-0.3.md), so 0.4 doesn't build on untested UI.
+
+### Phase 1 — compliance (P0s, §12)
+1. Label picker finish: visual check; event editor picker; `@odata.nextLink` paging on the label list; verify label
+   groups (modern scheme) and response order against the tenant; check the v1.0 `dataSecurityAndGovernance` hierarchy.
+2. Label on send / new meeting: confirm live that `msip_labels` becomes the header and Outlook / Purview read it, on
+   mail and meetings; delete the property when a label is removed from a reopened draft.
+3. Default / mandatory / justification from the Policy SDK, live: engine load with the sync token, values match the
+   tenant, justification reaches Purview Activity explorer; calendar-specific default.
+4. Decrypt protected mail live (rpmsg), usage rights from the licence enforced (copy / print / forward / reply /
+   export), protected attachments, protected meeting invites (P1).
+5. Encrypt on send, only if 0c passes; otherwise the block stays and is documented.
+6. DLP policy tips before send (P2): no third-party API, so scope is a MailTips-based stand-in (external recipients,
+   large audience, mailbox full, auto-reply) shown before send, labelled as such — not Purview DLP.
+
+### Phase 2 — assistant / delegate (§4, §8)
+7. Calendar send-on-behalf ("Sending as …") tested against a real principal (P0).
+8. Delegate mode for a principal's mail (P1): opened-mailbox path checked by hand; send-on-behalf From default.
+9. Assistant persona (P2): principals' inboxes in All Inboxes, From defaults to the principal in their folders.
+10. Out of office for another mailbox (P2), where the mailbox settings permission allows it.
+
+### Phase 3 — small gaps + live checks
+11. Thread print (P0, §1).
+12. Live CAE revocation test (needs a second person) and sync status against real throttling / revocation (P0).
+13. Online archive mailbox (P1): first establish what Graph exposes (`/mailFolders/archive` vs auxiliary archive).
+14. @mentions: "mentioned me" filter verified on a tenant, insert @person in the composer clicked through (P1).
+15. Regional formats (P1): numbers and the calendar follow `mailboxSettings`, not only list / reader dates.
+16. Local models (P1): a consented download prompt and a Settings page to choose / remove them.
+
+### Phase 4 — big bets (P2)
+17. Gmail / Outlook.com / iCloud / IMAP / JMAP accounts on the existing `AccountProvider` / `ProviderCapabilities`
+    model (docs/ACCOUNTS.md §7). Policy for non-M365 accounts must be decided first (no tenant policy to load).
+18. iOS companion: separate target / platform; scope for 0.4 is a design + feasibility doc (Intune MAM SDK, shared
+    core modules), not an App Store build.
+19. Import PST / OLM / mbox into a folder (MIME `POST /messages`, throttled); mbox first, PST needs a parser.
+20. Voting buttons (render, vote): no Graph API, parse the MAPI verb stream (UNVERIFIED that it is readable).
+21. Settings sync across Macs: versioned JSON export already exists; sync via the tenant (OneDrive app folder) or
+    iCloud, never addresses / tokens / content.
+
+### Done means
+Each item: code + CoreSelfTest checks, the backlog row moved to Done with what was verified live vs by hand, and
+release notes. Live writes (sends, invites) only to test accounts, with a go-ahead as before.
